@@ -26,7 +26,9 @@ import { useEffect, useRef, useState } from "react";
 import { Controller, useForm, type FieldError as FormFieldError } from "react-hook-form";
 import DocumentPicker from "../documents/document-picker";
 import ExamplesPicker from "./examples-picker";
-import { EMPTY_SKILL_FORM, skillFormSchema, splitTags, type SkillFormData } from "./schema";
+import { ANY_FORMAT, EMPTY_SKILL_FORM, NOT_GENRE, skillFormSchema, splitTags, type SkillFormData } from "./schema";
+import { isVideoFormat, isVideoGenre, VIDEO_FORMATS, VIDEO_GENRES } from "@shared/video-format";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 const SECTION_TITLE = "text-sm font-semibold text-gray-800 dark:text-white/90";
 
@@ -47,6 +49,8 @@ function toForm(skill: SkillDetail): SkillFormData {
     instructions: skill.instructions ?? "",
     graphicsStyle: skill.graphicsStyle ?? "",
     editingStyle: skill.editingStyle ?? "",
+    videoGenre: skill.videoGenre ?? NOT_GENRE,
+    videoFormat: skill.videoFormat ?? ANY_FORMAT,
   };
 }
 
@@ -95,6 +99,7 @@ function SkillEditorBody({
   onSaved: (skill: SkillDetail) => void;
 }) {
   const t = useTranslations("videoStudio.skills");
+  const tKind = useTranslations("videoKind");
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(skillId !== null);
   const [analyzed, setAnalyzed] = useState<ScriptAnalysisSummary[]>([]);
@@ -192,11 +197,14 @@ function SkillEditorBody({
       graphicsStyle: data.graphicsStyle,
       editingStyle: data.editingStyle,
     };
+    // A genre skill is used by default for videos of that genre (of that format, or any).
+    const videoGenre = isVideoGenre(data.videoGenre) ? data.videoGenre : null;
+    const videoFormat = isVideoFormat(data.videoFormat) ? data.videoFormat : null;
     try {
       const id =
         skillId ??
         (await apiClient.templates.save({ ...fields, resourceInventory: {} })).id;
-      let saved = await apiClient.templates.update(id, { ...fields, exampleIds, documentIds });
+      let saved = await apiClient.templates.update(id, { ...fields, videoGenre, videoFormat, exampleIds, documentIds });
       for (const { file } of pendingReferenceImages) {
         saved = await apiClient.templates.addReferenceImage(id, file);
       }
@@ -348,6 +356,57 @@ function SkillEditorBody({
             />
             <FieldDescription>{t("form.typeHint")}</FieldDescription>
           </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field>
+              <FieldLabel>{tKind("genre")}</FieldLabel>
+              <Controller
+                control={control}
+                name="videoGenre"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={(value) => field.onChange(value as string)}>
+                    <SelectTrigger>
+                      <SelectValue>
+                        {() => (isVideoGenre(field.value) ? tKind(`genres.${field.value}`) : tKind("notGenreSkill"))}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NOT_GENRE}>{tKind("notGenreSkill")}</SelectItem>
+                      {VIDEO_GENRES.map((genre) => (
+                        <SelectItem key={genre} value={genre}>
+                          {tKind(`genres.${genre}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+            <Field>
+              <FieldLabel>{tKind("format")}</FieldLabel>
+              <Controller
+                control={control}
+                name="videoFormat"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={(value) => field.onChange(value as string)}>
+                    <SelectTrigger>
+                      <SelectValue>
+                        {() => (isVideoFormat(field.value) ? tKind(`formats.${field.value}`) : tKind("anyFormat"))}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY_FORMAT}>{tKind("anyFormat")}</SelectItem>
+                      {VIDEO_FORMATS.map((format) => (
+                        <SelectItem key={format} value={format}>
+                          {tKind(`formats.${format}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Field>
+          </div>
+          <FieldDescription>{t("form.genreSkillHint")}</FieldDescription>
         </section>
 
         {skillId && (skillType === "editing" ? (

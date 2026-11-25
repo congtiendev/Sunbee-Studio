@@ -14,7 +14,15 @@ export const skillFormSchema = z.object({
   instructions: z.string(),
   graphicsStyle: z.string(),
   editingStyle: z.string(),
+  /** A `VideoGenre`, or `NOT_GENRE`. */
+  videoGenre: z.string(),
+  /** A `VideoFormat`, or `ANY_FORMAT`. */
+  videoFormat: z.string(),
 });
+
+/** Form values for "not a genre skill" and "any format" (a select can't hold an empty value). */
+export const NOT_GENRE = "none";
+export const ANY_FORMAT = "any";
 
 export type SkillFormData = z.infer<typeof skillFormSchema>;
 
@@ -30,6 +38,8 @@ export const EMPTY_SKILL_FORM: SkillFormData = {
   instructions: "",
   graphicsStyle: "",
   editingStyle: "",
+  videoGenre: NOT_GENRE,
+  videoFormat: ANY_FORMAT,
 };
 
 export function splitTags(value: string): string[] {

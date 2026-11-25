@@ -70,7 +70,8 @@ export function updateSkill(
   id: string,
   req: SkillUpdateRequest,
 ): SkillDetail | null {
-  const { exampleIds, documentIds, ...fields } = req;
+  // Only a sync from files sets where a skill comes from.
+  const { exampleIds, documentIds, sourceKey: _sourceKey, ...fields } = req as SkillUpdateRequest & { sourceKey?: unknown };
   const updated = updateTemplate(caller.id, isAdmin(caller), id, fields);
   if (!updated) return null;
   if (exampleIds) {

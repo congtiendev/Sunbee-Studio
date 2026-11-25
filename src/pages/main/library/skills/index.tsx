@@ -14,6 +14,7 @@ import {
 import { SkeletonCardGrid } from "@/components/shared/skeleton-blocks";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
+import type { SkillType } from "@shared/types";
 import {
   DownloadIcon,
   PencilIcon,
@@ -36,8 +37,16 @@ function errorMessage(err: unknown): string {
 const IMPORT_ACCEPT = ".json,.md,.markdown,.zip";
 
 /** Skill library: style, instructions and approved examples the AI follows. */
+/** Each skill type's label key under `videoStudio.skills.form`. */
+const TYPE_LABEL: Record<SkillType, "typeScript" | "typeEditing" | "typeImage"> = {
+  script: "typeScript",
+  editing: "typeEditing",
+  image: "typeImage",
+};
+
 export default function VideoStudioSkillsPage() {
   const t = useTranslations("videoStudio.skills");
+  const tKind = useTranslations("videoKind");
   const tNav = useTranslations("sidebar.items");
 
   const [skills, setSkills] = useState<StyleTemplate[]>([]);
@@ -201,6 +210,15 @@ export default function VideoStudioSkillsPage() {
                 </p>
               )}
               <div className="mt-3 flex flex-wrap gap-1.5">
+                <Badge variant="light" color="info" size="sm">
+                  {t(`form.${TYPE_LABEL[skill.type ?? "script"]}`)}
+                </Badge>
+                {skill.videoGenre && (
+                  <Badge variant="light" color="warning" size="sm">
+                    {tKind(`genres.${skill.videoGenre}`)}
+                    {skill.videoFormat ? ` · ${tKind(`formats.${skill.videoFormat}`)}` : ""}
+                  </Badge>
+                )}
                 {skill.styleTags.slice(0, 4).map((tag) => (
                   <Badge key={tag} variant="light" color="gray" size="sm">
                     {tag}

@@ -17,6 +17,10 @@ import {
 } from "../db/style-templates-repo.js";
 import { getFileForUser, saveFile } from "../storage/files.js";
 import { getSkillExamples, withSkillDefaults, type Caller } from "./skills.js";
+import { genreOfSkillMd, syncGenreFolder } from "./genre-sync.js";
+import { parseSkillMd } from "./skill-md.js";
+
+export { parseSkillMd };
 
 /** The manifest entry name inside an exported `.sunbee-skill.zip`. */
 const MANIFEST_NAME = "sunbee-skill.json";
@@ -161,17 +165,6 @@ async function importSunbeeSkillZip(caller: Caller, zip: JSZip): Promise<SkillIm
   return result;
 }
 
-/** Splits YAML frontmatter (`---` block) from a SKILL.md. Only flat `key: value` pairs are read. */
-export function parseSkillMd(text: string): { meta: Record<string, string>; body: string } {
-  const match = /^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-  if (!match) return { meta: {}, body: text.trim() };
-  const meta: Record<string, string> = {};
-  for (const line of match[1]!.split(/\r?\n/)) {
-    const kv = /^([A-Za-z0-9_-]+)\s*:\s*(.*)$/.exec(line);
-    if (kv) meta[kv[1]!] = kv[2]!.trim().replace(/^["']|["']$/g, "");
-  }
-  return { meta, body: text.slice(match[0].length).trim() };
-}
 
 function agentSkillInput(skillMd: string, fallbackName: string): SkillInput {
   const { meta, body } = parseSkillMd(skillMd);
@@ -234,6 +227,12 @@ async function importZip(caller: Caller, buffer: Buffer, filename: string) {
 
   const skillMd = await skillMdEntry.async("string");
   const fallbackName = root === "." ? filename.replace(/\.zip$/i, "") : posix.basename(root);
+  // A genre skill folder (SKILL.md + script.md + edit.md): synced into its two skills, updated in place.
+  if (genreOfSkillMd(skillMd)) {
+    const synced = syncGenreFolder(caller, fallbackName, [{ path: "SKILL.md", text: skillMd }, ...files]);
+    const skill = [...synced.created, ...synced.updated].find((s) => s.type === "script") ?? [...synced.created, ...synced.updated][0]!;
+    return { skill, examples: 0, documents: Math.max(0, files.length - 2), skippedFiles: [...skippedFiles, ...synced.warnings] };
+  }
   return importAgentSkill(caller, skillMd, fallbackName, files, skippedFiles);
 }
 
