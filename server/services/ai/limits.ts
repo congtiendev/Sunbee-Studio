@@ -36,3 +36,9 @@ export const SOURCE_NOTES_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
 
 /** A list of character names, each with a full, specific appearance description (age, face, hair, body, outfit, style). */
 export const CHARACTER_ROSTER_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
+
+/** The shared-pictures plan of a whole breakdown (places, angles, sprites with their scene lists), plus thinking. */
+export const VISUAL_PLAN_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
+
+/** A short structured pick (a few keys and a sentence of reason), plus thinking. */
+export const SHORT_PICK_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;

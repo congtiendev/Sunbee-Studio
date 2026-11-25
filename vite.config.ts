@@ -29,7 +29,7 @@ export default defineConfig(({ mode }) => {
     // there would otherwise reload the app over and over / blank it.
     optimizeDeps: { entries: ["index.html"] },
     server: {
-      watch: { ignored: ["**/data/**", "**/dist/**", "**/dist-electron/**", "**/release/**"] },
+      watch: { ignored: ["**/data/**", "**/videos/**", "**/dist/**", "**/dist-electron/**", "**/release/**"] },
       proxy: {
         // Voice preview/separate-vocals can cold-start a local model for
         // minutes on first use — the proxy's own default timeout would cut

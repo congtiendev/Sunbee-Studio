@@ -1,0 +1,131 @@
+/**
+ * Hand edits to a video's edit plan, kept apart from the builder.
+ *
+ * The builder (`server/modules/edit-plan/build-timeline.ts`) makes the timeline from the script; a
+ * person then fixes what it got wrong — in CapCut or in Sunbee. Those fixes are a list of operations
+ * saved per video and applied to the freshly built timeline (`applyEdits`), so they survive building
+ * the next version instead of being lost with the old draft.
+ *
+ * Operations name what they change in a way that outlives a rebuild:
+ * - pictures and texts by their clip id (`s3-2-bg-1`, `t4-1`: scene/shot/line numbers, stable),
+ * - sounds by WHICH file plays WHERE: an anchor = a subtitle line + the offset from its start
+ *   (sound clips are numbered `sfx-N` by the builder, which is not stable),
+ * - times as DELTAS on the rebuilt clip (a cut moved 200 ms later stays 200 ms later even when the
+ *   voice changed a little), not as absolute times.
+ */
+
+/** Where a sound plays: this long after a subtitle line starts (negative: before it). */
+export interface SoundAnchor {
+  /** `SubtitleCue.id`, e.g. "t4-2". */
+  cueId: string;
+  offsetMs: number;
+}
+
+/** A sound file on this machine (system library, Sunbee's file store). */
+export interface SoundRef {
+  /** Absolute path of the source file. */
+  path: string;
+  /** For display. */
+  name: string;
+  /** The whole file's length (a timeline audio clip must know it). */
+  durationMs: number;
+  /** Music only: the track's integrated loudness (LUFS), measured when the edit was saved. */
+  lufs?: number | null;
+}
+
+/** An automatic sound clip: which file, where. Matches the rebuilt clip within a few hundred ms. */
+export interface SoundTarget {
+  path: string;
+  anchor: SoundAnchor;
+}
+
+export type EditOp =
+  | { kind: "sfx.add"; sound: SoundRef; anchor: SoundAnchor; volume: number }
+  | { kind: "sfx.remove"; target: SoundTarget }
+  | { kind: "sfx.move"; target: SoundTarget; anchor: SoundAnchor }
+  | { kind: "sfx.volume"; target: SoundTarget; volume: number }
+  /** The music bed: off, replaced by another track, and/or its level scaled (1 = as built). */
+  | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef }
+  /** One stretch of music that plays only where the situation needs it, found by the line it starts at: off, another track, and/or its level scaled. */
+  | { kind: "music.cue"; anchor: SoundAnchor; off?: boolean; volume?: number; sound?: SoundRef }
+  /** A new stretch of music from one subtitle line to another. */
+  | { kind: "music.add"; from: SoundAnchor; to: SoundAnchor; sound: SoundRef; volume?: number }
+  | { kind: "visual.trim"; clipId: string; startDeltaMs: number; durationDeltaMs: number }
+  | { kind: "visual.remove"; clipId: string }
+  /** A subtitle line (`t4-1`) or a pop-up text (its clip id). */
+  | { kind: "text.edit"; clipId: string; text?: string; startDeltaMs?: number; durationDeltaMs?: number }
+  /** The silence between voice clip `afterVoiceClip` and the next is `ms` (everything after it moves). */
+  | { kind: "gap.set"; afterVoiceClip: string; ms: number }
+  /** Applied while building (not on the built timeline): this planned shot is left out of the video. */
+  | { kind: "shot.drop"; sceneIndex: number; shotOrder: number }
+  /** Applied while building: this picture's box on screen in this shot (shares of the frame) — it wins over the layout. */
+  | { kind: "layer.box"; sceneIndex: number; shotOrder: number; assetId: string; box: { left: number; top: number; width: number; height: number } }
+  /**
+   * Applied while building: this picture (one item of a shot, not the shot) is left out — wherever it was planned.
+   * For a detail made again and again and still wrong (user 24/11/2026: "chi tiết nào sửa nhiều lần không được thì
+   * bỏ item đó"): the shot plays on without it, and nothing asks for it to be made again.
+   */
+  | { kind: "layer.drop"; sceneIndex: number; assetId: string };
+
+/** Operations the builder itself applies (before the timeline exists); `applyEdits` leaves them. */
+export const BUILD_TIME_OPS = new Set<string>(["shot.drop", "layer.box", "layer.drop"]);
+
+/** The pictures left out by `layer.drop` edits (asset ids). */
+export function droppedLayerIds(ops: readonly EditOp[]): Set<string> {
+  return new Set(ops.flatMap((op) => (op.kind === "layer.drop" ? [op.assetId] : [])));
+}
+
+/** A sound named by its id in Sunbee's system library: the server resolves it to the file. */
+export interface SystemSoundRef {
+  systemId: string;
+}
+
+/** What the editor sends: like `EditOp`, but a sound may be named by its system-library id. */
+export type EditOpInput =
+  | Exclude<EditOp, { kind: "sfx.add" } | { kind: "music.set" } | { kind: "music.cue" } | { kind: "music.add" }>
+  | { kind: "sfx.add"; sound: SoundRef | SystemSoundRef; anchor: SoundAnchor; volume: number }
+  | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef | SystemSoundRef }
+  | { kind: "music.cue"; anchor: SoundAnchor; off?: boolean; volume?: number; sound?: SoundRef | SystemSoundRef }
+  | { kind: "music.add"; from: SoundAnchor; to: SoundAnchor; sound: SoundRef | SystemSoundRef; volume?: number };
+
+export type EditOpKind = EditOp["kind"];
+
+/** A saved operation. */
+/** Where an operation came from: pulled from CapCut, made in Sunbee by hand, or by the AI's own look at the build. */
+export type EditOpSource = "capcut" | "sunbee" | "ai-review";
+export type StoredEditOp = EditOp & { id: string; createdAt: string; source: EditOpSource };
+
+/** What `applyEdits` did, for the UI. */
+export interface EditApplyReport {
+  applied: number;
+  /** Operations whose target no longer exists in the rebuilt timeline (the script changed): kept, not applied. */
+  orphaned: StoredEditOp[];
+  /** Operations of a kind not applied yet. */
+  unsupported: StoredEditOp[];
+}
+
+/** One change found in a CapCut draft, to be reviewed before it's saved. */
+export interface PulledChange {
+  /** Index in this pull (for the checkboxes). */
+  id: string;
+  op: EditOp;
+  /** What happened, in Vietnamese, for the list. */
+  label: string;
+  /** False: seen but not supported yet (listed, can't be applied). */
+  supported: boolean;
+}
+
+export interface PullResponse {
+  folderName: string;
+  /** When CapCut last saved the project. */
+  savedAt: string;
+  changes: PulledChange[];
+}
+
+/** A CapCut project written by Sunbee for this video. */
+export interface CapcutDraftInfo {
+  folderName: string;
+  createdAt: string;
+  /** When CapCut last saved the project (null: never opened in CapCut). */
+  savedAt: string | null;
+}

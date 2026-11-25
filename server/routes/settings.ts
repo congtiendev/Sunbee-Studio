@@ -31,7 +31,7 @@ router.post("/test-key", requireAuth, async (req, res) => {
     res.json(await validateApiKey(provider as ApiKeyProvider, apiKey ?? ""));
     return;
   }
-  // Any research source that needs a key (pexels, pixabay, ...).
+  // Any research source that needs a key (cloudflare-image, ...).
   const source = provider ? findResearchSource(provider) : undefined;
   if (!source?.validateKey) {
     res.status(400).json({ ok: false, error: "Provider không hợp lệ." });

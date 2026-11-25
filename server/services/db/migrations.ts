@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import type Database from "better-sqlite3";
+import { dataDir } from "../../env.js";
 
 /**
  * Numbered, append-only schema migrations. Each runs once, inside a
@@ -295,7 +298,9 @@ const MIGRATIONS: Migration[] = [
     up: (db) => {
       // Up to 10 reference illustrations per image skill, replacing the single
       // reference_image_file_id — carries forward any existing single value.
-      db.exec(`ALTER TABLE style_templates ADD COLUMN reference_image_files_json TEXT;`);
+      db.exec(
+        `ALTER TABLE style_templates ADD COLUMN reference_image_files_json TEXT;`,
+      );
       const rows = db
         .prepare(
           `SELECT id, reference_image_file_id FROM style_templates WHERE reference_image_file_id IS NOT NULL`,
@@ -335,7 +340,9 @@ const MIGRATIONS: Migration[] = [
     up: (db) => {
       // The type "editing" skill selected when analyzing this version, so it
       // also survives a page refresh, mirroring style_template_id above.
-      db.exec(`ALTER TABLE script_analyses ADD COLUMN editing_style_template_id TEXT;`);
+      db.exec(
+        `ALTER TABLE script_analyses ADD COLUMN editing_style_template_id TEXT;`,
+      );
     },
   },
   {
@@ -357,7 +364,9 @@ const MIGRATIONS: Migration[] = [
       // objects/props (a character's signature item, a brand logo...) so
       // their look also stays consistent across every scene's image-gen
       // prompt instead of each generation improvising a different one.
-      db.exec(`ALTER TABLE script_analyses ADD COLUMN object_roster_json TEXT;`);
+      db.exec(
+        `ALTER TABLE script_analyses ADD COLUMN object_roster_json TEXT;`,
+      );
     },
   },
   {
@@ -548,14 +557,20 @@ const MIGRATIONS: Migration[] = [
       // a shipped migration must not change when app code does.
       type Asset = { id?: string };
       type Scene = { id?: string; index?: number; requiredAssets?: Asset[] };
-      const rows = db.prepare("SELECT id, video_id, kind, created_at, scenes_json FROM script_analyses").all() as {
+      const rows = db
+        .prepare(
+          "SELECT id, video_id, kind, created_at, scenes_json FROM script_analyses",
+        )
+        .all() as {
         id: string;
         video_id: string | null;
         kind: string;
         created_at: string;
         scenes_json: string;
       }[];
-      const save = db.prepare("UPDATE script_analyses SET scenes_json = ? WHERE id = ?");
+      const save = db.prepare(
+        "UPDATE script_analyses SET scenes_json = ? WHERE id = ?",
+      );
       const parsed = new Map<string, Scene[]>();
       for (const row of rows) {
         let scenes: Scene[];
@@ -586,8 +601,15 @@ const MIGRATIONS: Migration[] = [
       // analyzed version (what the Assets step showed); picks whose position
       // no longer exists there are dropped.
       const newestAnalyzed = new Map<string, Scene[]>();
-      for (const row of [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))) {
-        if (row.kind !== "analyzed" || !row.video_id || newestAnalyzed.has(row.video_id)) continue;
+      for (const row of [...rows].sort((a, b) =>
+        b.created_at.localeCompare(a.created_at),
+      )) {
+        if (
+          row.kind !== "analyzed" ||
+          !row.video_id ||
+          newestAnalyzed.has(row.video_id)
+        )
+          continue;
         const scenes = parsed.get(row.id);
         if (scenes) newestAnalyzed.set(row.video_id, scenes);
       }
@@ -605,7 +627,9 @@ const MIGRATIONS: Migration[] = [
         );
       `);
       const picks = db
-        .prepare("SELECT id, user_id, video_id, scene_index, asset_index, asset_description, source_key, candidate_json, created_at FROM scene_resources")
+        .prepare(
+          "SELECT id, user_id, video_id, scene_index, asset_index, asset_description, source_key, candidate_json, created_at FROM scene_resources",
+        )
         .all() as {
         id: string;
         user_id: string;
@@ -622,7 +646,9 @@ const MIGRATIONS: Migration[] = [
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       for (const pick of picks) {
-        const scene = newestAnalyzed.get(pick.video_id)?.find((s) => s.index === pick.scene_index);
+        const scene = newestAnalyzed
+          .get(pick.video_id)
+          ?.find((s) => s.index === pick.scene_index);
         const assetId = scene?.requiredAssets?.[pick.asset_index]?.id;
         if (!assetId) continue;
         insert.run(
@@ -761,7 +787,409 @@ const MIGRATIONS: Migration[] = [
     up: (db) => {
       // The Video Studio's script sources (link, upload, document, template…)
       // came to the video-render module; each project remembers its inputs.
-      db.exec(`ALTER TABLE render_projects ADD COLUMN source_options_json TEXT NOT NULL DEFAULT '{}';`);
+      db.exec(
+        `ALTER TABLE render_projects ADD COLUMN source_options_json TEXT NOT NULL DEFAULT '{}';`,
+      );
+    },
+  },
+  {
+    id: 36,
+    name: "prompt_lessons",
+    up: (db) => {
+      // Lessons the image-prompt writer learned from its mistakes (a reported
+      // wrong image, a prompt fixed by hand). Every change is a full snapshot,
+      // newest = current, so a bad lesson can be undone by restoring.
+      db.exec(`
+        CREATE TABLE prompt_lesson_versions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          lessons_json TEXT NOT NULL,
+          summary TEXT NOT NULL DEFAULT '',
+          source_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_prompt_lesson_versions_user ON prompt_lesson_versions (user_id, created_at);
+      `);
+    },
+  },
+  {
+    id: 37,
+    name: "voiceover_lines",
+    up: (db) => {
+      // A video's narration read aloud, one audio file per scene. Re-generating
+      // skips a scene whose text and voice haven't changed (same text_hash + voice).
+      db.exec(`
+        CREATE TABLE voiceover_lines (
+          video_id TEXT NOT NULL REFERENCES videos(id),
+          scene_index INTEGER NOT NULL,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          voice_profile_id TEXT NOT NULL,
+          text_hash TEXT NOT NULL,
+          file_id TEXT NOT NULL,
+          duration_ms INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, scene_index)
+        );
+      `);
+    },
+  },
+  {
+    id: 38,
+    name: "voice_profile_synthesis",
+    up: (db) => {
+      // Per-voice synthesis settings for cloned voices. Cloning was removed afterwards; the
+      // columns stay unused (this migration already ran on installs, so it can't be dropped).
+      db.exec(`
+        ALTER TABLE voice_profiles ADD COLUMN synth_temperature REAL;
+        ALTER TABLE voice_profiles ADD COLUMN synth_denoise INTEGER;
+      `);
+    },
+  },
+  {
+    id: 39,
+    name: "edit_overrides",
+    up: (db) => {
+      // Hand edits to a video's edit plan (see shared/edit-overrides.ts): one row per operation,
+      // applied to every timeline built for the video so they outlive a rebuild. `source` says where
+      // the edit was made (read back from a CapCut project, or made in Sunbee).
+      db.exec(`
+        CREATE TABLE edit_overrides (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          video_id TEXT NOT NULL,
+          op_json TEXT NOT NULL,
+          source TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_edit_overrides_video ON edit_overrides(video_id, created_at);
+      `);
+    },
+  },
+  {
+    id: 40,
+    name: "video_format_genre",
+    up: (db) => {
+      // A video's format (what it's built from: still images today, short clips later — fixed once
+      // created) and genre (comedy, storytelling…: picks the genre's own skills). Every existing video
+      // was built from images. A skill can be a genre skill (for videos of that genre, optionally of one
+      // format); `source_key` marks a skill synced from files, so a re-sync updates it instead of copying.
+      db.exec(`
+        ALTER TABLE videos ADD COLUMN video_format TEXT NOT NULL DEFAULT 'image';
+        ALTER TABLE videos ADD COLUMN video_genre TEXT;
+        ALTER TABLE style_templates ADD COLUMN video_format TEXT;
+        ALTER TABLE style_templates ADD COLUMN video_genre TEXT;
+        ALTER TABLE style_templates ADD COLUMN source_key TEXT;
+        CREATE UNIQUE INDEX idx_style_templates_source_key ON style_templates(user_id, source_key) WHERE source_key IS NOT NULL;
+      `);
+    },
+  },
+  {
+    id: 41,
+    name: "script_visual_plan",
+    up: (db) => {
+      // Shots and pictures are planned at the prompt step, a few scenes at a time. Before the first batch the
+      // whole breakdown is read once for what can be shared — a place's background (no people, its camera
+      // angles, the scenes it serves) and a character's repeatable sprite — kept on the version so every later
+      // batch reuses the same pictures instead of making new ones.
+      db.exec(`ALTER TABLE script_analyses ADD COLUMN visual_plan_json TEXT;`);
+    },
+  },
+  {
+    id: 42,
+    name: "voice_favorites",
+    up: (db) => {
+      // A star on a voice, kept per user. The key is "profile:<id>" for a voice the user made, or
+      // "preset:<id>" for a catalog voice — shared by the catalog entry and the profile installed from it,
+      // so starring one before installing keeps the star after.
+      db.exec(`
+        CREATE TABLE voice_favorites (
+          user_id TEXT NOT NULL,
+          voice_key TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (user_id, voice_key)
+        );
+      `);
+    },
+  },
+  {
+    id: 43,
+    name: "script_character_sheet",
+    up: (db) => {
+      // One image of every character of the video (a lineup with their names), made once and attached to every
+      // ChatGPT pack like the graphics skill, so a character looks the same in every scene's chat.
+      db.exec(
+        `ALTER TABLE script_analyses ADD COLUMN character_sheet_file_id TEXT;`,
+      );
+    },
+  },
+  {
+    id: 44,
+    name: "script_character_sheets",
+    up: (db) => {
+      // Up to 20 characters fit one sheet image; a video with more has several, in order. A JSON array of file ids
+      // (null where a sheet isn't made yet). The single `character_sheet_file_id` of migration 43 is left unused.
+      db.exec(`
+        ALTER TABLE script_analyses ADD COLUMN character_sheets_json TEXT;
+        UPDATE script_analyses SET character_sheets_json = '["' || character_sheet_file_id || '"]' WHERE character_sheet_file_id IS NOT NULL;
+      `);
+    },
+  },
+  {
+    id: 45,
+    name: "video_real_backgrounds",
+    up: (db) => {
+      // A video's switch for "real-photo backgrounds": when on, about half of its backgrounds (places seen wide or
+      // medium) are real photos found by search or bulk import instead of drawn pictures.
+      db.exec(
+        `ALTER TABLE videos ADD COLUMN real_backgrounds INTEGER NOT NULL DEFAULT 0;`,
+      );
+    },
+  },
+  {
+    id: 46,
+    name: "video_real_background_percent",
+    up: (db) => {
+      // How much of the backgrounds the "real-photo backgrounds" switch aims at, in percent (the user sets it).
+      db.exec(
+        `ALTER TABLE videos ADD COLUMN real_background_percent INTEGER NOT NULL DEFAULT 50;`,
+      );
+    },
+  },
+  {
+    id: 47,
+    name: "video_real_items",
+    up: (db) => {
+      // The same switch for the small ITEMS (props laid on the picture): real photos of objects, background removed.
+      db.exec(`
+        ALTER TABLE videos ADD COLUMN real_items INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE videos ADD COLUMN real_item_percent INTEGER NOT NULL DEFAULT 50;
+      `);
+    },
+  },
+  {
+    id: 48,
+    name: "drop_video_render",
+    up: (db) => {
+      // The standalone video-render tool (Remotion MP4 export) was removed on the user's order (22/11/2026), data and
+      // all: its projects, its render history, the rendered MP4s and the narration files only its scenes used.
+      const hasTable = (name: string) =>
+        db
+          .prepare(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+          )
+          .get(name) !== undefined;
+      const fileIds = new Set<string>();
+      for (const row of db
+        .prepare("SELECT id FROM files WHERE kind = 'render'")
+        .all() as { id: string }[])
+        fileIds.add(row.id);
+      if (hasTable("render_projects")) {
+        const usedByVoiceover = db.prepare(
+          "SELECT 1 FROM voiceover_lines WHERE file_id = ?",
+        );
+        for (const row of db
+          .prepare("SELECT scenes_json FROM render_projects")
+          .all() as { scenes_json: string }[]) {
+          let scenes: { voice?: { fileId?: string } }[] = [];
+          try {
+            scenes = JSON.parse(row.scenes_json || "[]");
+          } catch {
+            // A broken row has no files to find.
+          }
+          for (const scene of scenes) {
+            const id = scene.voice?.fileId;
+            if (id && !(hasTable("voiceover_lines") && usedByVoiceover.get(id)))
+              fileIds.add(id);
+          }
+        }
+      }
+      // The files table holds the relative path; the bytes go after the rows (`<dataDir>/files/<path>`).
+      const findPath = db.prepare("SELECT path FROM files WHERE id = ?");
+      const paths = [...fileIds]
+        .map((id) => (findPath.get(id) as { path: string } | undefined)?.path)
+        .filter((p): p is string => Boolean(p));
+      db.exec(`
+        DROP TABLE IF EXISTS render_outputs;
+        DROP TABLE IF EXISTS render_projects;
+        DROP TABLE IF EXISTS video_renders;
+      `);
+      const removeRow = db.prepare("DELETE FROM files WHERE id = ?");
+      for (const id of fileIds) removeRow.run(id);
+      const root = resolve(dataDir(), "files");
+      for (const path of paths) {
+        const file = resolve(root, path);
+        if (file.startsWith(root + sep)) rmSync(file, { force: true });
+      }
+    },
+  },
+  {
+    id: 49,
+    name: "video_review_auto_fix",
+    up: (db) => {
+      // A video's switch for the AI's look at each build: on = it fixes what it finds on its own (up to three rounds);
+      // off (the default) = what it finds is shown to the user, and only what they confirm is fixed.
+      db.exec(
+        `ALTER TABLE videos ADD COLUMN review_auto_fix INTEGER NOT NULL DEFAULT 0;`,
+      );
+    },
+  },
+  {
+    id: 50,
+    name: "video_approved_scenes",
+    up: (db) => {
+      // The scenes the user approved in step 3, each with the fingerprint of what it was made from then (JSON
+      // {"<scene>": "<key>"}): the AI's review skips a scene while its fingerprint is unchanged.
+      db.exec(`ALTER TABLE videos ADD COLUMN approved_scenes_json TEXT;`);
+    },
+  },
+  {
+    id: 51,
+    name: "review_issues",
+    up: (db) => {
+      // What the AI's look at a build found that the app could not put right (its fix was not kept by the build, could
+      // not be applied, or the problem stayed after it): one row per problem, found again = occurrences + 1.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS review_issues (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          key TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          scene_index INTEGER,
+          shot_order INTEGER,
+          problem TEXT NOT NULL,
+          tried TEXT NOT NULL,
+          rules_json TEXT NOT NULL,
+          frame_path TEXT,
+          status TEXT NOT NULL DEFAULT 'open',
+          occurrences INTEGER NOT NULL DEFAULT 1,
+          rules_version INTEGER,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          resolved_at TEXT,
+          UNIQUE (video_id, key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_review_issues_video ON review_issues (video_id, status);
+      `);
+    },
+  },
+  {
+    id: 52,
+    name: "scene_resource_history",
+    up: (db) => {
+      // What a batch of picks replaced (the earlier pick, or none), so an import that went to the wrong pictures can
+      // be rolled back: one row per pick a batch made, `candidate_json` NULL when the picture had none before.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS scene_resource_history (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL,
+          batch_id TEXT NOT NULL,
+          asset_id TEXT NOT NULL,
+          asset_description TEXT,
+          source_key TEXT,
+          candidate_json TEXT,
+          replaced_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_scene_resource_history_batch ON scene_resource_history (video_id, batch_id);
+      `);
+    },
+  },
+  {
+    id: 53,
+    name: "picture_checks",
+    up: (db) => {
+      // What the AI saw when it compared a picked picture with its description and the roster (kind "scene"), or with
+      // the other pictures of the same character (kind "look:<name>"). `input_key` is what it looked at (the pick, the
+      // words, the prompt): a new pick or new words make the row out of date, and it is checked again.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS picture_checks (
+          video_id TEXT NOT NULL,
+          asset_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          pick_url TEXT NOT NULL,
+          input_key TEXT NOT NULL,
+          ok INTEGER NOT NULL,
+          problems_json TEXT NOT NULL,
+          seen TEXT,
+          checked_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, asset_id, kind)
+        );
+      `);
+    },
+  },
+  {
+    id: 54,
+    name: "threads_video",
+    up: (db) => {
+      // "Threads → Video": the topics a user follows and the Threads posts the app read for them. A post is kept per
+      // topic (the same post found for two topics is two rows); a post added from a link has topic_id ''.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS threads_topics (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          tags_json TEXT NOT NULL,
+          keywords_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          last_crawled_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_threads_topics_user ON threads_topics (user_id);
+        CREATE TABLE IF NOT EXISTS threads_posts (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          topic_id TEXT NOT NULL DEFAULT '',
+          code TEXT NOT NULL,
+          url TEXT NOT NULL,
+          username TEXT NOT NULL,
+          text TEXT NOT NULL,
+          posted_at TEXT,
+          likes INTEGER NOT NULL DEFAULT 0,
+          replies INTEGER NOT NULL DEFAULT 0,
+          reposts INTEGER NOT NULL DEFAULT 0,
+          shares INTEGER NOT NULL DEFAULT 0,
+          source TEXT NOT NULL,
+          rank INTEGER NOT NULL DEFAULT 0,
+          image_urls_json TEXT NOT NULL DEFAULT '[]',
+          crawled_at TEXT NOT NULL,
+          comments_json TEXT,
+          comments_crawled_at TEXT,
+          UNIQUE (user_id, topic_id, code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_threads_posts_topic ON threads_posts (user_id, topic_id);
+      `);
+    },
+  },
+  {
+    id: 55,
+    name: "threads_video_discover",
+    up: (db) => {
+      // Topics the app found by itself in what is trending on Threads (auto = 1) next to the ones the user typed, and
+      // the per-user settings of the automatic refresh.
+      db.exec(`
+        ALTER TABLE threads_topics ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads_topics ADD COLUMN trend_score INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads_topics ADD COLUMN discovered_at TEXT;
+        CREATE TABLE IF NOT EXISTS threads_settings (
+          user_id TEXT PRIMARY KEY,
+          auto_enabled INTEGER NOT NULL DEFAULT 0,
+          interval_hours INTEGER NOT NULL DEFAULT 6,
+          max_topics INTEGER NOT NULL DEFAULT 8,
+          last_run_at TEXT
+        );
+      `);
+    },
+  },
+  {
+    id: 56,
+    name: "threads_posts_saved",
+    up: (db) => {
+      // A post the user saved (kept for good, listed under "Đã lưu") and the topic tag Threads put on it.
+      db.exec(`
+        ALTER TABLE threads_posts ADD COLUMN saved INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE threads_posts ADD COLUMN saved_at TEXT;
+        ALTER TABLE threads_posts ADD COLUMN topic_tag TEXT;
+        CREATE INDEX IF NOT EXISTS idx_threads_posts_saved ON threads_posts (user_id, saved);
+      `);
     },
   },
 ];
@@ -776,9 +1204,9 @@ export function runNumberedMigrations(db: Database.Database): void {
   `);
   renumberMovedMigrations(db);
   const applied = new Set(
-    (db.prepare("SELECT id FROM schema_migrations").all() as { id: number }[]).map(
-      (row) => row.id,
-    ),
+    (
+      db.prepare("SELECT id FROM schema_migrations").all() as { id: number }[]
+    ).map((row) => row.id),
   );
   const record = db.prepare(
     "INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)",
@@ -800,9 +1228,20 @@ export function runNumberedMigrations(db: Database.Database): void {
  * name belongs to a migration with another id is moved to that id first —
  * freeing its old id for the migration that really owns it.
  */
+/** Names a migration ran under on unmerged code before it got its final name. */
+const FORMER_MIGRATION_NAMES: Record<string, string> = {
+  edit_plan_video_renders: "video_render_tables",
+};
+
 function renumberMovedMigrations(db: Database.Database): void {
   const idByName = new Map(MIGRATIONS.map((m) => [m.name, m.id]));
-  const rows = db.prepare("SELECT id, name, applied_at FROM schema_migrations").all() as {
+  for (const [former, name] of Object.entries(FORMER_MIGRATION_NAMES)) {
+    const id = idByName.get(name);
+    if (id !== undefined) idByName.set(former, id);
+  }
+  const rows = db
+    .prepare("SELECT id, name, applied_at FROM schema_migrations")
+    .all() as {
     id: number;
     name: string;
     applied_at: string;
@@ -812,10 +1251,14 @@ function renumberMovedMigrations(db: Database.Database): void {
     return id !== undefined && id !== row.id;
   });
   if (moved.length === 0) return;
-  const kept = new Set(rows.filter((row) => !moved.includes(row)).map((row) => row.id));
+  const kept = new Set(
+    rows.filter((row) => !moved.includes(row)).map((row) => row.id),
+  );
   db.transaction(() => {
     const remove = db.prepare("DELETE FROM schema_migrations WHERE id = ?");
-    const insert = db.prepare("INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)");
+    const insert = db.prepare(
+      "INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)",
+    );
     for (const row of moved) remove.run(row.id);
     for (const row of moved) {
       const id = idByName.get(row.name)!;

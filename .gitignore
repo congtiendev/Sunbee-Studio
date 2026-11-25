@@ -19,6 +19,9 @@ release
 # Local server runtime data (SQLite DB, encrypted settings, encryption key)
 data/
 
+# Exported videos (the target folder of CapCut's export): big files, never pushed
+/videos/
+
 # Python bytecode cache (server/services/voice/python/)
 __pycache__/
 *.pyc
@@ -40,3 +43,4 @@ __pycache__/
 *.sw?
 .commandcode
 .docs/*
+

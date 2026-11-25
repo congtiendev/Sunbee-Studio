@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isFrameRatio } from "../../../shared/frame-ratio.js";
 import type { FrameRatio, Video, VideoSummary } from "../../../shared/types.js";
+import { DEFAULT_VIDEO_FORMAT, isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { getDb } from "./client.js";
 
 interface VideoRow {
@@ -17,6 +18,13 @@ interface VideoRow {
   graphics_skill_id: string | null;
   steps_json: string | null;
   edit_skill_id: string | null;
+  video_format: string | null;
+  video_genre: string | null;
+  real_backgrounds: number | null;
+  real_background_percent: number | null;
+  real_items: number | null;
+  real_item_percent: number | null;
+  review_auto_fix: number | null;
   owner_email: string | null;
   category_name: string;
   project_id: string;
@@ -39,6 +47,13 @@ function rowToVideo(row: VideoRow): VideoSummary {
     graphicsSkillId: row.graphics_skill_id ?? undefined,
     completedSteps: parseCompletedSteps(row.steps_json),
     editSkillId: row.edit_skill_id ?? undefined,
+    videoFormat: isVideoFormat(row.video_format) ? row.video_format : DEFAULT_VIDEO_FORMAT,
+    videoGenre: isVideoGenre(row.video_genre) ? row.video_genre : undefined,
+    ...(row.real_backgrounds ? { realBackgrounds: true } : {}),
+    realBackgroundPercent: row.real_background_percent ?? 50,
+    ...(row.real_items ? { realItems: true } : {}),
+    realItemPercent: row.real_item_percent ?? 50,
+    ...(row.review_auto_fix ? { reviewAutoFix: true } : {}),
     categoryName: row.category_name,
     projectId: row.project_id,
     projectName: row.project_name,
@@ -52,7 +67,8 @@ function rowToVideo(row: VideoRow): VideoSummary {
 const SELECT_VIDEOS = `
   SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.user_id, v.frame_ratio,
     v.script_version_id, v.target_duration_sec, v.voice_profile_id, v.graphics_skill_id, v.steps_json, v.edit_skill_id,
-    u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
+    v.video_format, v.video_genre, v.real_backgrounds, v.real_background_percent, v.real_items, v.real_item_percent,
+    v.review_auto_fix, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
   FROM videos v
   JOIN categories c ON c.id = v.category_id AND c.deleted_at IS NULL
   JOIN projects p ON p.id = c.project_id AND p.deleted_at IS NULL
@@ -129,6 +145,7 @@ export function createVideo(
   userId: string,
   categoryId: string,
   name: string,
+  options: { videoFormat?: VideoFormat; videoGenre?: VideoGenre } = {},
 ): Video {
   const now = new Date().toISOString();
   const record = {
@@ -137,12 +154,14 @@ export function createVideo(
     name,
     createdAt: now,
     updatedAt: now,
+    videoFormat: options.videoFormat ?? DEFAULT_VIDEO_FORMAT,
+    ...(options.videoGenre ? { videoGenre: options.videoGenre } : {}),
   };
 
   getDb()
     .prepare(
-      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at)
-       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt)`,
+      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at, video_format, video_genre)
+       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt, @videoFormat, @videoGenre)`,
     )
     .run({
       id: record.id,
@@ -151,6 +170,8 @@ export function createVideo(
       name: record.name,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      videoFormat: record.videoFormat,
+      videoGenre: options.videoGenre ?? null,
     });
 
   return { ...record, userId };
@@ -202,6 +223,12 @@ export interface VideoPipelinePatch {
   graphicsSkillId?: string | null;
   completedSteps?: string[];
   editSkillId?: string | null;
+  videoGenre?: VideoGenre | null;
+  realBackgrounds?: boolean;
+  realBackgroundPercent?: number;
+  realItems?: boolean;
+  realItemPercent?: number;
+  reviewAutoFix?: boolean;
 }
 
 /** Writes the given pipeline settings (caller has checked access). Doesn't touch `updated_at`: these are settings, not edits. */
@@ -212,6 +239,12 @@ export function updateVideoPipeline(id: string, patch: VideoPipelinePatch): void
   if (patch.voiceProfileId !== undefined) columns.push(["voice_profile_id", patch.voiceProfileId]);
   if (patch.graphicsSkillId !== undefined) columns.push(["graphics_skill_id", patch.graphicsSkillId]);
   if (patch.editSkillId !== undefined) columns.push(["edit_skill_id", patch.editSkillId]);
+  if (patch.videoGenre !== undefined) columns.push(["video_genre", patch.videoGenre]);
+  if (patch.realBackgrounds !== undefined) columns.push(["real_backgrounds", patch.realBackgrounds ? 1 : 0]);
+  if (patch.realBackgroundPercent !== undefined) columns.push(["real_background_percent", patch.realBackgroundPercent]);
+  if (patch.realItems !== undefined) columns.push(["real_items", patch.realItems ? 1 : 0]);
+  if (patch.realItemPercent !== undefined) columns.push(["real_item_percent", patch.realItemPercent]);
+  if (patch.reviewAutoFix !== undefined) columns.push(["review_auto_fix", patch.reviewAutoFix ? 1 : 0]);
   if (patch.completedSteps !== undefined) {
     columns.push(["steps_json", JSON.stringify({ completed: [...new Set(patch.completedSteps)] })]);
   }
@@ -219,6 +252,20 @@ export function updateVideoPipeline(id: string, patch: VideoPipelinePatch): void
   getDb()
     .prepare(`UPDATE videos SET ${columns.map(([name]) => `${name} = ?`).join(", ")} WHERE id = ?`)
     .run(...columns.map(([, value]) => value), id);
+}
+
+/** The scenes the user approved, each with the fingerprint of what it was made from when approved. */
+export function getApprovedScenes(videoId: string): Record<number, string> {
+  const row = getDb().prepare("SELECT approved_scenes_json FROM videos WHERE id = ?").get(videoId) as { approved_scenes_json: string | null } | undefined;
+  try {
+    return row?.approved_scenes_json ? (JSON.parse(row.approved_scenes_json) as Record<number, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function setApprovedScenes(videoId: string, approved: Record<number, string>): void {
+  getDb().prepare("UPDATE videos SET approved_scenes_json = ? WHERE id = ?").run(JSON.stringify(approved), videoId);
 }
 
 export function setVideoFrameRatio(

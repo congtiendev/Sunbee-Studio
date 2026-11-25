@@ -137,6 +137,7 @@ export { TaskIcon } from "@/icons/task";
 export { TelescopeIcon } from "@/icons/telescope";
 export { TeslaIcon } from "@/icons/tesla";
 export { TextIcon } from "@/icons/text";
+export { ThreadsIcon } from "@/icons/threads";
 export { TicketIcon } from "@/icons/ticket";
 export { TimeIcon } from "@/icons/time";
 export { TrashBinIcon } from "@/icons/trash-bin";

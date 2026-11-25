@@ -1,21 +1,15 @@
 import type { ResearchSourceInfo } from "../../../shared/types.js";
 import { getSettings } from "../../settings-store.js";
 import { taskContextFor } from "../ai/task.js";
-import { pexelsSource } from "./sources/pexels.js";
-import { pinterestSource } from "./sources/pinterest.js";
-import { pixabaySource } from "./sources/pixabay.js";
-import { fromStockSource, type ResearchSource } from "./types.js";
+import type { ResearchSource } from "./types.js";
 
 /**
- * Every place assets can be researched from, in display order. Stock sites
- * live here; step modules add their own (the internal library, AI web
- * search) with `registerResearchSource` when they load.
+ * Every place assets can be researched from, in display order. A stock site
+ * would be listed here (a `StockSource` wrapped with `fromStockSource`); step
+ * modules add their own (the internal library, AI web search) with
+ * `registerResearchSource` when they load.
  */
-const SOURCES: ResearchSource[] = [
-  fromStockSource(pexelsSource),
-  fromStockSource(pixabaySource),
-  fromStockSource(pinterestSource),
-];
+const SOURCES: ResearchSource[] = [];
 
 export function registerResearchSource(source: ResearchSource): void {
   if (!SOURCES.some((s) => s.key === source.key)) SOURCES.push(source);

@@ -52,11 +52,28 @@ export interface ClipTransform {
   opacity: number;
 }
 
-export type KeyframeEasing = "linear" | "easeIn" | "easeOut" | "easeInOut";
+/**
+ * How a value moves from the previous keyframe to this one. `cubicOut` (fast, then slowing: what the editing videos pick
+ * for almost everything coming on or going off) and `backOut` (the same, passing its mark by about 3% and settling back
+ * — `motion.md`: a bounce of at most 3%) join the quadratic ones.
+ */
+export type KeyframeEasing = "linear" | "easeIn" | "easeOut" | "easeInOut" | "cubicOut" | "backOut";
 
-export interface TimelineKeyframe extends Partial<ClipTransform> {
+/** `backOut`'s constant: the curve overshoots 1 by 3% (1.0299) at most. */
+export const BACK_OUT = 0.9;
+
+/** Picture adjustments a keyframe can animate: -1..1, 0 = unchanged. */
+export interface ClipAdjust {
+  brightness: number;
+  contrast: number;
+  saturation: number;
+}
+
+export interface TimelineKeyframe extends Partial<ClipTransform>, Partial<ClipAdjust> {
   /** Relative to the clip's start; 0..clip.durationMs. */
   atMs: number;
+  /** Video clips: their own sound at this moment, 1 = original level. */
+  volume?: number;
   /** How the value moves from the previous keyframe to this one. */
   easing?: KeyframeEasing;
 }
@@ -87,7 +104,44 @@ export interface CapcutRef {
   overlap?: boolean;
   /** Effects: parameters at their defaults. */
   params?: { name: string; default: number; min: number; max: number }[];
+  /** Effects, filters, voice effects: chosen parameter values, in `params` order (absent = the default). */
+  paramValues?: (number | undefined)[];
+  /** Masks: the shape ("circle", "rectangle"…). */
+  resourceType?: string;
+  /** Masks: the shape's width / height at its default size. */
+  aspectRatio?: number;
 }
+
+/** A CapCut colour filter at an intensity (0–1). */
+export interface ClipFilter {
+  ref: CapcutRef;
+  intensity: number;
+}
+
+/**
+ * A CapCut mask over a clip. Position in canvas units like `ClipTransform`
+ * ((0, 0) centre, ±1 the edges, y down); `size` is the shape's height as a
+ * share of the canvas height.
+ */
+export interface ClipMask {
+  ref: CapcutRef;
+  centerX: number;
+  centerY: number;
+  size: number;
+  /** Rectangle only: width as a share of the canvas width (default `size`). */
+  rectWidth?: number;
+  /** Rectangle only: corner rounding 0–1. */
+  roundCorner?: number;
+  /** Degrees, clockwise. */
+  rotation?: number;
+  /** Edge softness 0–1. */
+  feather?: number;
+  /** Keep the outside instead of the inside. */
+  invert?: boolean;
+}
+
+/** What fills the canvas around a clip that doesn't cover it (bottom track only). */
+export type BackgroundFill = { type: "blur"; blur: number } | { type: "color"; color: string };
 
 export interface VisualClip {
   id: string;
@@ -109,8 +163,25 @@ export interface VisualClip {
   sourceStartMs?: number;
   /** Video media only: its own sound, 1 = original level. Default 0 (b-roll plays muted under the voice). */
   volume?: number;
+  /** Video media only: playback speed (2 = twice as fast: the clip uses `durationMs × speed` of the source). Default 1. */
+  speed?: number;
+  /** Mirror the picture. */
+  flip?: { horizontal?: boolean; vertical?: boolean };
+  /** A figure walking into or out of the frame: at the start or the end of its time it is beyond the edge by design. */
+  walking?: boolean;
   /** A CapCut intro animation played as the clip comes on (instead of keyframed intros). */
   capcutIntro?: CapcutRef;
+  /** A CapCut outro animation played as the clip goes off. */
+  capcutOutro?: CapcutRef;
+  /** A CapCut combo animation over the whole clip (replaces intro/outro). */
+  capcutCombo?: CapcutRef;
+  /** CapCut video effects on this clip only. */
+  clipEffects?: CapcutRef[];
+  /** CapCut colour filters on this clip. */
+  filters?: ClipFilter[];
+  mask?: ClipMask;
+  /** Bottom track only. */
+  backgroundFill?: BackgroundFill;
   origin?: ClipOrigin;
 }
 
@@ -128,6 +199,12 @@ export interface AudioClip {
   volume: number;
   fadeInMs?: number;
   fadeOutMs?: number;
+  /** Playback speed (the clip uses `durationMs × speed` of the file). Default 1. */
+  speed?: number;
+  /** Volume over the clip (relative to its start), on top of `volume`. Sorted by `atMs`. */
+  volumeKeyframes?: { atMs: number; volume: number }[];
+  /** CapCut voice effects (one per kind: voice filter, voice character, speech-to-song). */
+  voiceEffects?: CapcutRef[];
   origin?: ClipOrigin;
 }
 
@@ -136,6 +213,8 @@ export interface SubtitleCue {
   startMs: number;
   durationMs: number;
   text: string;
+  /** Key words styled apart (code-point ranges), on top of the subtitle style. */
+  ranges?: TextStyleRange[];
   origin?: ClipOrigin;
 }
 
@@ -151,6 +230,68 @@ export interface SubtitleStyle {
   strokeWidth?: number;
   /** Vertical position of the text's centre, same units as `ClipTransform.y` (0.82 = low in the frame). */
   y: number;
+  /** A CapCut library font (from the catalog); CapCut's default (or Nunito for subtitles) when absent. */
+  font?: CapcutRef;
+  italic?: boolean;
+  underline?: boolean;
+  /** Text opacity 0–1 (default 1). */
+  alpha?: number;
+  /** CapCut's letter / line spacing steps (default 0). */
+  letterSpacing?: number;
+  lineSpacing?: number;
+  /** A box behind the text. */
+  background?: TextBackground;
+  shadow?: TextShadow;
+}
+
+/** A box behind text (CapCut "Background"). Sizes and offsets in CapCut's 0–1 panel units. */
+export interface TextBackground {
+  /** "#rrggbb" */
+  color: string;
+  /** 0–1, default 1. */
+  alpha?: number;
+  /** 0–1, default 0. */
+  roundRadius?: number;
+  /** CapCut's two box styles. */
+  style?: 1 | 2;
+  /** Padding, 0–1 (default 0.14). */
+  height?: number;
+  width?: number;
+  /** 0–1, 0.5 = centred (default). */
+  offsetX?: number;
+  offsetY?: number;
+}
+
+/** A drop shadow under text (CapCut "Shadow"). */
+export interface TextShadow {
+  /** "#rrggbb" */
+  color: string;
+  /** 0–1, default 0.9. */
+  alpha?: number;
+  /** Degrees, default -45. */
+  angle?: number;
+  /** Default 5. */
+  distance?: number;
+  /** Blur 0–1, default 0.45. */
+  smoothing?: number;
+}
+
+/** Part of a text styled differently (a highlighted word): code points `start` (inclusive) to `end` (exclusive). */
+export interface TextStyleRange {
+  start: number;
+  end: number;
+  /** Text height as a fraction of the canvas height (default: the text's). */
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  /** "#rrggbb" */
+  color?: string;
+  alpha?: number;
+  /** "#rrggbb"; no outline when absent. */
+  strokeColor?: string;
+  strokeWidth?: number;
+  font?: CapcutRef;
 }
 
 /** White bold text with a black outline, low in the frame — readable over any image. */
@@ -179,7 +320,29 @@ export interface TextClip {
   /** Lines wrap at this share of the canvas width. */
   maxWidth: number;
   /** Line alignment; centred when absent. */
-  align?: "left" | "center";
+  align?: "left" | "center" | "right";
+  /** Parts styled differently (highlighted words), non-overlapping. */
+  ranges?: TextStyleRange[];
+  /** CapCut text animations: in, out, and a loop between them. */
+  capcutIntro?: CapcutRef;
+  capcutOutro?: CapcutRef;
+  capcutLoop?: CapcutRef;
+  /** A CapCut text bubble / word-art ("花字") by its ids (from a CapCut project; no catalog). */
+  bubble?: { effectId: string; resourceId: string };
+  wordArt?: { effectId: string };
+  origin?: ClipOrigin;
+}
+
+/** A CapCut library sticker, placed like a picture. */
+export interface StickerClip {
+  id: string;
+  /** The sticker's CapCut resource id (from a CapCut project). */
+  resourceId: string;
+  startMs: number;
+  durationMs: number;
+  transform: ClipTransform;
+  keyframes?: TimelineKeyframe[];
+  flip?: { horizontal?: boolean; vertical?: boolean };
   origin?: ClipOrigin;
 }
 
@@ -195,14 +358,53 @@ export interface Timeline {
   visual: VisualClip[];
   audio: AudioClip[];
   subtitles: SubtitleCue[];
+  /**
+   * Where the voice speaks, line by line — the subtitles before any are hidden (a headline saying the same
+   * words) or turned off. Levels and pauses follow it (effects under speech, music swelling in pauses),
+   * never what happens to be shown. Absent on timelines built before it existed: use `subtitles`.
+   */
+  speech?: SubtitleCue[];
   subtitleStyle: SubtitleStyle;
   /** CapCut transitions on the background track, each between `afterClipId` and the clip after it. */
   transitions?: { afterClipId: string; ref: CapcutRef }[];
   /** CapCut video effects over the whole picture for a stretch of time (shake on a hit…). */
   effects?: { id: string; startMs: number; durationMs: number; ref: CapcutRef }[];
+  /** CapCut colour filters over the whole picture for a stretch of time. */
+  filters?: { id: string; startMs: number; durationMs: number; ref: CapcutRef; intensity: number }[];
   /** Pop-up text (key words), above the pictures and below the subtitles. */
   texts?: TextClip[];
+  /** CapCut library stickers, above the pictures, below the text. */
+  stickers?: StickerClip[];
+  /** The music bed's own facts, so it can be swapped or re-laid after hand edits (see `applyEdits`). */
+  musicBed?: { name: string; path: string; durationMs: number; lufs: number | null; targetLufs: number };
+  /** Music only on the stretches that need it (laid out again from these after edits move the timeline). */
+  musicCues?: MusicCue[];
 }
+
+/** One stretch of background music: the track, where it plays and how it comes in and goes out. */
+export interface MusicCue {
+  name: string;
+  path: string;
+  /** The track's length. */
+  durationMs: number;
+  /** Loudness of the part that plays, and where it's levelled to under the voice. */
+  lufs: number | null;
+  targetLufs: number;
+  startMs: number;
+  endMs: number;
+  /** Where in the track it starts (more than 0 when back-timed to end on the track's own ending). */
+  sourceStartMs: number;
+  fadeInMs: number;
+  fadeOutMs: number;
+  /** Why the stretch needs music, and the music's mood (AI). */
+  need: string;
+  mood: string;
+  /** The level a hand edit set for this stretch, on top of the levelling (1 or absent: as built). */
+  gain?: number;
+}
+
+/** Shorter than a frame at 30 fps: not a clip (the builder and hand edits both drop or stretch to it). */
+export const MIN_CLIP_MS = 34;
 
 export const IDENTITY_TRANSFORM: ClipTransform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
 
@@ -243,6 +445,10 @@ export function ease(easing: KeyframeEasing, t: number): number {
       return 1 - (1 - x) * (1 - x);
     case "easeInOut":
       return x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
+    case "cubicOut":
+      return 1 - (1 - x) ** 3;
+    case "backOut":
+      return 1 + (BACK_OUT + 1) * (x - 1) ** 3 + BACK_OUT * (x - 1) ** 2;
     default:
       return x;
   }
@@ -272,21 +478,56 @@ export function validateTimeline(timeline: Timeline): string[] {
     if (!Number.isInteger(clip.durationMs) || clip.durationMs <= 0) errors.push(`${label}: durationMs must be a positive integer`);
   };
 
+  const positiveSpeed = (label: string, speed: number | undefined) => {
+    if (speed !== undefined && !(speed > 0)) errors.push(`${label}: speed must be positive`);
+  };
+  const keyframesInside = (label: string, clip: { durationMs: number; keyframes?: { atMs: number }[] }) => {
+    for (const frame of clip.keyframes ?? []) {
+      if (frame.atMs < 0 || frame.atMs > clip.durationMs) errors.push(`${label}: keyframe at ${frame.atMs}ms is outside the clip`);
+    }
+  };
+
   for (const clip of timeline.texts ?? []) {
-    timing(`text ${clip.id}`, clip);
-    if (!clip.text.trim()) errors.push(`text ${clip.id}: empty`);
+    const label = `text ${clip.id}`;
+    timing(label, clip);
+    if (!clip.text.trim()) errors.push(`${label}: empty`);
+    keyframesInside(label, clip);
+    const length = Array.from(clip.text).length;
+    const ranges = [...(clip.ranges ?? [])].sort((a, b) => a.start - b.start);
+    for (const [i, range] of ranges.entries()) {
+      if (!(range.start >= 0 && range.end > range.start && range.end <= length)) {
+        errors.push(`${label}: style range ${range.start}–${range.end} is outside the text`);
+      }
+      if (i > 0 && range.start < ranges[i - 1].end) errors.push(`${label}: style ranges overlap`);
+    }
   }
 
+  for (const clip of timeline.stickers ?? []) {
+    const label = `sticker ${clip.id}`;
+    timing(label, clip);
+    if (!clip.resourceId) errors.push(`${label}: no resourceId`);
+    keyframesInside(label, clip);
+  }
+  for (const filter of timeline.filters ?? []) timing(`filter ${filter.id}`, filter);
+
+  const bottomLayer = Math.min(...timeline.visual.map((clip) => clip.layer));
   const byLayer = new Map<number, VisualClip[]>();
   for (const clip of timeline.visual) {
     const label = `visual ${clip.id}`;
     timing(label, clip);
+    positiveSpeed(label, clip.speed);
     const source = media.get(clip.mediaId);
     if (!source) errors.push(`${label}: unknown media ${clip.mediaId}`);
     else if (source.kind === "audio") errors.push(`${label}: media ${clip.mediaId} is audio`);
-    for (const frame of clip.keyframes ?? []) {
-      if (frame.atMs < 0 || frame.atMs > clip.durationMs) errors.push(`${label}: keyframe at ${frame.atMs}ms is outside the clip`);
+    else if (source.kind === "video" && source.durationMs) {
+      const used = (clip.sourceStartMs ?? 0) + clip.durationMs * (clip.speed ?? 1);
+      if (used > source.durationMs + 1) errors.push(`${label}: runs past the end of its video`);
     }
+    if (clip.capcutCombo && (clip.capcutIntro || clip.capcutOutro)) {
+      errors.push(`${label}: a combo animation can't be combined with an intro/outro`);
+    }
+    if (clip.backgroundFill && clip.layer !== bottomLayer) errors.push(`${label}: backgroundFill only works on the bottom layer`);
+    keyframesInside(label, clip);
     byLayer.set(clip.layer, [...(byLayer.get(clip.layer) ?? []), clip]);
   }
   for (const [layer, clips] of byLayer) {
@@ -305,8 +546,12 @@ export function validateTimeline(timeline: Timeline): string[] {
     const source = media.get(clip.mediaId);
     if (!source) errors.push(`${label}: unknown media ${clip.mediaId}`);
     else if (source.kind !== "audio") errors.push(`${label}: media ${clip.mediaId} is not audio`);
-    else if (source.durationMs && clip.sourceStartMs + clip.durationMs > source.durationMs) {
+    else if (source.durationMs && clip.sourceStartMs + clip.durationMs * (clip.speed ?? 1) > source.durationMs + 1) {
       errors.push(`${label}: runs past the end of its file`);
+    }
+    positiveSpeed(label, clip.speed);
+    for (const frame of clip.volumeKeyframes ?? []) {
+      if (frame.atMs < 0 || frame.atMs > clip.durationMs) errors.push(`${label}: volume keyframe at ${frame.atMs}ms is outside the clip`);
     }
   }
 

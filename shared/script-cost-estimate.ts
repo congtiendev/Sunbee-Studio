@@ -26,8 +26,50 @@ export const ANALYZE_MODELS: Record<AnalyzeProvider, AnalyzeModel[]> = {
 export const GPT_4_1_MODEL = ANALYZE_MODELS.openai[0]!.id;
 export const CLAUDE_SONNET_MODEL = ANALYZE_MODELS.claude[0]!.id;
 
+/**
+ * How much spoken text a video of this length needs. Measured 20/11/2026 on the "Adam bựa" voice (9 scenes, 616
+ * characters): 17.7 characters a second (~1,060 a minute) of pure speech. The target length is a MINIMUM ("set
+ * 10 minutes: it must run over, never under"): the narration alone must last the target — the pauses at cuts and
+ * the pictures held a moment longer are on top of it. Counted on what is READ ALOUD only, never the [..] picture
+ * notes or the headings. (The old "180 words a minute" made a 10-minute target come out as 6.3 minutes of voice.)
+ */
+export const SPOKEN_CHARS_PER_SECOND = 17.7;
+/** How far over the minimum a script may run before it is too long. */
+export const SPOKEN_MAX_OVER = 1.2;
+
+/** The fewest characters of narration a video of this length needs, rounded up to a hundred. */
+export function spokenCharsFor(seconds: number): number {
+  return Math.ceil((seconds * SPOKEN_CHARS_PER_SECOND) / 100) * 100;
+}
+
+/** The narration of a script: what is read aloud — without the [..] picture notes and the headings. */
+export function spokenCharsOf(scriptText: string): number {
+  return scriptText
+    .replace(/\[[^\]]*\]/g, "")
+    .split(/\r?\n/)
+    .filter((line) => line.trim() && !/^\s*\*\*.*\*\*\s*$/.test(line))
+    .join(" ").length;
+}
+
+/** The target-length line of a script-writing request: a minimum in seconds and in spoken characters. */
+export function targetLengthLine(seconds: number): string {
+  const min = spokenCharsFor(seconds);
+  const minutes = (seconds / 60).toFixed(1).replace(/\.0$/, "");
+  return `Thời lượng: TỐI THIỂU ${seconds} giây (${minutes} phút) — kịch bản phải dài HƠN hoặc BẰNG mức đó, không bao giờ ngắn hơn. Lời đọc phải có từ ${min} đến ${Math.round((min * SPOKEN_MAX_OVER) / 100) * 100} ký tự (chỉ tính phần được đọc thành tiếng; KHÔNG tính ghi chú hình [..] và tiêu đề đoạn). Dưới ${min} ký tự lời đọc là thiếu và sẽ bị yêu cầu viết lại.`;
+}
+
+/** The everyday model of a provider (Sonnet for Claude): picks, tagging, prompts, descriptions… */
 export function defaultModelFor(provider: AnalyzeProvider): string {
   return ANALYZE_MODELS[provider][0]!.id;
+}
+
+/**
+ * The model that WRITES the script and breaks it into scenes (and plans the edit): the work every later step
+ * builds on, so the strongest one — Opus for Claude (at medium effort, the tasks' default). Everything else
+ * stays on `defaultModelFor`.
+ */
+export function writingModelFor(provider: AnalyzeProvider): string {
+  return ANALYZE_MODELS[provider].find((m) => m.id.startsWith("claude-opus"))?.id ?? defaultModelFor(provider);
 }
 
 function findModel(provider: AnalyzeProvider, modelId?: string): AnalyzeModel {

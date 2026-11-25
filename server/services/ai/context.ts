@@ -18,7 +18,7 @@ export interface ContextInput {
 }
 
 const BUDGET = {
-  instructions: 8_000,
+  instructions: 24_000,
   examplesTotal: 16_000,
   exampleScript: 1_500,
   documentsTotal: 24_000,

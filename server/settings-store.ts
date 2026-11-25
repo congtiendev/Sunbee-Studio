@@ -19,7 +19,7 @@ interface RawUserSettings extends UiPreferences {
   activeAnthropicApiKeyId?: string;
   /** Legacy single-key field, migrated into `anthropicApiKeys` on first read/write. */
   anthropicApiKey?: string;
-  /** Keys of research sources (pexels, pixabay, ...), by source key. Values encrypted. */
+  /** Keys of research sources that need one (cloudflare-image, ...), by source key. Values encrypted. */
   researchApiKeys?: Record<string, string>;
 }
 

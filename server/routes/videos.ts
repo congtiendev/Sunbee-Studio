@@ -2,7 +2,6 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/require-auth.js";
 import { getCategory } from "../services/db/categories-repo.js";
 import {
-  canAccessVideo,
   createVideo,
   getVideo,
   listProjectVideos,
@@ -18,7 +17,8 @@ import { getDb } from "../services/db/client.js";
 import { getTemplateById } from "../services/db/style-templates-repo.js";
 import { getScriptAnalysisById } from "../modules/script/repo.js";
 import { isFrameRatio } from "../../shared/frame-ratio.js";
-import type { VideoUpdateRequest } from "../../shared/types.js";
+import type { VideoCreateRequest, VideoUpdateRequest } from "../../shared/types.js";
+import { DEFAULT_VIDEO_FORMAT, ENABLED_VIDEO_FORMATS, STUDIO_STEP_KEYS, isVideoGenre, type VideoFormat } from "../../shared/video-format.js";
 
 const router = Router();
 
@@ -64,10 +64,20 @@ router.get("/:id", requireAuth, (req, res) => {
 });
 
 router.post("/", requireAuth, (req, res) => {
-  const body = req.body as { categoryId?: string; name?: string };
-  const name = body.name?.trim();
-  if (!body.categoryId || !name) {
+  const body = req.body as Partial<Record<keyof VideoCreateRequest, unknown>>;
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (typeof body.categoryId !== "string" || !body.categoryId || !name) {
     res.status(400).json({ error: "Thiếu categoryId hoặc tên video." });
+    return;
+  }
+  // Only formats that have a pipeline today ("clip" is shown as coming soon).
+  const videoFormat = body.videoFormat ?? DEFAULT_VIDEO_FORMAT;
+  if (!(ENABLED_VIDEO_FORMATS as readonly unknown[]).includes(videoFormat)) {
+    res.status(400).json({ error: "Dạng video này chưa hỗ trợ." });
+    return;
+  }
+  if (body.videoGenre !== undefined && !isVideoGenre(body.videoGenre)) {
+    res.status(400).json({ error: "Thể loại video không hợp lệ." });
     return;
   }
   // Only inside a live category the user may work in — not someone else's by id.
@@ -75,10 +85,14 @@ router.post("/", requireAuth, (req, res) => {
     res.status(404).json({ error: "Không tìm thấy danh mục." });
     return;
   }
-  res.json(createVideo(req.user!.id, body.categoryId, name));
+  res.json(
+    createVideo(req.user!.id, body.categoryId, name, {
+      videoFormat: videoFormat as VideoFormat,
+      ...(isVideoGenre(body.videoGenre) ? { videoGenre: body.videoGenre } : {}),
+    }),
+  );
 });
 
-const STEP_KEYS = new Set(["script", "assets", "editPlan", "render"]);
 const MAX_TARGET_DURATION_SEC = 4 * 60 * 60;
 
 /** Why a pipeline field can't be set as given (null = fine), and the patch to apply. */
@@ -86,6 +100,7 @@ function pipelinePatch(
   userId: string,
   isAdmin: boolean,
   videoId: string,
+  videoFormat: VideoFormat,
   body: Partial<Record<keyof VideoUpdateRequest, unknown>>,
 ): { error: string } | { patch: VideoPipelinePatch } {
   const patch: VideoPipelinePatch = {};
@@ -138,10 +153,42 @@ function pipelinePatch(
     }
     patch.editSkillId = body.editSkillId as string | null;
   }
+  if (body.videoGenre !== undefined) {
+    if (body.videoGenre !== null && !isVideoGenre(body.videoGenre)) return { error: "Thể loại video không hợp lệ." };
+    patch.videoGenre = body.videoGenre;
+  }
+  if (body.realBackgrounds !== undefined) {
+    if (typeof body.realBackgrounds !== "boolean") return { error: "Giá trị nền ảnh thật không hợp lệ." };
+    patch.realBackgrounds = body.realBackgrounds;
+  }
+  if (body.realBackgroundPercent !== undefined) {
+    const percent = body.realBackgroundPercent;
+    if (typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      return { error: "Tỉ lệ nền ảnh thật phải là số nguyên từ 0 đến 100." };
+    }
+    patch.realBackgroundPercent = percent;
+  }
+  if (body.realItems !== undefined) {
+    if (typeof body.realItems !== "boolean") return { error: "Giá trị item ảnh thật không hợp lệ." };
+    patch.realItems = body.realItems;
+  }
+  if (body.realItemPercent !== undefined) {
+    const percent = body.realItemPercent;
+    if (typeof percent !== "number" || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      return { error: "Tỉ lệ item ảnh thật phải là số nguyên từ 0 đến 100." };
+    }
+    patch.realItemPercent = percent;
+  }
+  if (body.reviewAutoFix !== undefined) {
+    if (typeof body.reviewAutoFix !== "boolean") return { error: "Giá trị tự sửa không hợp lệ." };
+    patch.reviewAutoFix = body.reviewAutoFix;
+  }
   if (body.completedSteps !== undefined) {
+    // The steps of this video's own format.
+    const stepKeys = new Set<string>(STUDIO_STEP_KEYS[videoFormat]);
     if (
       !Array.isArray(body.completedSteps) ||
-      !body.completedSteps.every((step) => typeof step === "string" && STEP_KEYS.has(step))
+      !body.completedSteps.every((step) => typeof step === "string" && stepKeys.has(step))
     ) {
       return { error: "Danh sách bước không hợp lệ." };
     }
@@ -155,14 +202,21 @@ router.patch("/:id", requireAuth, (req, res) => {
   const body = req.body as Partial<Record<keyof VideoUpdateRequest, unknown>> & {
     name?: string;
     frameRatio?: unknown;
+    videoFormat?: unknown;
   };
   const isAdmin = req.user!.role === "admin";
   const id = req.params.id as string;
-  if (!canAccessVideo(req.user!.id, isAdmin, id)) {
+  const video = getVideo(req.user!.id, isAdmin, id);
+  if (!video) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
   }
-  const pipeline = pipelinePatch(req.user!.id, isAdmin, id, body);
+  // Its steps, scenes and assets were made for its format: that can't change afterwards.
+  if (body.videoFormat !== undefined) {
+    res.status(400).json({ error: "Không đổi được dạng video sau khi đã tạo." });
+    return;
+  }
+  const pipeline = pipelinePatch(req.user!.id, isAdmin, id, video.videoFormat, body);
   if ("error" in pipeline) {
     res.status(400).json({ error: pipeline.error });
     return;

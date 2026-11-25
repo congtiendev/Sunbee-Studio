@@ -43,7 +43,9 @@ router.post("/", requireAuth, (req, res) => {
     res.status(400).json({ error: "Vui lòng nhập tên skill." });
     return;
   }
-  res.json(saveTemplate(req.user!.id, withSkillDefaults(input)));
+  // Only a sync from files sets where a skill comes from.
+  const { sourceKey: _sourceKey, ...fields } = input;
+  res.json(saveTemplate(req.user!.id, withSkillDefaults(fields)));
 });
 
 /** Import a `.sunbee-skill.json`, an Agent Skill `SKILL.md`, or an Agent Skill `.zip`. */

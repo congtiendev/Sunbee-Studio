@@ -11,11 +11,12 @@ export const paths = {
   projects: "/projects",
   projectDetail: "/projects/detail",
   studio: "/studio",
-  videoRender: "/video-render",
+  threadsVideo: "/threads-video",
   libraryMedia: "/library/media",
   libraryDocuments: "/library/documents",
   librarySkills: "/library/skills",
   libraryTraining: "/library/training",
+  libraryImageTools: "/library/image-tools",
   libraryVoices: "/library/voices",
   librarySoundEffects: "/library/sound-effects",
   settings: "/settings",
@@ -30,9 +31,22 @@ export const pathParams = {
   skillId: "skill",
   /** The studio's open step (`VideoStudioStepKey`), so a reload stays on it. */
   step: "step",
-  /** The video-render page's open render project. */
-  renderProjectId: "project",
+  /** On the Assets step: open the prompt dialog, rewrite the prompts of the pictures the AI review sent back and download their pack. */
+  redoPrompts: "redoPrompts",
+  /** On the Assets step: re-plan these scenes ("6,10"), write the prompts of their new pictures and download their pack. */
+  redoScenes: "redoScenes",
+  /** With `redoScenes`: "0" = don't plan the scenes again, only write the missing prompts and save the pack. */
+  redoReplan: "redoReplan",
+  /** On the image tools page: the picture (file id) to open. */
+  fileId: "file",
 } as const;
+
+/** The image tools page, optionally on a picture. */
+export function imageToolsUrl(fileId?: string): string {
+  return fileId
+    ? `${paths.libraryImageTools}?${pathParams.fileId}=${encodeURIComponent(fileId)}`
+    : paths.libraryImageTools;
+}
 
 export function projectUrl(projectId: string): string {
   return `${paths.projectDetail}?${pathParams.projectId}=${encodeURIComponent(projectId)}`;
@@ -45,15 +59,10 @@ export function studioUrl(videoId: string, step?: string): string {
   return `${paths.studio}?${query.toString()}`;
 }
 
-/** The video-render page: its project list, or one render project. */
-export function videoRenderUrl(projectId?: string): string {
-  return projectId
-    ? `${paths.videoRender}?${pathParams.renderProjectId}=${encodeURIComponent(projectId)}`
-    : paths.videoRender;
-}
-
 /** The AI-training page, optionally on an existing skill and/or with a video pre-picked. */
-export function trainingUrl(options: { skillId?: string; videoId?: string } = {}): string {
+export function trainingUrl(
+  options: { skillId?: string; videoId?: string } = {},
+): string {
   const query = new URLSearchParams();
   if (options.skillId) query.set(pathParams.skillId, options.skillId);
   if (options.videoId) query.set(pathParams.videoId, options.videoId);

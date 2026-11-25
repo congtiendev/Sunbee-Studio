@@ -1,4 +1,5 @@
 import type { EditRecipe } from "./edit-recipe.js";
+import type { VideoFormat, VideoGenre } from "./video-format.js";
 
 export interface NamedApiKey {
   id: string;
@@ -33,7 +34,7 @@ export interface AppSettings extends UiPreferences {
   encryptionAvailable: boolean;
   mcpEnabled?: boolean;
   mcpToken?: string;
-  /** Keys of research sources that need one (pexels, pixabay, ...), by source key. */
+  /** Keys of research sources that need one (cloudflare-image, ...), by source key. */
   researchApiKeys?: Record<string, string>;
 }
 
@@ -67,6 +68,12 @@ export interface StyleTemplate {
   origin?: SkillOrigin;
   /** The original SKILL.md, kept for Agent Skills so they can be re-exported. */
   skillMd?: string;
+  /** A genre skill: used automatically for videos of this genre. Absent: not tied to a genre. */
+  videoGenre?: VideoGenre;
+  /** …made for videos of this format. Absent: any format. */
+  videoFormat?: VideoFormat;
+  /** Where a synced skill comes from (e.g. "genre-comedy#script"): re-syncing updates it instead of adding a copy. */
+  sourceKey?: string;
   updatedAt?: string;
   userId?: string;
   ownerEmail?: string;
@@ -90,7 +97,12 @@ export type SkillInput = Omit<
   | "referenceImageFileIds"
 >;
 
-export interface SkillUpdateRequest extends Partial<SkillInput> {
+/** A skill's editable fields; `null` takes a skill off a genre/format. `sourceKey` is set only by a sync. */
+export interface SkillUpdateRequest extends Partial<
+  Omit<SkillInput, "videoGenre" | "videoFormat" | "sourceKey">
+> {
+  videoGenre?: VideoGenre | null;
+  videoFormat?: VideoFormat | null;
   exampleIds?: string[];
   documentIds?: string[];
 }
@@ -154,6 +166,29 @@ export interface Video {
   completedSteps?: string[];
   /** The type "editing" skill the edit plan follows (its recipe); absent = the one the script was analyzed with. */
   editSkillId?: string;
+  /** What it's built from (decides its pipeline); fixed once created. */
+  videoFormat: VideoFormat;
+  /** Its kind of video (picks the genre's skills); absent: not chosen yet. */
+  videoGenre?: VideoGenre;
+  /** On: part of the backgrounds are real photos (places seen wide/medium), found by search or bulk import. */
+  realBackgrounds?: boolean;
+  /** How much of the backgrounds the switch aims at, 0–100 (default 50). */
+  realBackgroundPercent?: number;
+  /** On: part of the small items (props) are real photos of objects with the background removed (PNG). */
+  realItems?: boolean;
+  /** How much of the items the switch aims at, 0–100 (default 50). */
+  realItemPercent?: number;
+  /** On: the AI's look at each build fixes what it finds on its own; off: the user confirms each fix first. */
+  reviewAutoFix?: boolean;
+}
+
+/** POST /api/videos */
+export interface VideoCreateRequest {
+  categoryId: string;
+  name: string;
+  /** Only formats enabled today (`ENABLED_VIDEO_FORMATS`); absent = image. */
+  videoFormat?: VideoFormat;
+  videoGenre?: VideoGenre;
 }
 
 /** PATCH /api/videos/:id — any subset; `null` clears a field. */
@@ -166,6 +201,15 @@ export interface VideoUpdateRequest {
   graphicsSkillId?: string | null;
   completedSteps?: string[];
   editSkillId?: string | null;
+  /** The format can't change after creation; the genre can. */
+  videoGenre?: VideoGenre | null;
+  realBackgrounds?: boolean;
+  /** Integer 0–100. */
+  realBackgroundPercent?: number;
+  realItems?: boolean;
+  /** Integer 0–100. */
+  realItemPercent?: number;
+  reviewAutoFix?: boolean;
 }
 
 /** A video with the project/category it lives in — what the studio and "recent" lists need. */
@@ -255,6 +299,13 @@ export interface SceneShot {
    * J/L-cut, pop-up text) are left to the edit plan step.
    */
   technique?: string;
+  /** How it joins the shot before it — planned at the scene step ("lên kế hoạch dựng"); absent: not planned (the edit decides as before). */
+  transitionIn?: ShotTransition;
+  /**
+   * The sounds of what happens in it — planned at the scene step; the edit only picks each one's file and
+   * times it. `[]`: nothing to hear. Absent: not planned (the edit infers moments as before).
+   */
+  sounds?: PlannedSound[];
   /**
    * Icons/stickers that pop in beside the speaker while this shot holds (so a
    * talking head is never alone on a plain backdrop) — each one cell of a
@@ -281,6 +332,14 @@ export interface ShotSticker {
 }
 
 export type RequiredAssetType = "image" | "video" | "audio" | "graphic";
+
+/** A rectangle on screen as shares of the frame (0–1, from the top-left corner). */
+export interface AssetBox {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
 export type RequiredAssetSource = "generate" | "stock" | "provided";
 
 export interface RequiredAsset {
@@ -303,8 +362,31 @@ export interface RequiredAsset {
    * facing and size in the frame — so it's drawn to fit, not flat-on.
    */
   placement?: string;
+  /**
+   * Cutouts and editor text: the rectangle the subject takes on screen, as shares of the frame (0–1, from the
+   * top-left corner). Its bottom is where the subject rests (a desk top, the floor) — 1 when cut off at the
+   * frame's bottom edge. The builder fits the picture into it (bottom-centred) instead of reading `placement`'s
+   * words; absent on older plans.
+   */
+  box?: AssetBox;
   /** Images only: the `SceneShot.order` this image is for (drawn in that shot's framing). */
   shot?: number;
+  /**
+   * Images only: the recurring sets this picture shows (a place, a table laid for a meal, a recurring prop) — the
+   * same name on every picture of that set, whatever the angle. The ChatGPT pack makes the set's first picture
+   * the reference of the others ("same set, only the camera moved"), so a close-up never redesigns it.
+   */
+  sets?: string[];
+  /**
+   * A background made a real photo by the "nền ảnh thật" switch: the drawn picture's description it had before, so
+   * switching off (or planning again) gets it back and a re-plan still finds its pick (see `isRealBackground`).
+   */
+  drawnDescription?: string;
+  /**
+   * The user's own choice of source for this picture, made with its swap button: "real" (a photo is found or
+   * imported) or "drawn" (made with AI). The "nền/item ảnh thật" switches and planning again never override it.
+   */
+  sourceLock?: "real" | "drawn";
   /**
    * Graphics only: on-screen words (a title, a label, a list, a number) that the
    * editor writes with its own text tool — no image to generate. The exact words,
@@ -314,7 +396,9 @@ export interface RequiredAsset {
 }
 
 /** Words the editor writes itself (CapCut text), not a picture. */
-export function isEditorText(asset: Pick<RequiredAsset, "type" | "text">): boolean {
+export function isEditorText(
+  asset: Pick<RequiredAsset, "type" | "text">,
+): boolean {
   return asset.type === "graphic" && Boolean(asset.text?.trim());
 }
 
@@ -323,13 +407,105 @@ export function isEditorText(asset: Pick<RequiredAsset, "type" | "text">): boole
  * with "Ảnh thật" (the analysis marks it so). Plain backgrounds marked "stock"
  * aren't — they're still drawn.
  */
-export function isRealPhoto(asset: Pick<RequiredAsset, "type" | "description">): boolean {
+export function isRealPhoto(
+  asset: Pick<RequiredAsset, "type" | "description">,
+): boolean {
   return asset.type === "image" && /^ảnh thật/i.test(asset.description.trim());
 }
 
-/** An asset that needs a picture found or generated (images and drawn graphics — not editor text, audio or video). */
-export function needsImage(asset: Pick<RequiredAsset, "type" | "text">): boolean {
-  return (asset.type === "image" || asset.type === "graphic") && !isEditorText(asset);
+/**
+ * A real photo that is a whole-frame BACKGROUND ("Ảnh thật (nền): <place>, góc máy: <angle>"): made so by the
+ * "nền ảnh thật" switch. Never a print on the frame: the edit covers the frame with it like any background.
+ */
+export function isRealBackground(
+  asset: Pick<RequiredAsset, "type" | "description"> &
+    Partial<Pick<RequiredAsset, "layer">>,
+): boolean {
+  return (
+    asset.layer === "scene" &&
+    isRealPhoto(asset) &&
+    /^ảnh thật\s*\(nền\)/i.test(asset.description.trim())
+  );
+}
+
+/**
+ * A real OBJECT, background removed ("Ảnh thật (tách nền): …"): a real photo
+ * that's placed like any drawn item (a banknote, a product, a dish) — not a print.
+ */
+export function isRealPhotoItem(
+  asset: Pick<RequiredAsset, "type" | "description">,
+): boolean {
+  return (
+    isRealPhoto(asset) &&
+    /^ảnh thật\s*\(tách nền\)/i.test(asset.description.trim())
+  );
+}
+
+const SOLID_COLOURS: Record<string, string> = {
+  đen: "#000000",
+  trắng: "#ffffff",
+  xám: "#808080",
+  be: "#efe3cf",
+  kem: "#f7efdc",
+  đỏ: "#c62828",
+  xanh: "#1e3a8a",
+  vàng: "#f5c518",
+  hồng: "#f4b6c8",
+};
+
+/**
+ * The colour of a plain-colour background ("Nền đen tuyệt đối phủ kín khung…", "Nền màu: #1b1b1b"), or null:
+ * no picture to make — the edit fills the frame with that colour itself.
+ */
+export function solidBackdropColor(
+  asset: Pick<RequiredAsset, "type" | "layer" | "description">,
+): string | null {
+  if (
+    (asset.type !== "image" && asset.type !== "graphic") ||
+    asset.layer !== "scene"
+  )
+    return null;
+  const description = asset.description.trim();
+  const named =
+    /^nền\s+(?:màu\s*:?\s*)?(?:trơn\s+)?(?:màu\s+)?(đen|trắng|xám|be|kem|đỏ|xanh|vàng|hồng)(?=[\s,.;:]|$)/i.exec(
+      description,
+    );
+  // "Nền màu: …" is always a plain colour: its hex if given ("Nền màu: đen #000000"), else the named colour.
+  if (/^nền\s+màu\s*:/i.test(description)) {
+    const hex = /#[0-9a-f]{6}\b/i.exec(description);
+    if (hex) return hex[0].toLowerCase();
+    return named ? (SOLID_COLOURS[named[1]!.toLowerCase()] ?? null) : null;
+  }
+  if (!named) return null;
+  // Only a plain field of colour — not "nền đen đầy sao" or a backdrop with things drawn on it.
+  const rest = description.slice(named[0].length);
+  if (
+    !/^\s*(?:(?:tuyệt đối|thuần|trơn|phẳng|đặc|phủ kín(?: toàn)? khung|toàn khung)[\s,.;:]*)*(?:,?\s*(?:không (?:có )?(?:chi tiết|người|chữ|vật)[^,.;]*[,.;]?\s*)*)*$/i.test(
+      rest,
+    )
+  )
+    return null;
+  return SOLID_COLOURS[named[1]!.toLowerCase()] ?? null;
+}
+
+/** An asset that needs a picture found or generated (images and drawn graphics — not editor text, audio, video or a plain-colour background). */
+export function needsImage(
+  asset: Pick<RequiredAsset, "type" | "text"> &
+    Partial<Pick<RequiredAsset, "layer" | "description">>,
+): boolean {
+  if (
+    asset.layer !== undefined &&
+    asset.description !== undefined &&
+    solidBackdropColor({
+      type: asset.type,
+      layer: asset.layer,
+      description: asset.description,
+    })
+  )
+    return false;
+  return (
+    (asset.type === "image" || asset.type === "graphic") && !isEditorText(asset)
+  );
 }
 
 /** One character appearing in a scene: who (consistent across scenes) and what they're doing here. */
@@ -357,11 +533,74 @@ export interface ScriptScene {
   shotSize: ShotSize;
   cameraMovement: CameraMovement;
   heroMoment: boolean;
+  /**
+   * Background music under this scene, as the script plans it (most scenes have none; consecutive scenes
+   * with music are one stretch). Absent on versions analyzed before this field existed — the edit then
+   * lets AI decide where music is needed.
+   */
+  music?: SceneMusic;
+  /** Where it happens and how that place sounds ("văn phòng, máy lạnh, gõ phím xa"); "" = abstract, no ambience. Planned at the scene step. */
+  place?: string;
+  /** A bed under the whole scene: a tension drone, ticking for a deadline, or none (most scenes). Planned at the scene step. */
+  bed?: SceneBed;
+  /** How to read it: pauses before the punchline, deadpan, slower for a disclaimer, words to stress. "" = nothing special. */
+  voiceDirection?: string;
   /** Absent on versions analyzed before this field existed. */
   characters?: SceneCharacter[];
   /** The scene broken into shots like film coverage; absent on older analyses (one shot = the scene's own framing). */
   shots?: SceneShot[];
   requiredAssets: RequiredAsset[];
+}
+
+/** How a shot joins the one before it (the transitions guide, `.claude/skills/capcut-editing/transitions.md`). */
+export type ShotTransitionType =
+  | "cut"
+  | "jumpCut"
+  | "cutaway"
+  | "matchCut"
+  | "cutOnAction"
+  | "smashCut"
+  | "pushIn"
+  | "crashZoom"
+  | "whipPan"
+  | "dissolve"
+  | "morph"
+  | "fadeBlack"
+  | "maskWipe"
+  | "paperWipe";
+
+export interface ShotTransition {
+  type: ShotTransitionType;
+  /** What matches across the cut (shape and place, direction of movement, camera speed); "" when none is needed. */
+  link: string;
+  /** What the transition says (time passing, a comparison, a new chapter…). */
+  reason: string;
+}
+
+/** One sound of a shot: what makes it, what it's for, its material, size and feeling, and the words it lands on. */
+export interface PlannedSound {
+  /** The words of the narration it lands on (2–5, verbatim); "" = the shot's start. */
+  cue: string;
+  /** What makes the sound ("điện thoại rung trên bàn", "tờ giấy lật"). */
+  what: string;
+  /** Its job: thông báo, chạm UI, xuất hiện, di chuyển, va chạm, vẽ, chuyển cảnh, phản ứng, kết luận, hài. */
+  fn: string;
+  /** giấy, bút chì, kỹ thuật số, vải, gỗ, thuỷ tinh, không khí… */
+  material: string;
+  size: "small" | "medium" | "big";
+  /** tích cực, trung tính, cảnh báo, tiêu cực, ngượng, hài, nghiêm túc… */
+  emotion: string;
+}
+
+export type SceneBed = "none" | "tension" | "ticking";
+
+/** Whether background music plays under a scene, and what it's for. */
+export interface SceneMusic {
+  use: boolean;
+  /** The music's mood in a few words ("buồn, trầm lắng"); empty when none. */
+  mood: string;
+  /** Why the stretch needs music: what the viewer should feel. Empty when none. */
+  reason: string;
 }
 
 export interface ScriptResources {
@@ -440,6 +679,118 @@ export interface ScriptAnalyzeResponse extends ScriptAnalyzeResult {
   objectRoster?: RecurringObject[];
 }
 
+/**
+ * What a script's pictures can share, read once from the whole breakdown before its shots are planned: each
+ * place's background (drawn once, without people, from a few camera angles) and each character's repeatable
+ * sprites (talking, blinking, looking at a phone…) with the scenes they serve. Reuse saves image generations;
+ * the limits keep it from turning into the same picture over and over.
+ */
+export interface VisualPlan {
+  locations: {
+    name: string;
+    /** The background without people: fixed objects, light, time of day — reused word for word. */
+    description: string;
+    /** Camera angles to alternate between (2–3 for a place seen often). */
+    angles: string[];
+    scenes: number[];
+  }[];
+  sprites: {
+    character: string;
+    /** Pose, framing and angle ("ngồi trên giường, trung cảnh, ngang tầm mắt"). */
+    pose: string;
+    /** The repeatable motion ("nói", "chớp mắt", "nhìn điện thoại"). */
+    motion: string;
+    scenes: number[];
+  }[];
+  notes: string;
+  /** Places whose wide/medium backgrounds are real photos (the "nền ảnh thật" switch); kept across planning batches. */
+  realPlaces?: string[];
+  /** Small items (description keys of their drawn pictures) that are real photos (the "item ảnh thật" switch). */
+  realItems?: string[];
+}
+
+/** Plans the shots and pictures of a few scenes (the prompt step does this before writing their prompts). */
+export interface ScriptPlanShotsRequest {
+  videoId: string;
+  versionId: string;
+  fromScene: number;
+  toScene: number;
+  /** Plan again from scratch, ignoring the scenes' current shots and pictures ("Lên shot lại theo luật mới"). */
+  fresh?: boolean;
+  /** Read the whole breakdown again for the shared pictures (the first batch of a re-plan). */
+  rebuildShared?: boolean;
+}
+
+export interface ScriptPlanShotsResponse {
+  version: ScriptAnalysisRecord;
+  /** Scenes planned in this call. */
+  planned: number[];
+  /** Scenes planned a second time because a check failed (a sprite sheet drew the whole background). */
+  redone: number[];
+}
+
+/** POST /api/assets/real-background/find: finds (and picks) a real photo for one real background. */
+export interface RealBackgroundFindRequest {
+  videoId: string;
+  /** Any asset of the background (it is found for every scene that shows it). */
+  assetId: string;
+}
+
+export interface RealBackgroundFindResponse {
+  found: boolean;
+  /** Candidates downloaded and checked. */
+  tried: number;
+  width?: number;
+  height?: number;
+  /** The photo picked (a library item). */
+  candidate?: AssetCandidate;
+  /** Why none passed (not found, too small, wrong shape…). */
+  reason?: string;
+}
+
+/** Applies the video's "nền ảnh thật" switch (already saved on the video) to the scenes planned so far. */
+export interface RealBackgroundsApplyRequest {
+  videoId: string;
+  versionId: string;
+}
+
+export interface RealBackgroundsApplyResponse {
+  version: ScriptAnalysisRecord;
+  enabled: boolean;
+  /** The share aimed at, in percent. */
+  percent: number;
+  /** The places whose wide/medium backgrounds are real photos now. */
+  places: string[];
+  /** Distinct backgrounds that are real photos, and all distinct backgrounds planned. */
+  realPictures: number;
+  totalPictures: number;
+  /** Places that qualify but stay drawn because a drawn picture of theirs is already made. */
+  skippedWithPictures: string[];
+  /** Picked photos dropped because their background or item is drawn again (switch off). */
+  clearedPicks: number;
+  /** The "item ảnh thật" switch: on or off, its percentage, items that are real photos now, all items planned. */
+  itemsEnabled: boolean;
+  itemPercent: number;
+  realItems: number;
+  totalItems: number;
+  /** Items that qualify but stay drawn because a drawn picture of theirs is already made. */
+  itemsSkippedWithPictures: number;
+}
+
+/** Turns one picture (and every slot that reuses the same one) into a real photo or an AI-made picture, by the user's hand. */
+export interface AssetSourceSwapRequest {
+  videoId: string;
+  versionId: string;
+  assetId: string;
+  to: "real" | "drawn";
+}
+
+export interface AssetSourceSwapResponse {
+  version: ScriptAnalysisRecord;
+  /** The assets whose source changed (their picked picture was dropped: a drawn one isn't a real photo's pick). */
+  changedIds: string[];
+}
+
 export interface ScriptAnalysisRecord {
   id: string;
   createdAt: string;
@@ -455,6 +806,8 @@ export interface ScriptAnalysisRecord {
   characterRoster?: RecurringCharacter[];
   /** Absent on versions saved before this field existed. */
   objectRoster?: RecurringObject[];
+  /** Shared backgrounds and sprites for the shot planning (absent until the first shots are planned). */
+  visualPlan?: VisualPlan;
   videoId?: string;
   /** Reviewed (and possibly edited) by the user; usable as a few-shot example. */
   approved?: boolean;
@@ -671,6 +1024,9 @@ export interface SkillSnapshot {
   editingStyle: string;
   pacing: { avgShotLengthSec: number; cutsPerMinute: number };
   resourceInventory: Record<string, unknown>;
+  /** Absent on snapshots taken before skills had a genre/format. */
+  videoGenre?: VideoGenre;
+  videoFormat?: VideoFormat;
 }
 
 /** "train": a training run; "restore": an older version brought back; "snapshot": the skill before its first training. */
@@ -702,6 +1058,79 @@ export interface SkillVersionSource extends TrainingSourceRef {
 export interface SkillTrainingResult {
   skill: SkillDetail;
   version: SkillVersion;
+}
+
+/**
+ * What a change to the image-prompt lessons came from: a wrong image/prompt
+ * the user reported, a prompt they fixed by hand, or an older version restored.
+ */
+export type PromptLessonSource =
+  | {
+      kind: "report";
+      description: string;
+      prompt: string;
+      reason: string;
+      withImage: boolean;
+    }
+  | { kind: "edit"; description: string; prompt: string; editedPrompt: string }
+  | { kind: "restore"; fromVersionId: string };
+
+/** One state of the lessons the image-prompt writer follows (full snapshot; newest = current). */
+export interface PromptLessonVersion {
+  id: string;
+  /** 1, 2, 3… */
+  version: number;
+  lessons: string[];
+  /** What this change did, in the AI's words. */
+  summary: string;
+  source: PromptLessonSource;
+  createdAt: string;
+}
+
+/** Teach the image-prompt writer from one case: a reported mistake (`reason`) or a hand fix (`editedPrompt`). */
+export interface PromptLessonLearnRequest {
+  description: string;
+  sceneContext?: string;
+  /** The prompt the AI wrote. */
+  prompt: string;
+  /** Report: what's wrong with it / the image it made. */
+  reason?: string;
+  /** Edit: the prompt as the user fixed it. */
+  editedPrompt?: string;
+  /** The image that came out wrong (a stored file), for the AI to look at. */
+  imageFileId?: string;
+  /** Save straight away (a report) instead of only proposing (a hand edit, confirmed by the user). */
+  apply: boolean;
+  provider: "openai" | "claude";
+  model?: string;
+  effort?: "low" | "medium" | "high";
+}
+
+export interface PromptLessonLearnResponse {
+  /** False when the case teaches nothing general — the lessons stay as they were. */
+  changed: boolean;
+  /** The full updated list. */
+  lessons: string[];
+  summary: string;
+  /** The rules this case added or rewrote. */
+  newLessons: string[];
+  /** Set when `apply` saved it. */
+  version?: PromptLessonVersion;
+}
+
+export interface PromptLessonSaveRequest {
+  lessons: string[];
+  summary: string;
+  source: PromptLessonSource;
+}
+
+/** A prompt written or fixed by hand for one required asset of a video. */
+export interface AssetPromptSaveRequest {
+  videoId: string;
+  description: string;
+  prompt: string;
+  frameRatio?: FrameRatio;
+  layer?: ImageLayer;
 }
 
 /** An uploaded training image, saved to the library of a user's image-skill training material. */
@@ -853,7 +1282,8 @@ export type StoredFileKind =
   | "skill-attachment"
   | "character-reference"
   | "voice-sample"
-  | "render";
+  | "voiceover"
+  | "threads-image";
 
 export interface StoredFile {
   id: string;
@@ -881,10 +1311,41 @@ export interface VoiceProfile {
   createdAt: string;
   /** The catalog preset (see `VoicePreset`) this was installed from, if any. */
   presetId?: string;
+  /** Starred by the user: listed first. */
+  favorite?: boolean;
 }
 
 export interface VoicePreviewRequest {
   text: string;
+}
+
+/** One scene of a video's narration, read aloud (Voiceover). */
+export interface VoiceoverLine {
+  sceneIndex: number;
+  voiceProfileId: string;
+  /** Hash of the narration text it was read from — a changed text means it's stale. */
+  textHash: string;
+  fileId: string;
+  durationMs: number;
+}
+
+/** Read a video's narration aloud in a voice — all scenes, or a range. */
+export interface NarrationRequest {
+  voiceProfileId: string;
+  fromScene?: number;
+  toScene?: number;
+  /** Read every scene again, even unchanged ones (e.g. after the audio processing changed). */
+  force?: boolean;
+}
+
+export interface NarrationResult {
+  /** Scenes read aloud now. */
+  generated: number[];
+  /** Scenes whose text and voice hadn't changed (audio kept). */
+  kept: number[];
+  /** Scenes with no narration text. */
+  silent: number[];
+  totalMs: number;
 }
 
 /**
@@ -905,6 +1366,8 @@ export interface VoicePreset {
   commercialOk?: boolean;
   /** Whether the caller already installed this preset (as a `VoiceProfile`). */
   installed: boolean;
+  /** Starred by the caller: listed first. */
+  favorite?: boolean;
 }
 
 /** "link": a web page found by AI research (reference material, not a media file). */
@@ -1033,204 +1496,139 @@ export interface SceneResourceSelectRequest {
   assetDescription: string;
   /** null clears the pick. */
   candidate: AssetCandidate | null;
+  /** An import's batch: what it replaces is kept so the whole batch can be rolled back. */
+  batchId?: string;
 }
 
-/**
- * The video-render module's (`server/modules/video-render/`) fixed catalog of
- * Remotion shot components (see `renderer/src/shots/`) — adding one is a code
- * change, not data, by design: it keeps every render deterministic instead of
- * having an AI author code per video. The base four are Sunbee's own; the
- * rest adapt video-shotcraft shot cards (`vendor/video-shotcraft/`), named in
- * `SHOT_KIND_CARDS` (`shared/render.ts`).
- */
-export type ShotKind =
-  | "staticHold"
-  | "kenBurns"
-  | "lowerThirdCaption"
-  | "titleCard"
-  | "blurSlideTitle"
-  | "markerTitle"
-  | "textMask"
-  | "crashZoom"
-  | "jumpCut"
-  | "pullBack";
+/** A backup of the picked pictures: made by the app ("picks", light) or a whole-database copy left from before ("full"). */
+export interface PickBackupInfo {
+  name: string;
+  kind: "picks" | "full";
+  createdAt: string;
+  sizeBytes: number;
+  label: string;
+}
 
-/**
- * Applied at the clip's own edges (no overlap between clips): "fade" an
- * opacity ramp, "whipPan" a fast blurred slide (video-shotcraft whip-pan),
- * "lightLeak" a warm film-leak burn (video-shotcraft light-leak-burn).
- */
-export type ClipTransition = "cut" | "fade" | "whipPan" | "lightLeak";
+/** GET /api/assets/backups — the newest 3, and the old full copies a cleanup would delete. */
+export interface PickBackupsResponse {
+  backups: PickBackupInfo[];
+  older: { count: number; sizeBytes: number };
+}
 
-export type RenderCaptionStyle = "none" | "lowerThird" | "title";
-
-/** One clip of the render timeline — one per `RenderScene`. */
-export interface RenderManifestClip {
+/** A picture a backup picked differently from now. */
+export interface PickRestoreItem {
+  assetId: string;
   sceneIndex: number;
-  /** Frame offset from the timeline's start. */
-  from: number;
-  durationInFrames: number;
-  shotKind: ShotKind;
-  imageFileId?: string;
-  transitionIn: ClipTransition;
-  transitionOut: ClipTransition;
-  caption?: {
-    text: string;
-    style: "lowerThird" | "title";
-    /** A word/phrase of `text` to highlight (marker underline, accent colour). */
-    emphasis?: string;
+  shotOrder?: number;
+  description: string;
+  /** The picture now (none: it has no pick) and the one the backup had. */
+  currentUrl?: string;
+  backupUrl: string;
+}
+
+/** POST /api/assets/backups/restore */
+export interface PickRestoreRequest {
+  videoId: string;
+  name: string;
+  assetIds: string[];
+}
+
+/** One picked picture the AI found wrong against its words, the roster or the character's other pictures. */
+export interface PictureCheckItem {
+  assetId: string;
+  sceneIndex: number;
+  shotOrder?: number;
+  /** The picture's description, short. */
+  description: string;
+  imageUrl: string;
+  /** What a viewer would see as wrong, one line each. */
+  problems: string[];
+  /** What the AI saw in the picture. */
+  seen?: string;
+  /** Small differences from the words a viewer won't notice (not counted). */
+  minor?: string[];
+  /** When it was last checked (ISO): a prompt written after it already has the fix. */
+  checkedAt: string;
+  /** Pictures made for it so far, the one picked now included (counted from imports). */
+  tries?: number;
+  /**
+   * Made `DROP_AFTER_TRIES` times or more (counted from imports) and still wrong: better left out (a `layer.drop` edit) than made again
+   * (user 24/11/2026). Only for an item over a background — a background itself can't be left out.
+   */
+  dropAdvised?: true;
+}
+
+/** Tries after which a picture still found wrong is offered to be left out instead of made again. */
+// Two: made, made again, still wrong — a third try costs credits again for the same miss (user 24/11/2026).
+export const DROP_AFTER_TRIES = 2;
+
+/**
+ * How many pictures a wrong one has had, and whether to offer leaving it out (user 24/11/2026: "chi tiết nào sửa quá
+ * nhiều lần không được thì đề xuất loại bỏ luôn… bỏ item đó"): after `DROP_AFTER_TRIES` tries an item laid over a
+ * background is better left out than made again. A background can't be (the shot would have no picture).
+ */
+export function dropAdvice(asset: { layer?: string }, tries: number): { tries?: number; dropAdvised?: true } {
+  return {
+    ...(tries > 1 ? { tries } : {}),
+    ...(tries >= DROP_AFTER_TRIES && asset.layer !== "scene" ? { dropAdvised: true as const } : {}),
   };
-  /** Unused until a TTS narration step exists — kept so that integration is additive, not a schema break. */
-  voiceoverFileId?: string;
 }
 
-export type RenderManifestAudioTrack = "bgm" | "sfx";
-
-/** One music/SFX cue, placed by hand — referencing a library `LibraryAsset.fileId`. */
-export interface RenderManifestAudioCue {
-  fileId: string;
-  /** The library asset's name when it was added — display only. */
-  label?: string;
-  track: RenderManifestAudioTrack;
-  from: number;
-  /** Omitted: play once at the clip's natural length. */
-  durationInFrames?: number;
-  gainDb?: number;
-}
-
-/** The declarative timeline fed to Remotion as `inputProps` — derived from a `RenderProject` at render time. */
-export interface RenderManifest {
-  fps: number;
-  width: number;
-  height: number;
-  totalDurationInFrames: number;
-  clips: RenderManifestClip[];
-  audio: RenderManifestAudioCue[];
-}
-
-/** One scene of a render project — the module's own breakdown of its own script (one clip each). */
-export interface RenderScene {
-  /** The words on screen (the script's line for this scene). */
-  text: string;
-  durationSec: number;
-  shotKind: ShotKind;
-  captionStyle: RenderCaptionStyle;
-  transitionOut: ClipTransition;
-  /** What picture the scene needs — written by the AI, a hint for picking/uploading one. */
-  imageHint: string;
-  imageFileId?: string;
-  /** A word/phrase of `text` to highlight (marker underline, accent colour). */
-  emphasis?: string;
-  /** The video-shotcraft shot card the AI director drew this scene from — display only. */
-  shotCard?: string;
-}
-
-/**
- * Where a render project's script comes from — the same sources as the Video
- * Studio's Script step (their code is shared), but the result is kept only in
- * the render project, never as a Studio script version.
- */
-export type RenderSourceMode = "script" | "link" | "upload" | "document" | "idea" | "template";
-
-/** The script-source inputs and AI options a render project remembers between visits. */
-export interface RenderSourceOptions {
-  /** "link": the video URL, and whether AI cleans captions / transcribes when there are none. */
-  url?: string;
-  linkUseAi?: boolean;
-  /** "document": the library documents to write from, and the angle to take. */
-  documentIds?: string[];
-  brief?: string;
-  /** "template": the analyzed Studio version whose structure to reuse, and the new topic. */
-  templateVersionId?: string;
-  topic?: string;
-  /** Skill (type "script") whose voice/instructions the AI follows. */
-  styleTemplateId?: string;
-  language?: "vi" | "en";
-  provider?: "openai" | "claude";
-  model?: string;
-  effort?: "low" | "medium" | "high";
-}
-
-/**
- * A video made entirely inside the video-render module — its own script,
- * scenes, images and audio, independent of the Video Studio and its
- * Project → Category → Video hierarchy.
- */
-export interface RenderProject {
-  id: string;
+/** A character's look as most of their pictures draw it, and how it differs from the roster's words. */
+export interface PictureCheckLook {
   name: string;
-  frameRatio: FrameRatio;
-  sourceMode: RenderSourceMode;
-  sourceOptions: RenderSourceOptions;
-  ideaText: string;
-  /** For the AI-written sources (idea, document, template); null = let the AI pick. */
-  targetDurationSec: number | null;
-  scriptText: string;
-  scenes: RenderScene[];
-  audio: RenderManifestAudioCue[];
-  createdAt: string;
-  updatedAt: string;
-  ownerEmail?: string;
+  reference: string;
+  /** A person of the character roster (a prop's look is only noted, never written into the roster from here). */
+  character: boolean;
+  /** Empty: the roster agrees with the pictures. */
+  rosterNote?: string;
+  /** The pictures' look in the roster's words, ready to put in the roster (POST /api/assets/picture-check/roster). */
+  rosterLook?: string;
+  /** The character's reference picture (locked from an approved picture), attached to every prompt pack. */
+  referenceUrl?: string;
 }
 
-export interface RenderProjectSummary {
-  id: string;
+/** POST /api/assets/picture-check/roster — puts the look the pictures draw into the roster. */
+export interface PictureCheckRosterRequest {
+  videoId: string;
   name: string;
-  frameRatio: FrameRatio;
-  sceneCount: number;
-  durationSec: number;
-  createdAt: string;
-  updatedAt: string;
-  ownerEmail?: string;
 }
 
-/** The fields a save may change (everything the page edits). */
-export type RenderProjectUpdate = Partial<
-  Pick<
-    RenderProject,
-    | "name"
-    | "frameRatio"
-    | "sourceMode"
-    | "sourceOptions"
-    | "ideaText"
-    | "targetDurationSec"
-    | "scriptText"
-    | "scenes"
-    | "audio"
-  >
->;
-
-/** One finished render — append-only history; the MP4 itself is a `StoredFile` of kind "render". */
-export interface VideoRender {
-  id: string;
-  projectId: string;
-  fileId: string;
-  durationMs: number;
-  createdAt: string;
+/** POST /api/assets/picture-check — checks the picked pictures of these scenes (all when absent). */
+export interface PictureCheckRequest {
+  videoId: string;
+  fromScene?: number;
+  toScene?: number;
 }
 
-/**
- * A render running in the background (a long video takes far longer than any
- * request should stay open) — polled by the page. Kept in server memory only:
- * a server restart drops it, and the page reports the render as interrupted.
- */
-export interface VideoRenderJob {
-  projectId: string;
-  /** "render": the MP4 only. "auto": storyboard (when there are no scenes yet) → find pictures → render. */
-  kind: "render" | "auto";
-  /** Where the job is now ("rendering" for a plain render throughout). */
-  stage: "directing" | "images" | "rendering";
-  status: "running" | "done" | "failed" | "cancelled";
-  /** 0–1 within the current stage (images done / to find, or Remotion's render progress). */
-  progress: number;
-  /** "auto": scenes needing a picture, how many were looked up, how many had none found. */
-  imagesTotal?: number;
-  imagesDone?: number;
-  imagesFailed?: number;
-  startedAt: string;
-  error?: string;
-  /** Set once `status` is "done". */
-  render?: VideoRender;
+/** GET (stored results) / POST (after checking) /api/assets/picture-check */
+export interface PictureCheckResponse {
+  items: PictureCheckItem[];
+  /** Pictures looked at and found right. */
+  okCount: number;
+  /** Picked pictures not checked yet, or whose pick or words changed since. */
+  unchecked: number;
+  /** AI calls made this time (POST; 0 when every result came from an earlier check). */
+  calls?: number;
+  /** Each character's look across their pictures (from the last look check). */
+  looks: PictureCheckLook[];
+}
+
+/** A batch of picks (one import) that can still be rolled back. */
+export interface SelectionBatch {
+  batchId: string;
+  /** What made it: an import, a re-plan that dropped picks, or a restore from a backup. */
+  kind: "import" | "replan" | "restore";
+  /** When its first pick was made. */
+  at: string;
+  /** How many pictures it set. */
+  count: number;
+}
+
+/** POST /api/assets/selection-batches/rollback */
+export interface SelectionBatchRollbackRequest {
+  videoId: string;
+  batchId: string;
 }
 
 /** AI image sources: "square" for a general asset, "portrait"/"landscape" to match a vertical/horizontal video frame. */
@@ -1289,7 +1687,21 @@ export interface AssetPromptBatchRequest {
     placement?: string;
     /** The shot it's for, described (`describeShotForAi`). */
     shot?: string;
+    /** For a background: what gets composited onto it in its shot(s) — never drawn into it. */
+    overlays?: string[];
+    /** For a cutout/sprite: the background of its shot (description, angle) it is laid onto — drawn to fit it, not by itself. */
+    backdrop?: string;
+    /** For a cutout/sprite: where it sits on that background's frame (`ngang 57–93%, dọc 30–90%`), so its size and proportion fit. */
+    area?: string;
+    /** The recurring sets the picture shows (`RequiredAsset.sets`): drawn identical to the set's reference picture. */
+    sets?: string[];
+    /** The fixed look of each roster character/prop named here: put at the head of the prompt verbatim, not reworded. */
+    lockedCharacters?: { name: string; look: string }[];
+    /** What was wrong with the last picture of it (the AI's look at the built video): the new prompt fixes it. */
+    fixNotes?: string[];
   }[];
+  /** The skill's own style paragraph (`styleAnchorOf`): opens every prompt of the batch verbatim. */
+  styleAnchor?: string;
   provider: "openai" | "claude";
   model?: string;
   effort?: "low" | "medium" | "high";
@@ -1301,46 +1713,6 @@ export interface AssetPromptBatchRequest {
 
 export interface AssetPromptBatchResponse {
   results: { key: string; prompt: string; count: number; layer: ImageLayer }[];
-}
-
-export interface AssetSplitLayersRequest {
-  videoId: string;
-  /** The analyzed version whose scenes get split; overwritten in place, no new version. */
-  versionId: string;
-  fromScene: number;
-  toScene: number;
-  /** Chosen by the user; Claude when omitted. */
-  provider?: "openai" | "claude";
-  model?: string;
-  effort?: "low" | "medium" | "high";
-}
-
-export interface AssetSplitLayersResponse {
-  version: ScriptAnalysisRecord;
-  /** Scenes whose asset list changed (their earlier picks were cleared). */
-  changedScenes: number[];
-}
-
-/** Adds stickers and pop-up key words to the shots of a scene range where the speaker is alone on a plain backdrop. */
-export interface AssetEnrichRequest {
-  videoId: string;
-  /** The analyzed version to enrich; overwritten in place, no new version (existing assets and picks stay). */
-  versionId: string;
-  fromScene: number;
-  toScene: number;
-  provider?: "openai" | "claude";
-  model?: string;
-  effort?: "low" | "medium" | "high";
-}
-
-export interface AssetEnrichResponse {
-  version: ScriptAnalysisRecord;
-  /** Sticker-sheet assets added (one image each to generate). */
-  sheets: number;
-  stickers: number;
-  /** Real photos added (to research, marked "stock"). */
-  photos: number;
-  callouts: number;
 }
 
 /** A saved AI-written image prompt of one of a video's required assets, matched by its description. */

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SkillInput, SkillOrigin, SkillType, StyleTemplate } from "../../../shared/types.js";
+import { isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { normalizeEditRecipe } from "../../../shared/edit-recipe.js";
 import { getDb } from "./client.js";
 
@@ -26,9 +27,19 @@ interface StyleTemplateRow {
   reference_image_files_json: string | null;
   origin: SkillOrigin;
   skill_md: string | null;
+  video_format: string | null;
+  video_genre: string | null;
+  source_key: string | null;
   user_id: string | null;
   owner_email: string | null;
 }
+
+/** A skill's fields as saved; `null` takes it off a genre/format/source. */
+export type SkillPatch = Partial<Omit<SkillInput, "videoGenre" | "videoFormat" | "sourceKey">> & {
+  videoGenre?: VideoGenre | null;
+  videoFormat?: VideoFormat | null;
+  sourceKey?: string | null;
+};
 
 function rowToTemplate(row: StyleTemplateRow): StyleTemplate {
   return {
@@ -50,6 +61,9 @@ function rowToTemplate(row: StyleTemplateRow): StyleTemplate {
     referenceImageFileIds: row.reference_image_files_json ? JSON.parse(row.reference_image_files_json) : [],
     origin: row.origin,
     skillMd: row.skill_md ?? undefined,
+    ...(isVideoGenre(row.video_genre) ? { videoGenre: row.video_genre } : {}),
+    ...(isVideoFormat(row.video_format) ? { videoFormat: row.video_format } : {}),
+    ...(row.source_key ? { sourceKey: row.source_key } : {}),
     userId: row.user_id ?? undefined,
     ownerEmail: row.owner_email ?? undefined,
   };
@@ -59,7 +73,7 @@ const SELECT_BASE = `
   SELECT st.id, st.name, st.created_at, st.updated_at, st.type, st.genre, st.style_tags_json,
          st.pacing_json, st.tone_description, st.resource_inventory_json, st.description,
          st.instructions, st.graphics_style, st.editing_style, st.edit_recipe_json, st.reference_image_files_json, st.origin, st.skill_md,
-         st.user_id, u.email AS owner_email
+         st.video_format, st.video_genre, st.source_key, st.user_id, u.email AS owner_email
   FROM style_templates st
   LEFT JOIN users u ON u.id = st.user_id
 `;
@@ -86,6 +100,14 @@ export function getTemplateById(
   return row ? rowToTemplate(row) : null;
 }
 
+/** The user's skill synced from `sourceKey` (e.g. "genre-comedy#script"), if any. */
+export function getTemplateBySourceKey(userId: string, sourceKey: string): StyleTemplate | null {
+  const row = getDb().prepare(`${SELECT_BASE} WHERE st.user_id = ? AND st.source_key = ?`).get(userId, sourceKey) as
+    | StyleTemplateRow
+    | undefined;
+  return row ? rowToTemplate(row) : null;
+}
+
 export function saveTemplate(userId: string, template: SkillInput): StyleTemplate {
   const now = new Date().toISOString();
   const id = randomUUID();
@@ -93,9 +115,10 @@ export function saveTemplate(userId: string, template: SkillInput): StyleTemplat
     .prepare(
       `INSERT INTO style_templates (id, name, created_at, updated_at, type, genre, style_tags_json, pacing_json,
          tone_description, resource_inventory_json, description, instructions, graphics_style, editing_style,
-         edit_recipe_json, reference_image_files_json, origin, skill_md, user_id)
+         edit_recipe_json, reference_image_files_json, origin, skill_md, video_format, video_genre, source_key, user_id)
        VALUES (@id, @name, @now, @now, @type, @genre, @styleTagsJson, @pacingJson, @toneDescription,
-         @resourceInventoryJson, @description, @instructions, @graphicsStyle, @editingStyle, @editRecipeJson, NULL, @origin, @skillMd, @userId)`,
+         @resourceInventoryJson, @description, @instructions, @graphicsStyle, @editingStyle, @editRecipeJson, NULL, @origin, @skillMd,
+         @videoFormat, @videoGenre, @sourceKey, @userId)`,
     )
     .run({
       id,
@@ -114,6 +137,9 @@ export function saveTemplate(userId: string, template: SkillInput): StyleTemplat
       editRecipeJson: template.editRecipe ? JSON.stringify(normalizeEditRecipe(template.editRecipe)) : null,
       origin: template.origin ?? "app",
       skillMd: template.skillMd ?? null,
+      videoFormat: isVideoFormat(template.videoFormat) ? template.videoFormat : null,
+      videoGenre: isVideoGenre(template.videoGenre) ? template.videoGenre : null,
+      sourceKey: template.sourceKey ?? null,
       userId,
     });
   return getTemplateById(userId, false, id)!;
@@ -123,7 +149,7 @@ export function updateTemplate(
   userId: string,
   isAdmin: boolean,
   id: string,
-  patch: Partial<SkillInput>,
+  patch: SkillPatch,
 ): StyleTemplate | null {
   const current = getTemplateById(userId, isAdmin, id);
   if (!current) return null;
@@ -134,7 +160,8 @@ export function updateTemplate(
          style_tags_json = @styleTagsJson, pacing_json = @pacingJson, tone_description = @toneDescription,
          resource_inventory_json = @resourceInventoryJson, description = @description,
          instructions = @instructions, graphics_style = @graphicsStyle, editing_style = @editingStyle,
-         edit_recipe_json = @editRecipeJson, origin = @origin, skill_md = @skillMd
+         edit_recipe_json = @editRecipeJson, origin = @origin, skill_md = @skillMd,
+         video_format = @videoFormat, video_genre = @videoGenre, source_key = @sourceKey
        WHERE id = @id`,
     )
     .run({
@@ -154,6 +181,9 @@ export function updateTemplate(
       editRecipeJson: next.editRecipe ? JSON.stringify(normalizeEditRecipe(next.editRecipe)) : null,
       origin: next.origin ?? "app",
       skillMd: next.skillMd ?? null,
+      videoFormat: isVideoFormat(next.videoFormat) ? next.videoFormat : null,
+      videoGenre: isVideoGenre(next.videoGenre) ? next.videoGenre : null,
+      sourceKey: next.sourceKey ?? null,
     });
   return getTemplateById(userId, isAdmin, id);
 }

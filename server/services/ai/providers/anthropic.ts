@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
+import { logger } from "../../logger.js";
 import { ensureSkill } from "./anthropic-skills.js";
 import { dedupeSources } from "./openai.js";
 import type {
@@ -49,11 +50,49 @@ function friendlyAnthropicError(err: unknown): unknown {
   return err;
 }
 
+/**
+ * A connection cut while a long answer was streaming ("terminated", reset, socket closed). The SDK's own retries
+ * cover connecting and 429/5xx, not a stream that dies half way (V4 23/11: a shot plan failed with "terminated"
+ * after 71 s), so the call is made again.
+ */
+export function isDroppedStream(err: unknown): boolean {
+  if (err instanceof Anthropic.APIError) return false;
+  const cause = (err as { cause?: { code?: string; message?: string } } | null)
+    ?.cause;
+  const text = `${err instanceof Error ? err.message : String(err)} ${cause?.code ?? ""} ${cause?.message ?? ""}`;
+  return /terminated|ECONNRESET|socket hang up|other side closed|UND_ERR_SOCKET|Connection error/i.test(
+    text,
+  );
+}
+
+/** Makes a streaming call again (up to `tries` times in all) when its connection dropped half way. */
+export async function retryDroppedStream<T>(
+  run: () => Promise<T>,
+  tries = 3,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (attempt >= tries || !isDroppedStream(err)) throw err;
+      logger.warn("ai stream dropped, asking again", {
+        attempt,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
+
 /** Runs an Anthropic SDK call, remapping its retryable errors to a friendly message. */
 async function withFriendlyErrors<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
+    if (isDroppedStream(err))
+      throw new Error(
+        "Kết nối tới Claude bị ngắt giữa chừng (mạng hoặc máy chủ). Đã tự hỏi lại vài lần nhưng vẫn bị ngắt — vui lòng thử lại sau.",
+        { cause: err },
+      );
     throw friendlyAnthropicError(err);
   }
 }
@@ -89,9 +128,14 @@ function buildContent(req: AiRequest): Anthropic.ContentBlockParam[] {
       },
     }),
   );
-  return req.imagesFirst
-    ? [...imageBlocks, textBlock]
-    : [textBlock, ...imageBlocks];
+  // Each image right after its own caption, when captions are given (no counting to "the 16th picture").
+  const labelled: Anthropic.ContentBlockParam[] = req.imageLabels?.length
+    ? imageBlocks.flatMap((image, i): Anthropic.ContentBlockParam[] => [
+        { type: "text", text: req.imageLabels![i] ?? `ẢNH #${i + 1}` },
+        image,
+      ])
+    : imageBlocks;
+  return req.imagesFirst ? [...labelled, textBlock] : [textBlock, ...labelled];
 }
 
 /**
@@ -119,20 +163,35 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
 
   return {
     key: "claude",
-    capabilities: { vision: true, webSearch: true, imageSearch: true, skills: true },
+    capabilities: {
+      vision: true,
+      webSearch: true,
+      imageSearch: true,
+      skills: true,
+    },
 
     async generateText(req) {
       return withFriendlyErrors(async () => {
         const params: Anthropic.MessageCreateParamsNonStreaming = {
           model: req.model,
           max_tokens: req.maxTokens ?? DEFAULT_TEXT_MAX_TOKENS,
-          system: req.system,
+          system: req.cacheSystem
+            ? [
+                {
+                  type: "text",
+                  text: req.system,
+                  cache_control: { type: "ephemeral" },
+                },
+              ]
+            : req.system,
           messages: [{ role: "user", content: buildContent(req) }],
           ...(req.effort ? { output_config: { effort: req.effort } } : {}),
         };
         const message =
           params.max_tokens > NON_STREAMING_MAX_TOKENS
-            ? await client.messages.stream(params).finalMessage()
+            ? await retryDroppedStream(() =>
+                client.messages.stream(params).finalMessage(),
+              )
             : await client.messages.create(params);
         assertComplete(message);
         return firstText(message.content);
@@ -152,15 +211,17 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
         if (maxTokens > NON_STREAMING_MAX_TOKENS) {
           // Long structured output (e.g. a whole ~30k-character script with its
           // scenes) must stream; the JSON comes back as the text block.
-          const message = await client.messages
-            .stream({
-              ...base,
-              output_config: {
-                format: { type: "json_schema", schema: req.schema },
-                effort: req.effort ?? "medium",
-              },
-            })
-            .finalMessage();
+          const message = await retryDroppedStream(() =>
+            client.messages
+              .stream({
+                ...base,
+                output_config: {
+                  format: { type: "json_schema", schema: req.schema },
+                  effort: req.effort ?? "medium",
+                },
+              })
+              .finalMessage(),
+          );
           assertComplete(message);
           const json = firstText(message.content);
           return json ? (JSON.parse(json) as T) : null;
@@ -288,8 +349,12 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
     async generateWithSkill(req: AiSkillRequest): Promise<string> {
       return withFriendlyErrors(async () => {
         const skillId = await ensureSkill(client, apiKey, req.skill);
-        const skills: Anthropic.SkillParams[] = [{ type: "custom", skill_id: skillId, version: "latest" }];
-        const messages: Anthropic.MessageParam[] = [{ role: "user", content: buildContent(req) }];
+        const skills: Anthropic.SkillParams[] = [
+          { type: "custom", skill_id: skillId, version: "latest" },
+        ];
+        const messages: Anthropic.MessageParam[] = [
+          { role: "user", content: buildContent(req) },
+        ];
         let containerId: string | undefined;
 
         for (let turn = 0; turn <= MAX_SKILL_CONTINUATIONS; turn++) {
@@ -300,7 +365,9 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
               system: req.system,
               messages,
               container: { id: containerId, skills },
-              tools: [{ type: "code_execution_20260521", name: "code_execution" }],
+              tools: [
+                { type: "code_execution_20260521", name: "code_execution" },
+              ],
               ...(req.effort ? { output_config: { effort: req.effort } } : {}),
             })
             .finalMessage();
@@ -312,12 +379,16 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
           }
           assertComplete(message);
           return message.content
-            .filter((block): block is Anthropic.TextBlock => block.type === "text")
+            .filter(
+              (block): block is Anthropic.TextBlock => block.type === "text",
+            )
             .map((block) => block.text)
             .join("")
             .trim();
         }
-        throw new Error("Claude chưa xong sau nhiều lượt đọc skill — hãy thử lại với kịch bản ngắn hơn.");
+        throw new Error(
+          "Claude chưa xong sau nhiều lượt đọc skill — hãy thử lại với kịch bản ngắn hơn.",
+        );
       });
     },
   };

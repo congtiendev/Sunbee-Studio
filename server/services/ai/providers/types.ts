@@ -14,8 +14,20 @@ export interface AiRequest {
   images?: string[];
   /** Put the images before the text in the user turn (default: text first). */
   imagesFirst?: boolean;
+  /**
+   * A caption sent right before each image (same order as `images`), so a model told about "ẢNH #16" sees the label
+   * on the image instead of counting to it (V4 24/11/2026: the review miscounted by one among 19 frames and read a
+   * counter 3 → 12 as 12 → 3).
+   */
+  imageLabels?: string[];
   effort?: AiEffort;
   maxTokens?: number;
+  /**
+   * The system prompt is long and the same across many calls (e.g. one per
+   * scene): mark it for prompt caching where the vendor needs that (Claude;
+   * OpenAI caches long prefixes on its own).
+   */
+  cacheSystem?: boolean;
 }
 
 export interface AiStructuredRequest extends AiRequest {

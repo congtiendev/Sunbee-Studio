@@ -1,3 +1,5 @@
+import type { VideoGenre } from "./video-format.js";
+
 /**
  * An editing skill's numeric half: how the edit plan turns shots into a
  * timeline — camera, how elements come on screen, subtitles, music level.
@@ -38,8 +40,11 @@ export interface EditRecipe {
     durationMs: number;
   };
   subtitles: { enabled: boolean };
-  /** Background music level relative to the voice, in dB (e.g. -20 = well under it). */
-  music: { volumeDb: number };
+  /**
+   * Background music: only on the stretches that need it (AI picks them; most of a video has none), never
+   * a bed under everything. Off = no music at all. `volumeDb` is its level relative to the voice.
+   */
+  music: { enabled: boolean; volumeDb: number };
   /**
    * CapCut's own built-ins (keys from its catalog, e.g. "in:Zoom_In",
    * "transition:Flash", "scene:Shake"); null = not used. An intro set here
@@ -68,45 +73,122 @@ export interface EditRecipe {
     reveal: string | null;
     hero: string | null;
     smart: boolean;
-    /** Level relative to the voice (dB). */
+    /** How far under the voice's loudness an effect sits while the voice speaks (dB; the builder keeps it ≥ 4 in pauses). */
     volumeDb: number;
-    /** Sparse on purpose: never more than this many a minute, and ≥ 1.2 s apart. */
+    /** Never more than this many a minute, and ≥ 0.6 s apart. */
     maxPerMinute: number;
   };
 }
 
-/** "pop": from small and see-through, overshooting a little, settling at full size. */
-export type RevealAnimation = "none" | "pop" | "fade";
+/** "pop": 94% and see-through → 103% → 100% (never bouncier than that). */
+/** "rise": slides up a small step while fading in, no overshoot (text). */
+/** "settle": grows 96% → 100% while fading in, 5–7 frames — the calm default for text. */
+export type RevealAnimation = "none" | "pop" | "fade" | "rise" | "settle";
 
-const ANIMATIONS: readonly RevealAnimation[] = ["none", "pop", "fade"];
+const ANIMATIONS: readonly RevealAnimation[] = ["none", "pop", "fade", "rise", "settle"];
 
 /** What the edit plan did before skills had recipes: camera moves per shot, everything on screen at the cut. */
 export const DEFAULT_EDIT_RECIPE: EditRecipe = {
   camera: { motion: "fromShots", intensity: 1, holdDrift: 0 },
   sprite: { frameMs: 125 },
-  reveal: { mode: "together", animation: "none", durationMs: 120, leadMs: 0 },
-  text: { animation: "none", durationMs: 200 },
+  // Items pop in one after another (never all sitting there at the cut), each with a sound.
+  // Items: 94% → 100% with a fade in 6 frames; text: 96% → 100% with a fade in 6 frames.
+  reveal: { mode: "sequential", animation: "pop", durationMs: 200, leadMs: 250 },
+  // Words slide up into place with a small overshoot, at their size (a pop from small spends their
+  // short time on screen growing); said words then build up one by one (text-motion.ts).
+  text: { animation: "settle", durationMs: 200 },
   subtitles: { enabled: true },
-  music: { volumeDb: -20 },
+  // The bed under the narration, in dB under the voice (the builder keeps it between −10 and −16).
+  music: { enabled: true, volumeDb: -13 },
   capcut: {
     revealIntro: null,
     textIntro: null,
-    sceneTransition: null,
-    transitionMinGapSec: 45,
+    // A quick push-in on scene changes hides the jump between scenes on the same backdrop.
+    sceneTransition: "transition:Pull_in",
+    transitionMinGapSec: 12,
     heroEffect: null,
     heroEffectMs: 400,
   },
+  // On by default: sounds come from installed packs, else Sunbee's own system library.
   sfx: {
-    enabled: false,
-    sceneChange: null,
-    transition: null,
-    reveal: null,
-    hero: null,
+    enabled: true,
+    sceneChange: "whooshes",
+    transition: "whooshes",
+    reveal: "pops",
+    hero: "impacts",
     smart: true,
-    volumeDb: -12,
-    maxPerMinute: 6,
+    volumeDb: -9,
+    maxPerMinute: 24,
   },
 };
+
+/** What a genre changes in the default recipe: sections merged over it (a field not named is the default's). */
+type RecipePatch = { [K in keyof EditRecipe]?: Partial<EditRecipe[K]> };
+
+/**
+ * The recipe a video follows when its editing skill has none of its own: the default, shaped by the video's genre as
+ * the `capcut-editing` skill describes how each kind of video is edited — sounds (`sound.md` §6: comedy dense and
+ * exaggerated, news/documentary "very few, nothing emotional, false sounds cost trust", ads soft and clean with a hit on
+ * the closing words, vlogs lean on place and whooshes), transitions (`transitions.md`: a dissolve for time passing and
+ * calm scenes, a whip pan for a quick change of place, a crash zoom for a shock) and entrances (`motion.md`: calm fades
+ * for explaining, quick pops for jokes). The editing skill's own recipe and any hand edit still win over this.
+ * Comedy is the default recipe itself. (How elements and words COME ON is no longer taken from `reveal.animation` /
+ * `text.animation` here: `server/modules/edit-plan/entrances.ts` chooses it per element by role and tone, unless the
+ * editing skill has a recipe of its own.)
+ */
+export const GENRE_EDIT_RECIPES: Record<VideoGenre, RecipePatch> = {
+  comedy: {},
+  storytelling: {
+    // Calm, readable: elements settle in, a dissolve carries the scene changes, the music is felt more.
+    reveal: { animation: "fade", durationMs: 300, leadMs: 300 },
+    text: { animation: "settle", durationMs: 250 },
+    music: { volumeDb: -14 },
+    capcut: { sceneTransition: "transition:Dissolve", transitionMinGapSec: 20 },
+    sfx: { sceneChange: null, transition: null, reveal: "pops", hero: "impacts", volumeDb: -11, maxPerMinute: 14 },
+  },
+  documentary: {
+    // Trust first: a locked, slowly drifting frame, soft entrances, almost no effects, nothing emotional.
+    camera: { holdDrift: 0.03 },
+    reveal: { animation: "fade", durationMs: 350, leadMs: 300 },
+    text: { animation: "fade", durationMs: 300 },
+    music: { volumeDb: -15 },
+    capcut: { sceneTransition: "transition:Dissolve", transitionMinGapSec: 25 },
+    sfx: { sceneChange: null, transition: null, reveal: null, hero: null, volumeDb: -12, maxPerMinute: 6 },
+  },
+  ad: {
+    // Soft and clean, quick and confident: elements rise in, a push carries the changes, a hit on the closing words.
+    reveal: { animation: "rise", durationMs: 180, leadMs: 200 },
+    text: { animation: "rise", durationMs: 200 },
+    music: { volumeDb: -11 },
+    capcut: { sceneTransition: "transition:Pull_in", transitionMinGapSec: 10 },
+    sfx: { sceneChange: "whooshes", transition: "whooshes", reveal: null, hero: "impacts", volumeDb: -10, maxPerMinute: 16 },
+  },
+  vlog: {
+    // Quick change of place: a whip pan, whooshes on the changes, the rest left to the footage's own sound.
+    reveal: { animation: "fade", durationMs: 250, leadMs: 200 },
+    text: { animation: "settle", durationMs: 200 },
+    music: { volumeDb: -13 },
+    capcut: { sceneTransition: "transition:Horizontal_Blur", transitionMinGapSec: 10 },
+    sfx: { sceneChange: "whooshes", transition: "whooshes", reveal: null, hero: null, volumeDb: -10, maxPerMinute: 12 },
+  },
+};
+
+/** The default recipe for a video of this genre (the plain default when it has none). */
+export function defaultRecipeFor(genre: VideoGenre | null | undefined): EditRecipe {
+  const patch = genre ? GENRE_EDIT_RECIPES[genre] : undefined;
+  const d = DEFAULT_EDIT_RECIPE;
+  if (!patch) return d;
+  return normalizeEditRecipe({
+    camera: { ...d.camera, ...patch.camera },
+    sprite: { ...d.sprite, ...patch.sprite },
+    reveal: { ...d.reveal, ...patch.reveal },
+    text: { ...d.text, ...patch.text },
+    subtitles: { ...d.subtitles, ...patch.subtitles },
+    music: { ...d.music, ...patch.music },
+    capcut: { ...d.capcut, ...patch.capcut },
+    sfx: { ...d.sfx, ...patch.sfx },
+  });
+}
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) =>
   typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -139,7 +221,10 @@ export function normalizeEditRecipe(value: unknown): EditRecipe {
       durationMs: Math.round(clamp(v.text?.durationMs, 0, 2000, d.text.durationMs)),
     },
     subtitles: { enabled: typeof v.subtitles?.enabled === "boolean" ? v.subtitles.enabled : d.subtitles.enabled },
-    music: { volumeDb: clamp(v.music?.volumeDb, -40, 0, d.music.volumeDb) },
+    music: {
+      enabled: typeof v.music?.enabled === "boolean" ? v.music.enabled : d.music.enabled,
+      volumeDb: clamp(v.music?.volumeDb, -40, 0, d.music.volumeDb),
+    },
     capcut: {
       revealIntro: key(v.capcut?.revealIntro),
       textIntro: key(v.capcut?.textIntro),
