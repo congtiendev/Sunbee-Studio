@@ -5,11 +5,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { BoxIcon, CameraIcon, ClockIcon, StarFilledIcon, UsersIcon } from "@/icons";
+import { BoxIcon, CameraIcon, ClockIcon, MusicIcon, StarFilledIcon, UsersIcon } from "@/icons";
 import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import type { RecurringCharacter, RecurringObject, ScriptScene } from "@shared/types";
 import { useState } from "react";
+import { cn } from "@/utils";
+import { roleGradient } from "../../scene-cover";
 
 const SECTION_LABEL =
   "text-[11px] font-medium tracking-wide text-gray-400 uppercase dark:text-gray-500";
@@ -42,7 +44,7 @@ function formatDuration(totalSeconds: number): string {
 /** A roster entry (character or object) as a small profile card: photo/avatar + locked appearance text. */
 function RosterCard({ entry }: { entry: { name: string; appearance: string; appearanceImageFileId?: string } }) {
   return (
-    <div className="flex gap-3 rounded-xl border border-gray-200 p-3 dark:border-gray-800">
+    <div className="flex gap-3 rounded-2xl bg-gray-50 p-3 dark:bg-white/[0.04]">
       {entry.appearanceImageFileId ? (
         <img
           src={apiClient.documents.fileUrl(entry.appearanceImageFileId)}
@@ -166,29 +168,36 @@ export default function ScenesList({
         </DialogContent>
       </Dialog>
 
-      <div className="flex flex-col">
-        {scenes.map((scene, i) => (
-          <div key={scene.index} className="flex gap-3">
-            <div className="flex w-8 shrink-0 flex-col items-center">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
-                {scene.index}
-              </div>
-              {i < scenes.length - 1 && (
-                <div className="my-1 w-px flex-1 bg-gray-200 dark:bg-gray-800" />
+      <div className="flex flex-col gap-2">
+        {scenes.map((scene) => (
+          <div key={scene.index} className="flex gap-3 rounded-xl p-2 transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.03]">
+            <span
+              className={cn(
+                "relative flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-base font-semibold text-white tabular-nums shadow-theme-xs",
+                roleGradient(scene.narrativeRole),
               )}
-            </div>
+            >
+              {scene.index}
+              {scene.heroMoment && <StarFilledIcon className="absolute -end-1 -top-1 size-4 text-yellow-400 drop-shadow" />}
+            </span>
 
-            <div className="min-w-0 flex-1 pb-4">
-              <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <div className="min-w-0 flex-1">
+              <div className="py-1">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="light" color="primary" size="sm">
+                    <span className="text-sm font-semibold text-gray-800 dark:text-white/90">
                       {t(`narrativeRoles.${scene.narrativeRole}`)}
-                    </Badge>
+                    </span>
                     {scene.heroMoment && (
                       <Badge variant="light" color="warning" size="sm" className="gap-1">
                         <StarFilledIcon className="size-3" />
                         {t("heroMoment")}
+                      </Badge>
+                    )}
+                    {scene.music?.use && (
+                      <Badge variant="light" color="info" size="sm" className="gap-1" title={scene.music.reason}>
+                        <MusicIcon className="size-3" />
+                        {scene.music.mood ? t("sceneMusicWithMood", { mood: scene.music.mood }) : t("sceneMusic")}
                       </Badge>
                     )}
                     <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
@@ -212,7 +221,7 @@ export default function ScenesList({
 
                 <div className="mt-3">
                   <span className={SECTION_LABEL}>{t("sceneVisual")}</span>
-                  <p className="mt-1 rounded-lg bg-gray-50 p-3 text-sm leading-relaxed text-gray-600 dark:bg-white/[0.03] dark:text-gray-400">
+                  <p className="mt-1 rounded-xl bg-gray-50 p-3 text-sm leading-relaxed text-gray-600 dark:bg-white/[0.04] dark:text-gray-400">
                     {scene.visualDescription}
                   </p>
                 </div>
@@ -232,6 +241,38 @@ export default function ScenesList({
                         </li>
                       ))}
                     </ul>
+                  </div>
+                )}
+
+                {(scene.place !== undefined || scene.shots?.some((sh) => sh.transitionIn || sh.sounds?.length)) && (
+                  <div className="mt-3">
+                    <span className={SECTION_LABEL}>{t("editPlan.title")}</span>
+                    <div className="mt-1.5 space-y-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
+                      <p>
+                        {t("editPlan.place")}: {scene.place || t("editPlan.noPlace")}
+                        {scene.bed && scene.bed !== "none" && ` · ${t(`editPlan.beds.${scene.bed}`)}`}
+                      </p>
+                      {scene.voiceDirection && (
+                        <p>
+                          {t("editPlan.voice")}: {scene.voiceDirection}
+                        </p>
+                      )}
+                      <ul className="space-y-1">
+                        {(scene.shots ?? []).map((shot) => (
+                          <li key={shot.order} className="flex flex-wrap items-start gap-1.5">
+                            <Badge variant="light" color="gray" size="sm" className="mt-0.5 shrink-0">
+                              {t("editPlan.shot", { order: String(shot.order) })}
+                              {shot.transitionIn && shot.transitionIn.type !== "cut" ? ` · ${shot.transitionIn.type}` : ""}
+                            </Badge>
+                            <span className="min-w-0 flex-1 break-words">
+                              {shot.sounds?.length
+                                ? shot.sounds.map((s) => (s.cue ? `“${s.cue}” → ${s.what}` : s.what)).join("; ")
+                                : t("editPlan.silent")}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
                 )}
 

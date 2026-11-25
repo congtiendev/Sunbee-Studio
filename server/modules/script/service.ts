@@ -1,3 +1,5 @@
+import { logger } from "../../services/logger.js";
+import { completeRosterForVersion } from "./roster-service.js";
 import type {
   RecurringCharacter,
   RecurringObject,
@@ -19,7 +21,7 @@ import {
   chunkCountForFrames,
 } from "../../../shared/script-cost-estimate.js";
 import { chunkScriptText, mergeAnalyzeResults, splitFramesInto } from "./chunking.js";
-import { loadScriptContext } from "./context-loader.js";
+import { loadScriptContext, videoFrameRatioFor, videoGenreWordsFor, visualStyleFor } from "./context-loader.js";
 import { updateVideoPipeline } from "../../services/db/videos-repo.js";
 import { getScriptAnalysisById, saveScriptVersion, updateAnalyzedScenes } from "./repo.js";
 import { analyzeScriptTask } from "./tasks/analyze.js";
@@ -59,11 +61,18 @@ export async function analyzeScriptForUser(
   // instructions, picked for the writing step) has nothing to add here —
   // only the editing skill's own approved examples/documents (if any) are
   // relevant context, and its cutting methodology is a hard constraint below.
+  // No pick: the editing skill of the video's genre (stored on the version below, so plans built from this
+  // analysis follow it — and a genre skill added later never changes an analysis already made).
   const context = loadScriptContext(caller, {
     skillId: req.editingStyleTemplateId,
     videoId: req.videoId,
+    genreType: "editing",
   });
   const editingStyle = context.skill?.editingStyle;
+  // The video's genre, in words, for rules that depend on it (real photos in a documentary).
+  const genreLabel = videoGenreWordsFor(caller, req.videoId);
+  const visualStyle = visualStyleFor(caller, req.videoId);
+  const frameRatio = videoFrameRatioFor(caller, req.videoId);
 
   // Read the whole script once first to lock in a character roster (name +
   // appearance) for EVERY character, even one scene's worth: a long script
@@ -101,13 +110,16 @@ export async function analyzeScriptForUser(
           knownCharacters,
           knownObjects,
           editingStyle,
+          ...(genreLabel ? { videoGenre: genreLabel } : {}),
+          ...(visualStyle ? { visualStyle } : {}),
+          frameRatio,
         },
         ctx,
       ),
     ),
   );
   const result = mergeAnalyzeResults(chunkResults);
-  const characterRoster: RecurringCharacter[] = rosterResult.characters;
+  let characterRoster: RecurringCharacter[] = rosterResult.characters;
   const objectRoster: RecurringObject[] = rosterResult.objects;
 
   const version = saveScriptVersion(
@@ -123,7 +135,7 @@ export async function analyzeScriptForUser(
       characterRoster,
       objectRoster,
       styleTemplateId: req.styleTemplateId,
-      editingStyleTemplateId: req.editingStyleTemplateId,
+      editingStyleTemplateId: req.editingStyleTemplateId === undefined ? context.skill?.id : req.editingStyleTemplateId || undefined,
       provider,
       model: req.model,
       language: req.language,
@@ -131,6 +143,15 @@ export async function analyzeScriptForUser(
   );
   // A fresh analysis becomes the version the video's later steps work from.
   if (req.videoId) updateVideoPipeline(req.videoId, { scriptVersionId: version.id });
+  // The roster keeps only the people present throughout; the scenes use more — give those a look now (non-fatal).
+  if (req.videoId) {
+    try {
+      characterRoster = (await completeRosterForVersion(caller, version.id)).characterRoster ?? characterRoster;
+    } catch (err) {
+      logger.warn("complete roster after analyze", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  // Shots, pictures and the edit plan come at the prompt step, a few scenes at a time (`planShotsForRange`).
   return { ...result, scenes: version.scenes, characterRoster, objectRoster, versionId: version.id };
 }
 

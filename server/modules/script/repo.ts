@@ -8,6 +8,7 @@ import type {
   ScriptAnalyzeResult,
   ScriptScene,
   ScriptSourceType,
+  VisualPlan,
 } from "../../../shared/types.js";
 import { getDb } from "../../services/db/client.js";
 import { touchVideo } from "../../services/db/videos-repo.js";
@@ -25,6 +26,7 @@ interface ScriptAnalysisRow {
   frames_json: string | null;
   character_roster_json: string | null;
   object_roster_json: string | null;
+  visual_plan_json: string | null;
   kind: "draft" | "analyzed";
   video_id: string | null;
   approved: number;
@@ -64,6 +66,7 @@ function rowToRecord(row: ScriptAnalysisRow): ScriptAnalysisRecord {
     objectRoster: row.object_roster_json
       ? JSON.parse(row.object_roster_json)
       : undefined,
+    visualPlan: row.visual_plan_json ? JSON.parse(row.visual_plan_json) : undefined,
     videoId: row.video_id ?? undefined,
     approved: row.approved === 1,
     templateSourceId: row.template_source_id ?? undefined,
@@ -194,6 +197,21 @@ export function updateDraftScriptText(
  * rather than re-deciding it, so re-running one doesn't pile up versions
  * nobody asked to keep. Null means not found or not owned.
  */
+/** Replaces the version's character roster (the people with a look). */
+export function setCharacterRoster(userId: string, isAdmin: boolean, id: string, roster: RecurringCharacter[]): ScriptAnalysisRecord | null {
+  if (!getScriptAnalysisById(userId, isAdmin, id)) return null;
+  getDb().prepare("UPDATE script_analyses SET character_roster_json = ? WHERE id = ?").run(JSON.stringify(roster), id);
+  return getScriptAnalysisById(userId, isAdmin, id);
+}
+
+/** Stores the version's reuse plan (shared backgrounds and sprites); null clears it. */
+export function setVisualPlan(userId: string, isAdmin: boolean, id: string, plan: VisualPlan | null): void {
+  if (!getScriptAnalysisById(userId, isAdmin, id)) return;
+  getDb()
+    .prepare("UPDATE script_analyses SET visual_plan_json = ? WHERE id = ?")
+    .run(plan ? JSON.stringify(plan) : null, id);
+}
+
 export function updateAnalyzedScenes(
   userId: string,
   isAdmin: boolean,
@@ -233,7 +251,7 @@ export function deleteScriptAnalysis(
 const SELECT_BASE = `
   SELECT sa.id, sa.created_at, sa.source_type, sa.source_url, sa.script_text,
          sa.scenes_json, sa.resources_json, sa.style_json, sa.frames_json,
-         sa.character_roster_json, sa.object_roster_json, sa.kind,
+         sa.character_roster_json, sa.object_roster_json, sa.visual_plan_json, sa.kind,
          sa.video_id, sa.approved, sa.template_source_id, sa.style_template_id,
          sa.editing_style_template_id, sa.provider, sa.model, sa.language,
          sa.user_id, u.email AS owner_email

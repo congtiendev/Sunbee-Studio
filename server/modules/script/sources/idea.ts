@@ -6,7 +6,8 @@ import {
   taskContextFor,
 } from "../../../services/ai/task.js";
 import type { Caller } from "../../../services/skills/skills.js";
-import { loadScriptContext } from "../context-loader.js";
+import { loadScriptContext, videoGenreWordsFor, visualStyleFor } from "../context-loader.js";
+import { writeLongEnough } from "../spoken-length.js";
 import { scriptFromIdeaTask } from "../tasks/from-idea.js";
 
 /**
@@ -27,20 +28,26 @@ export async function writeScriptFromIdea(
   const context = loadScriptContext(caller, {
     skillId: req.styleTemplateId,
     videoId: req.videoId,
+    genreType: "script",
   });
 
-  const scriptText = await runTask(
-    scriptFromIdeaTask,
-    {
-      idea,
-      targetDurationSec: req.targetDurationSec,
-      language: req.language ?? "vi",
-      provider,
-      model: req.model,
-      effort: req.effort,
-      context,
-    },
-    ctx,
+  const scriptText = await writeLongEnough(req.targetDurationSec, (lengthNote) =>
+    runTask(
+      scriptFromIdeaTask,
+      {
+        idea,
+        targetDurationSec: req.targetDurationSec,
+        language: req.language ?? "vi",
+        provider,
+        model: req.model,
+        effort: req.effort,
+        context,
+        videoGenre: videoGenreWordsFor(caller, req.videoId),
+        visualStyle: visualStyleFor(caller, req.videoId),
+        ...(lengthNote ? { lengthNote } : {}),
+      },
+      ctx,
+    ),
   );
   return { scriptText };
 }

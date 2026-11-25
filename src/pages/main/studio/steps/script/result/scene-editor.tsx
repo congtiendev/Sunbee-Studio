@@ -2,6 +2,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -12,7 +14,15 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useTranslations } from "@/i18n";
-import { CheckCircleIcon, PencilIcon, PlusIcon, TrashBinIcon, UploadIcon, XIcon } from "@/icons";
+import {
+  CheckCircleIcon,
+  PencilIcon,
+  PlusIcon,
+  StarFilledIcon,
+  TrashBinIcon,
+  UploadIcon,
+  XIcon,
+} from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import type {
   RecurringCharacter,
@@ -22,9 +32,17 @@ import type {
   ScriptScene,
 } from "@shared/types";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { cn } from "@/utils";
+import { roleGradient } from "../../scene-cover";
 import ScenesList from "./scenes-list";
 
 const ASSET_TYPES: RequiredAssetType[] = ["video", "image", "audio", "graphic"];
+
+/** Editor boxes sit on the page card as soft surfaces, not bordered fields. */
+const SOFT_TEXTAREA =
+  "rounded-2xl border-transparent bg-gray-50 shadow-none dark:border-transparent dark:bg-white/[0.04]";
+
+const SECTION_TITLE = "text-sm font-semibold text-gray-800 dark:text-white/90";
 
 type RosterEntry = { name: string; appearance: string; appearanceImageFileId?: string };
 
@@ -71,7 +89,7 @@ function RosterEntryRow({
           <img
             src={apiClient.documents.fileUrl(entry.appearanceImageFileId)}
             alt=""
-            className="size-16 rounded-lg border border-gray-200 object-cover dark:border-gray-800"
+            className="size-16 rounded-lg object-cover shadow-theme-xs"
           />
           <Button
             type="button"
@@ -84,7 +102,7 @@ function RosterEntryRow({
           </Button>
         </div>
       ) : (
-        <label className="flex size-16 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 text-gray-400 hover:border-brand-400 hover:text-brand-500 dark:border-gray-700 dark:text-gray-500">
+        <label className="flex size-16 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 text-gray-400 transition-colors hover:border-brand-400 hover:text-brand-500 dark:border-gray-700 dark:text-gray-500 dark:hover:border-brand-500/50 dark:hover:text-brand-400">
           {uploading ? (
             <Spinner />
           ) : (
@@ -111,6 +129,7 @@ function RosterEntryRow({
         <Textarea
           value={entry.appearance}
           onChange={(e) => onAppearanceChange(e.target.value)}
+          className={SOFT_TEXTAREA}
         />
       </Field>
     </div>
@@ -273,6 +292,7 @@ export default function SceneEditor({
                 type="button"
                 variant="outline"
                 size="sm"
+                className="rounded-full"
                 onClick={() => {
                   setDraft(null);
                   setCharacterRosterDraft(null);
@@ -284,6 +304,7 @@ export default function SceneEditor({
               <Button
                 type="button"
                 size="sm"
+                className="rounded-full"
                 disabled={approving || !canApprove}
                 onClick={() => void handleApprove()}
               >
@@ -297,7 +318,7 @@ export default function SceneEditor({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="gap-1.5"
+                className="gap-1.5 rounded-full"
                 onClick={() => {
                   setDraft(scenes);
                   setCharacterRosterDraft(characterRoster);
@@ -311,7 +332,7 @@ export default function SceneEditor({
                 <Button
                   type="button"
                   size="sm"
-                  className="gap-1.5"
+                  className="gap-1.5 rounded-full"
                   disabled={approving || !canApprove}
                   onClick={() => void handleApprove()}
                 >
@@ -328,13 +349,11 @@ export default function SceneEditor({
       )}
 
       {draft ? (
-        <div className="space-y-4">
+        <div className="space-y-6">
           {characterRosterDraft && characterRosterDraft.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <section className="space-y-3">
               <div>
-                <span className="text-sm font-medium text-gray-800 dark:text-white/90">
-                  {t("characterRosterSection")}
-                </span>
+                <h3 className={SECTION_TITLE}>{t("characterRosterSection")}</h3>
                 <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                   {t("characterRosterHint")}
                 </p>
@@ -354,14 +373,12 @@ export default function SceneEditor({
                   onUpload={(file) => void characterHelpers.upload(character.name, file)}
                 />
               ))}
-            </div>
+            </section>
           )}
           {objectRosterDraft && objectRosterDraft.length > 0 && (
-            <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+            <section className="space-y-3">
               <div>
-                <span className="text-sm font-medium text-gray-800 dark:text-white/90">
-                  {t("objectRosterSection")}
-                </span>
+                <h3 className={SECTION_TITLE}>{t("objectRosterSection")}</h3>
                 <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
                   {t("objectRosterHint")}
                 </p>
@@ -379,114 +396,159 @@ export default function SceneEditor({
                   onUpload={(file) => void objectHelpers.upload(object.name, file)}
                 />
               ))}
-            </div>
+            </section>
           )}
           {draft.map((scene, sceneIndex) => (
-            <div
-              key={scene.id}
-              className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-800"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-medium text-gray-800 dark:text-white/90">
-                  #{scene.index}
-                </span>
-                <Badge variant="light" color="primary" size="sm">
-                  {t(`narrativeRoles.${scene.narrativeRole}`)}
-                </Badge>
-                <span className="text-xs text-gray-500 dark:text-gray-400">
-                  {t(`shotSizes.${scene.shotSize}`)} · {t(`cameraMovements.${scene.cameraMovement}`)}
-                </span>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2">
+            <div key={scene.id} className="flex gap-3">
+              <span
+                className={cn(
+                  "relative flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-base font-semibold text-white tabular-nums shadow-theme-xs",
+                  roleGradient(scene.narrativeRole),
+                )}
+              >
+                {scene.index}
+                {scene.heroMoment && (
+                  <StarFilledIcon className="absolute -end-1 -top-1 size-4 text-yellow-400 drop-shadow" />
+                )}
+              </span>
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="flex min-h-12 flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className={SECTION_TITLE}>
+                    {t(`narrativeRoles.${scene.narrativeRole}`)}
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {t(`shotSizes.${scene.shotSize}`)} · {t(`cameraMovements.${scene.cameraMovement}`)}
+                  </span>
+                </div>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <Field>
+                    <FieldLabel>{t("sceneContent")}</FieldLabel>
+                    <Textarea
+                      className={SOFT_TEXTAREA}
+                      value={scene.content}
+                      onChange={(e) => updateScene(sceneIndex, { content: e.target.value })}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel>{t("sceneVisual")}</FieldLabel>
+                    <Textarea
+                      className={SOFT_TEXTAREA}
+                      value={scene.visualDescription}
+                      onChange={(e) =>
+                        updateScene(sceneIndex, { visualDescription: e.target.value })
+                      }
+                    />
+                  </Field>
+                </div>
                 <Field>
-                  <FieldLabel>{t("sceneContent")}</FieldLabel>
+                  <FieldLabel>{t("sceneNarration")}</FieldLabel>
                   <Textarea
-                    value={scene.content}
-                    onChange={(e) => updateScene(sceneIndex, { content: e.target.value })}
+                    className={SOFT_TEXTAREA}
+                    value={scene.narration ?? ""}
+                    placeholder={t("sceneNarrationPlaceholder")}
+                    onChange={(e) => updateScene(sceneIndex, { narration: e.target.value })}
                   />
                 </Field>
-                <Field>
-                  <FieldLabel>{t("sceneVisual")}</FieldLabel>
-                  <Textarea
-                    value={scene.visualDescription}
+                <Field className="w-32">
+                  <FieldLabel>{t("sceneDuration")}</FieldLabel>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={scene.estimatedDurationSec}
                     onChange={(e) =>
-                      updateScene(sceneIndex, { visualDescription: e.target.value })
+                      updateScene(sceneIndex, {
+                        estimatedDurationSec: Math.max(0, Number(e.target.value) || 0),
+                      })
                     }
                   />
                 </Field>
-              </div>
-              <Field>
-                <FieldLabel>{t("sceneNarration")}</FieldLabel>
-                <Textarea
-                  value={scene.narration ?? ""}
-                  placeholder={t("sceneNarrationPlaceholder")}
-                  onChange={(e) => updateScene(sceneIndex, { narration: e.target.value })}
-                />
-              </Field>
-              <Field className="w-32">
-                <FieldLabel>{t("sceneDuration")}</FieldLabel>
-                <Input
-                  type="number"
-                  min={0}
-                  step={0.5}
-                  value={scene.estimatedDurationSec}
-                  onChange={(e) =>
-                    updateScene(sceneIndex, {
-                      estimatedDurationSec: Math.max(0, Number(e.target.value) || 0),
-                    })
-                  }
-                />
-              </Field>
-              <div className="space-y-2">
-                <span className="text-sm font-medium text-gray-700 dark:text-gray-400">
-                  {t("sceneAssets")}
-                </span>
-                {scene.requiredAssets.map((asset, assetIndex) => (
-                  <div key={assetIndex} className="flex items-center gap-2">
-                    <Select
-                      value={asset.type}
-                      onValueChange={(value) =>
-                        updateAsset(sceneIndex, assetIndex, { type: value as RequiredAssetType })
-                      }
-                    >
-                      <SelectTrigger className="w-32 shrink-0">
-                        <SelectValue>{() => t(`assetTypes.${asset.type}`)}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {ASSET_TYPES.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {t(`assetTypes.${type}`)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Input
-                      value={asset.description}
-                      placeholder={t("approve.assetPlaceholder")}
-                      onChange={(e) =>
-                        updateAsset(sceneIndex, assetIndex, { description: e.target.value })
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id={`scene-music-${scene.id}`}
+                      checked={scene.music?.use ?? false}
+                      onCheckedChange={(use) =>
+                        updateScene(sceneIndex, {
+                          music: use
+                            ? { use, mood: scene.music?.mood ?? "", reason: scene.music?.reason ?? "" }
+                            : { use, mood: "", reason: "" },
+                        })
                       }
                     />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={() => removeAsset(sceneIndex, assetIndex)}
-                    >
-                      <TrashBinIcon className="size-4" />
-                    </Button>
+                    <Label htmlFor={`scene-music-${scene.id}`}>{t("sceneMusic")}</Label>
                   </div>
-                ))}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="gap-1.5"
-                  onClick={() => addAsset(sceneIndex)}
-                >
-                  <PlusIcon className="size-4" />
-                  {t("approve.addAsset")}
-                </Button>
+                  {scene.music?.use && (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <Input
+                        value={scene.music.mood}
+                        placeholder={t("sceneMusicMood")}
+                        onChange={(e) =>
+                          updateScene(sceneIndex, { music: { ...scene.music!, mood: e.target.value } })
+                        }
+                      />
+                      <Input
+                        value={scene.music.reason}
+                        placeholder={t("sceneMusicReason")}
+                        onChange={(e) =>
+                          updateScene(sceneIndex, { music: { ...scene.music!, reason: e.target.value } })
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                    {t("sceneAssets")}
+                  </span>
+                  {scene.requiredAssets.map((asset, assetIndex) => (
+                    <div key={assetIndex} className="flex items-center gap-2">
+                      <Select
+                        value={asset.type}
+                        onValueChange={(value) =>
+                          updateAsset(sceneIndex, assetIndex, { type: value as RequiredAssetType })
+                        }
+                      >
+                        <SelectTrigger className="w-32 shrink-0">
+                          <SelectValue>{() => t(`assetTypes.${asset.type}`)}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {ASSET_TYPES.map((type) => (
+                            <SelectItem key={type} value={type}>
+                              {t(`assetTypes.${type}`)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Input
+                        value={asset.description}
+                        placeholder={t("approve.assetPlaceholder")}
+                        onChange={(e) =>
+                          updateAsset(sceneIndex, assetIndex, { description: e.target.value })
+                        }
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="rounded-full text-gray-400 hover:text-gray-700 dark:text-gray-500 dark:hover:text-gray-200"
+                        onClick={() => removeAsset(sceneIndex, assetIndex)}
+                      >
+                        <TrashBinIcon className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="gap-1.5 rounded-full"
+                    onClick={() => addAsset(sceneIndex)}
+                  >
+                    <PlusIcon className="size-4" />
+                    {t("approve.addAsset")}
+                  </Button>
+                </div>
               </div>
             </div>
           ))}

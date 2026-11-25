@@ -2,10 +2,11 @@ import type { ScriptStepState } from "./use-script-step";
 
 /**
  * The slice of the script step the source panels, script editor and skill
- * picker read — so another owner (the video-render module) can drive the same
- * UI with its own storage. `ScriptStepState` satisfies it as-is.
+ * picker read — so another owner can drive the same UI with its own storage.
+ * `ScriptStepState` satisfies it as-is.
  */
-export type ScriptSourceState = Pick<
+export type ScriptSourceState = Partial<Pick<ScriptStepState, "genreScriptSkill">> &
+  Pick<
   ScriptStepState,
   // Shared AI options
   | "availableProviders"
@@ -13,6 +14,10 @@ export type ScriptSourceState = Pick<
   | "changeDescribeProvider"
   | "describeModel"
   | "setDescribeModel"
+  | "writeProvider"
+  | "changeWriteProvider"
+  | "writeModel"
+  | "setWriteModel"
   | "effort"
   | "setEffort"
   | "scriptLanguage"

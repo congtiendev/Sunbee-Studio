@@ -64,6 +64,7 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
         <FieldLabel>{t("fromDocument.briefLabel")}</FieldLabel>
         <Textarea
           rows={3}
+          className="rounded-2xl border-transparent bg-gray-50 shadow-none dark:border-transparent dark:bg-white/[0.04]"
           value={step.brief}
           onChange={(e) => step.setBrief(e.target.value)}
           placeholder={t("fromDocument.briefPlaceholder")}
@@ -73,10 +74,10 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
       <div className="flex flex-wrap items-end gap-3">
         <AiSettingsFields
           providerLabel={t("fromDocument.providerLabel")}
-          provider={step.describeProvider}
-          onProviderChange={step.changeDescribeProvider}
-          model={step.describeModel}
-          onModelChange={step.setDescribeModel}
+          provider={step.writeProvider}
+          onProviderChange={step.changeWriteProvider}
+          model={step.writeModel}
+          onModelChange={step.setWriteModel}
           availableProviders={step.availableProviders}
           effort={step.effort}
           onEffortChange={step.setEffort}
@@ -116,6 +117,7 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
       <div>
         <Button
           type="button"
+          className="rounded-full"
           onClick={() => void step.writeFromDocuments()}
           disabled={step.sourceDocumentIds.length === 0 || step.writing}
         >

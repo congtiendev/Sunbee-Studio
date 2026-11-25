@@ -8,7 +8,7 @@ import {
 } from "@/components/ui/select";
 import { useTranslations } from "@/i18n";
 import type { ScriptSourceState } from "./source-state";
-import { NO_TEMPLATE } from "./use-script-step";
+import { BY_GENRE, NO_TEMPLATE } from "./use-script-step";
 
 /** Picks the skill (voice/style guide) applied when writing the script. */
 export default function SkillSelectField({
@@ -20,6 +20,10 @@ export default function SkillSelectField({
 }) {
   const t = useTranslations("videoStudio.script");
   if (step.styleTemplates.length === 0) return null;
+  // "By genre" is offered where the step knows the video's genre.
+  const byGenre = "genreScriptSkill" in step;
+  const genreSkill = step.genreScriptSkill ?? null;
+  const byGenreLabel = genreSkill ? t("skillByGenre", { name: genreSkill.name }) : t("skillByGenreMissing");
 
   return (
     <Field className={className}>
@@ -31,7 +35,9 @@ export default function SkillSelectField({
         <SelectTrigger>
           <SelectValue placeholder={t("styleTemplatePlaceholder")}>
             {() =>
-              step.selectedTemplateId === NO_TEMPLATE
+              step.selectedTemplateId === BY_GENRE
+                ? byGenreLabel
+                : step.selectedTemplateId === NO_TEMPLATE
                 ? t("styleTemplateNone")
                 : (step.styleTemplates.find((tpl) => tpl.id === step.selectedTemplateId)
                     ?.name ?? t("styleTemplatePlaceholder"))
@@ -39,6 +45,7 @@ export default function SkillSelectField({
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
+          {byGenre && <SelectItem value={BY_GENRE}>{byGenreLabel}</SelectItem>}
           <SelectItem value={NO_TEMPLATE}>{t("styleTemplateNone")}</SelectItem>
           {step.styleTemplates.map((template) => (
             <SelectItem key={template.id} value={template.id}>

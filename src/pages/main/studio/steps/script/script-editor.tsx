@@ -93,9 +93,9 @@ export default function ScriptEditor({
 
   return (
     <Field className={cn("h-full min-w-0 gap-0", className)}>
-      <div className="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
-        <div>
-          <FieldLabel>{t("scriptLabel")}</FieldLabel>
+      <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2">
+        <div className="min-w-0">
+          <FieldLabel className="text-sm font-semibold text-gray-800 dark:text-white/90">{t("scriptLabel")}</FieldLabel>
           {showResultHint && (
             <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
               {t("scriptResultHint")}
@@ -107,7 +107,7 @@ export default function ScriptEditor({
             type="button"
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="gap-1.5 rounded-full"
             disabled={!step.scriptText}
             onClick={() => void handleCopy()}
           >
@@ -127,7 +127,7 @@ export default function ScriptEditor({
             type="button"
             variant="outline"
             size="sm"
-            className="gap-1.5"
+            className="gap-1.5 rounded-full"
             onClick={() => setEditing((prev) => !prev)}
           >
             {editing ? (
@@ -174,7 +174,7 @@ export default function ScriptEditor({
           </div>
         )}
         {step.busy && (
-          <div className="absolute inset-0 overflow-hidden bg-white/85 backdrop-blur-sm dark:bg-gray-900/85">
+          <div className="absolute inset-0 overflow-hidden bg-gray-50/85 backdrop-blur-sm dark:bg-gray-900/85">
             <div className="absolute inset-0 grid grid-cols-[repeat(16,1fr)] gap-0">
               {scrollColumns.map((bits, col) => (
                 <div
@@ -220,7 +220,7 @@ export default function ScriptEditor({
         )}
       </div>
       {step.scriptText && (
-        <p className="border-t border-gray-200 px-4 py-1.5 text-end text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500">
+        <p className="px-4 pt-1 pb-2.5 text-end text-xs text-gray-400 dark:text-gray-500">
           {t("scriptCharCount", { count: String(step.scriptText.length) })}
         </p>
       )}

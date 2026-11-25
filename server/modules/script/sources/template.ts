@@ -10,7 +10,7 @@ import {
   taskContextFor,
 } from "../../../services/ai/task.js";
 import type { Caller } from "../../../services/skills/skills.js";
-import { loadScriptContext } from "../context-loader.js";
+import { loadScriptContext, videoGenreWordsFor, visualStyleFor } from "../context-loader.js";
 import { updateVideoPipeline } from "../../../services/db/videos-repo.js";
 import { getScriptAnalysisById, saveScriptVersion } from "../repo.js";
 import { scriptFromTemplateTask } from "../tasks/from-template.js";
@@ -50,7 +50,7 @@ export async function writeScriptFromTemplate(
   return { scriptText, scenes: version.scenes, resources, style, versionId: version.id };
 }
 
-/** The template source's AI work alone — nothing saved (the video-render module keeps the script in its own project). */
+/** The template source's AI work alone — nothing saved. */
 export async function generateScriptFromTemplate(caller: Caller, req: ScriptFromTemplateRequest) {
   const provider = req.provider ?? "claude";
   const ctx = taskContextFor(caller.id);
@@ -79,6 +79,7 @@ export async function generateScriptFromTemplate(caller: Caller, req: ScriptFrom
   const context = loadScriptContext(caller, {
     skillId: req.styleTemplateId,
     videoId: req.videoId,
+    genreType: "script",
   });
   const sourceIds = new Set(documents.map((doc) => doc.id));
   context.documents = context.documents?.filter(
@@ -101,6 +102,8 @@ export async function generateScriptFromTemplate(caller: Caller, req: ScriptFrom
       model: req.model,
       effort: req.effort,
       context,
+      videoGenre: videoGenreWordsFor(caller, req.videoId),
+      visualStyle: visualStyleFor(caller, req.videoId),
     },
     ctx,
   );

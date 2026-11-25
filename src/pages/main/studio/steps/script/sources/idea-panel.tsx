@@ -26,6 +26,7 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
         <FieldLabel>{t("fromIdea.ideaLabel")}</FieldLabel>
         <Textarea
           rows={3}
+          className="rounded-2xl border-transparent bg-gray-50 shadow-none dark:border-transparent dark:bg-white/[0.04]"
           value={step.idea}
           onChange={(e) => step.setIdea(e.target.value)}
           placeholder={t("fromIdea.ideaPlaceholder")}
@@ -35,10 +36,10 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
       <div className="flex flex-wrap items-end gap-3">
         <AiSettingsFields
           providerLabel={t("fromDocument.providerLabel")}
-          provider={step.describeProvider}
-          onProviderChange={step.changeDescribeProvider}
-          model={step.describeModel}
-          onModelChange={step.setDescribeModel}
+          provider={step.writeProvider}
+          onProviderChange={step.changeWriteProvider}
+          model={step.writeModel}
+          onModelChange={step.setWriteModel}
           availableProviders={step.availableProviders}
           effort={step.effort}
           onEffortChange={step.setEffort}
@@ -80,6 +81,7 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
       <div>
         <Button
           type="button"
+          className="rounded-full"
           onClick={() => void step.writeFromIdea()}
           disabled={!step.idea.trim() || step.writing}
         >

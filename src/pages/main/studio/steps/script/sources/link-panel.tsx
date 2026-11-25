@@ -34,6 +34,7 @@ export default function LinkPanel({ step }: ScriptSourcePanelProps) {
           />
           <Button
             type="button"
+            className="rounded-full"
             onClick={() => void step.fetchFromLink()}
             disabled={!step.url || step.fetching}
           >

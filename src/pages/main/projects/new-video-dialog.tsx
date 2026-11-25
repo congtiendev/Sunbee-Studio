@@ -1,4 +1,5 @@
 import { SkeletonLines } from "@/components/shared/skeleton-blocks";
+import { VideoFormatField, VideoGenreSelect } from "@/components/shared/video-kind";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +23,7 @@ import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import { studioUrl } from "@/lib/paths";
 import type { Category, Project } from "@shared/types";
+import { DEFAULT_VIDEO_FORMAT, type VideoFormat, type VideoGenre } from "@shared/video-format";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -36,7 +38,8 @@ interface NewVideoDialogProps {
 
 /**
  * Creates a video — and, if asked, its project and category on the way — then
- * opens it in the studio. The one entry point for "start a new video".
+ * opens it in the studio. The one entry point for "start a new video". The
+ * video's format (what it's built from) and genre are chosen here.
  */
 export default function NewVideoDialog({
   open,
@@ -72,6 +75,7 @@ function NewVideoForm({
 }) {
   const t = useTranslations("projects.newVideo");
   const tCommon = useTranslations("common");
+  const tKind = useTranslations("videoKind");
   const navigate = useNavigate();
 
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -88,6 +92,8 @@ function NewVideoForm({
     newName: null,
   });
   const [videoName, setVideoName] = useState("");
+  const [videoFormat, setVideoFormat] = useState<VideoFormat>(DEFAULT_VIDEO_FORMAT);
+  const [videoGenre, setVideoGenre] = useState<VideoGenre | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -167,7 +173,8 @@ function NewVideoForm({
     categories !== null && // never submit a category left over from the previous project
     isReady(project) &&
     isReady(category) &&
-    videoName.trim().length > 0;
+    videoName.trim().length > 0 &&
+    videoGenre !== null;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -187,7 +194,10 @@ function NewVideoForm({
               )
             ).id
           : category.id!;
-      const video = await apiClient.videos.create(categoryId, videoName.trim());
+      const video = await apiClient.videos.create(categoryId, videoName.trim(), {
+        videoFormat,
+        videoGenre: videoGenre!,
+      });
       onClose();
       void navigate(studioUrl(video.id));
     } catch (err) {
@@ -248,6 +258,14 @@ function NewVideoForm({
           onChange={(e) => setVideoName(e.target.value)}
           placeholder={t("name")}
         />
+      </Field>
+
+      <VideoFormatField value={videoFormat} onChange={setVideoFormat} />
+
+      <Field>
+        <FieldLabel>{tKind("genre")}</FieldLabel>
+        <VideoGenreSelect value={videoGenre} onChange={setVideoGenre} />
+        <p className="text-xs text-gray-500 dark:text-gray-400">{tKind("genreHint")}</p>
       </Field>
 
       {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}

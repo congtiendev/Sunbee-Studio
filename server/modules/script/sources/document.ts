@@ -7,7 +7,8 @@ import {
   taskContextFor,
 } from "../../../services/ai/task.js";
 import type { Caller } from "../../../services/skills/skills.js";
-import { loadScriptContext } from "../context-loader.js";
+import { loadScriptContext, videoGenreWordsFor, visualStyleFor } from "../context-loader.js";
+import { writeLongEnough } from "../spoken-length.js";
 import { scriptFromDocumentTask } from "../tasks/from-document.js";
 
 const MAX_SOURCE_DOCUMENTS = 5;
@@ -32,6 +33,7 @@ export async function writeScriptFromDocuments(
   const context = loadScriptContext(caller, {
     skillId: req.styleTemplateId,
     videoId: req.videoId,
+    genreType: "script",
   });
   // The source documents are already in the user turn; don't repeat them as reference context.
   const sourceIds = new Set(documents.map((doc) => doc.id));
@@ -39,19 +41,24 @@ export async function writeScriptFromDocuments(
     (doc) => !sourceIds.has(doc.id),
   );
 
-  const scriptText = await runTask(
-    scriptFromDocumentTask,
-    {
-      documents,
-      brief: req.brief,
-      targetDurationSec: req.targetDurationSec,
-      language: req.language ?? "vi",
-      provider,
-      model: req.model,
-      effort: req.effort,
-      context,
-    },
-    ctx,
+  const scriptText = await writeLongEnough(req.targetDurationSec, (lengthNote) =>
+    runTask(
+      scriptFromDocumentTask,
+      {
+        documents,
+        brief: req.brief,
+        targetDurationSec: req.targetDurationSec,
+        language: req.language ?? "vi",
+        provider,
+        model: req.model,
+        effort: req.effort,
+        context,
+        videoGenre: videoGenreWordsFor(caller, req.videoId),
+        visualStyle: visualStyleFor(caller, req.videoId),
+        ...(lengthNote ? { lengthNote } : {}),
+      },
+      ctx,
+    ),
   );
   return { scriptText, documentTitles: documents.map((doc) => doc.title) };
 }

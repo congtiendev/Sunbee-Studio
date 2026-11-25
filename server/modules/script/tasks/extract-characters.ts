@@ -1,6 +1,9 @@
 import { CHARACTER_ROSTER_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
-import { defaultModelFor } from "../../../../shared/script-cost-estimate.js";
-import type { AiEffort, ProviderKey } from "../../../services/ai/providers/index.js";
+import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
+import type {
+  AiEffort,
+  ProviderKey,
+} from "../../../services/ai/providers/index.js";
 import {
   defineTask,
   promptOf,
@@ -65,7 +68,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "Bạn đọc TOÀN BỘ một kịch bản video và chốt trước danh sách NHÂN VẬT và VẬT PHẨM xuất hiện xuyên suốt. Danh sách này dùng cho hai việc: (1) kịch bản dài sẽ được chia nhỏ phân tích riêng từng đoạn — mọi đoạn phải dùng ĐÚNG MỘT tên nhất quán cho cùng một người/vật; (2) khi sau này cần TẠO ẢNH có người/vật đó ở nhiều cảnh khác nhau, mô tả bạn chốt ở đây sẽ được dùng lại y nguyên trong mọi lần tạo ảnh, để họ/nó trông giống hệt nhau xuyên suốt thay vì mỗi cảnh một hình dáng khác.\n\n" +
   "`characters` — NHÂN VẬT (người/con vật có vai trò riêng). Mỗi nhân vật gồm:\n" +
   "- `name`: tên/định danh ngắn gọn, nhất quán, dùng được xuyên suốt.\n" +
-  "- `appearance`: mô tả NGOẠI HÌNH đầy đủ và cụ thể, đủ chi tiết để một người vẽ/tạo ảnh có thể vẽ ra đúng người này mỗi lần, giống hệt nhau xuyên suốt mọi cảnh. BẮT BUỘC luôn nêu rõ cả: độ tuổi (ước lượng), giới tính, khuôn mặt (hình dáng mặt, màu da, nét mặt nổi bật), kiểu tóc và màu tóc, vóc dáng/chiều cao, trang phục và phụ kiện đặc trưng (màu sắc, kiểu dáng cụ thể), phong cách thể hiện tổng thể (vd. hoạt hình 2D nét vẽ dày, mascot cách điệu, tả thực...), và bất kỳ đặc điểm nhận diện riêng nào (kính, sẹo, hình xăm...). Không mô tả hành động hay tính cách — chỉ ngoại hình.\n\n" +
+  "- `appearance`: mô tả NGOẠI HÌNH ngắn gọn để nhận ra đúng người này ở mọi cảnh. BẮT BUỘC nêu NGẮN GỌN (tối đa ~40 từ), chỉ những gì quyết định AI là ai: giới tính; nhóm tuổi bằng chữ (trẻ, trung niên, lớn tuổi — KHÔNG ghi số tuổi); kiểu tóc và màu tóc; kính hoặc phụ kiện nhận diện nổi bật nhất; trang phục chính và màu (kiểu dáng đơn giản); tối đa MỘT đặc điểm nhận diện riêng khác. KHÔNG tả khuôn mặt (hình dáng mặt, màu da, lông mày, mắt, mũi, miệng), chiều cao, nếp nhăn: nhân vật được vẽ theo tỉ lệ và gương mặt đơn giản của skill ảnh, tả chi tiết mặt làm ảnh bị tả thực. KHÔNG ghi phong cách hình (hoạt hình, ảnh thật, 3D, nét vẽ…) — phong cách do skill ảnh của video quyết định. Không mô tả hành động hay tính cách — chỉ ngoại hình.\n\n" +
   "`objects` — VẬT PHẨM/đồ vật đặc thù xuất hiện lặp lại hoặc được nhân vật cầm/tương tác, có hình dáng riêng cần giữ nguyên qua các cảnh (vd. vũ khí/đạo cụ của nhân vật, logo/sản phẩm thương hiệu, phương tiện đi lại, con thú cưng không có vai trò riêng như nhân vật, vật phẩm biểu tượng của video...). KHÔNG liệt kê bối cảnh/nền chung chung (văn phòng, thiên nhiên, đường phố...) hay đồ vật dùng một lần không cần nhận lại. Mỗi vật phẩm gồm:\n" +
   "- `name`: tên/định danh ngắn gọn, nhất quán.\n" +
   "- `appearance`: mô tả hình dáng CỤ THỂ (chất liệu, màu sắc, kích thước tương đối, chi tiết/hoạ tiết riêng, tình trạng cũ/mới), đủ để vẽ lại giống hệt mỗi lần.\n\n" +
@@ -104,7 +107,7 @@ export const extractCharactersTask = defineTask<
     const provider = providerFor(ctx, input.provider);
     const result = await provider.generateStructured<ExtractCharactersOutput>({
       maxTokens: CHARACTER_ROSTER_OUTPUT_TOKENS,
-      model: input.model ?? defaultModelFor(input.provider),
+      model: input.model ?? writingModelFor(input.provider),
       system: promptOf(ctx, this, "system"),
       text: input.scriptText,
       effort: input.effort ?? "low",

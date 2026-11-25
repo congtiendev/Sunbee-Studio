@@ -13,7 +13,9 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useTranslations } from "@/i18n";
+import { CheckIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
+import { coverGradient } from "@/pages/main/projects/cover-style";
 import { cn } from "@/utils";
 import DocumentPicker from "@/pages/main/library/documents/document-picker";
 import type { DocumentSummary, ScriptAnalysisSummary } from "@shared/types";
@@ -63,14 +65,17 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
             <SkeletonCard />
           </div>
         ) : templates.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">{t("fromTemplate.noTemplates")}</p>
+          <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            {t("fromTemplate.noTemplates")}
+          </p>
         ) : (
           <div
             role="radiogroup"
-            className="grid max-h-80 gap-2 overflow-y-auto pe-1 custom-scrollbar md:grid-cols-2"
+            className="custom-scrollbar flex max-h-96 flex-col gap-1 overflow-y-auto pe-1"
           >
             {templates.map((template) => {
               const selected = template.id === step.templateVersionId;
+              const name = template.videoName ?? t("fromTemplate.importedExample");
               return (
                 <button
                   key={template.id}
@@ -79,30 +84,51 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
                   aria-checked={selected}
                   onClick={() => step.setTemplateVersionId(template.id)}
                   className={cn(
-                    "rounded-xl border p-3 text-start transition-colors",
-                    selected
-                      ? "border-brand-500 bg-brand-50 dark:border-brand-500 dark:bg-brand-500/10"
-                      : "border-gray-200 hover:border-gray-300 dark:border-gray-800 dark:hover:border-gray-700",
+                    "group flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start outline-hidden transition-colors hover:bg-gray-50 focus-visible:ring-3 focus-visible:ring-brand-500/30 dark:hover:bg-white/[0.04]",
+                    selected && "bg-gray-50 dark:bg-white/[0.05]",
                   )}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-sm font-medium text-gray-800 dark:text-white/90">
-                      {template.videoName ?? t("fromTemplate.importedExample")}
-                    </span>
-                    {template.approved && (
-                      <Badge variant="light" color="success" size="sm">
-                        {t("approve.approvedBadge")}
-                      </Badge>
+                  <span
+                    className={cn(
+                      "flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-theme-xs",
+                      coverGradient(template.videoId ?? template.id),
+                      selected && "ring-3 ring-brand-500/40 dark:ring-brand-400/50",
                     )}
-                  </div>
-                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                    {t("history.sceneCount", { count: template.sceneCount })}
-                    {template.genre ? ` · ${template.genre}` : ""}
-                    {` · ${new Date(template.createdAt).toLocaleDateString()}`}
-                  </p>
-                  <p className="mt-1 line-clamp-2 text-xs text-gray-500 dark:text-gray-400">
-                    {template.scriptExcerpt}
-                  </p>
+                  >
+                    {selected ? (
+                      <CheckIcon className="size-5" />
+                    ) : (
+                      <span className="text-base font-semibold uppercase">
+                        {Array.from(name.trim())[0] ?? "?"}
+                      </span>
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={cn(
+                          "truncate text-sm font-medium text-gray-800 dark:text-white/90",
+                          selected && "text-brand-600 dark:text-brand-400",
+                        )}
+                        title={name}
+                      >
+                        {name}
+                      </span>
+                      {template.approved && (
+                        <Badge variant="light" color="success" size="sm" className="shrink-0">
+                          {t("approve.approvedBadge")}
+                        </Badge>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+                      {t("history.sceneCount", { count: template.sceneCount })}
+                      {template.genre ? ` · ${template.genre}` : ""}
+                      {` · ${new Date(template.createdAt).toLocaleDateString()}`}
+                    </span>
+                    <span className="mt-0.5 line-clamp-1 text-xs text-gray-400 dark:text-gray-500">
+                      {template.scriptExcerpt}
+                    </span>
+                  </span>
                 </button>
               );
             })}
@@ -114,6 +140,7 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
         <FieldLabel>{t("fromTemplate.topicLabel")}</FieldLabel>
         <Textarea
           rows={3}
+          className="rounded-2xl border-transparent bg-gray-50 shadow-none dark:border-transparent dark:bg-white/[0.04]"
           value={step.topic}
           onChange={(e) => step.setTopic(e.target.value)}
           placeholder={t("fromTemplate.topicPlaceholder")}
@@ -134,10 +161,10 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
       <div className="flex flex-wrap items-end gap-3">
         <AiSettingsFields
           providerLabel={t("fromDocument.providerLabel")}
-          provider={step.describeProvider}
-          onProviderChange={step.changeDescribeProvider}
-          model={step.describeModel}
-          onModelChange={step.setDescribeModel}
+          provider={step.writeProvider}
+          onProviderChange={step.changeWriteProvider}
+          model={step.writeModel}
+          onModelChange={step.setWriteModel}
           availableProviders={step.availableProviders}
           effort={step.effort}
           onEffortChange={step.setEffort}
@@ -178,6 +205,7 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
       <div>
         <Button
           type="button"
+          className="rounded-full"
           onClick={() => void step.writeFromTemplate()}
           disabled={!step.templateVersionId || !step.topic.trim() || step.writing}
         >

@@ -6,6 +6,8 @@ import { taskContextFor } from "../../services/ai/task.js";
 import { saveFile } from "../../services/storage/files.js";
 import type {
   FetchTranscriptRequest,
+  AssetSourceSwapRequest,
+  RealBackgroundsApplyRequest,
   ScriptAnalyzeRequest,
   ScriptApproveRequest,
   ScriptNarrationRequest,
@@ -13,6 +15,7 @@ import type {
   ScriptFromIdeaRequest,
   ScriptFromTemplateRequest,
   ScriptSaveTextRequest,
+  ScriptPlanShotsRequest,
 } from "../../../shared/types.js";
 import {
   deleteScriptAnalysis,
@@ -24,6 +27,9 @@ import {
   updateDraftScriptText,
 } from "./repo.js";
 import { analyzeScriptForUser, approveScriptVersion, extractNarrationForVersion } from "./service.js";
+import { planEditForVideo } from "./plan-edit-service.js";
+import { applyRealBackgroundsForVideo, swapAssetSourceForVideo } from "./real-backgrounds-service.js";
+import { planShotsForRange } from "./shot-plan-service.js";
 import { writeScriptFromDocuments } from "./sources/document.js";
 import { writeScriptFromIdea } from "./sources/idea.js";
 import { fetchScriptFromLink } from "./sources/link.js";
@@ -266,6 +272,82 @@ router.post("/analyze", requireAuth, requireVideoAccess, async (req, res) => {
     res.json(
       await analyzeScriptForUser(req.user!, req.body as ScriptAnalyzeRequest),
     );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * Plans the edit of the video's working analysis (place, bed, voice direction per scene; transition and
+ * sounds per shot) — written into its scenes; pictures untouched. Runs on its own after an analysis; this
+ * re-runs it (or plans an analysis made before the pass existed).
+ */
+router.post("/plan-edit", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, versionId } = req.body as { videoId?: string; versionId?: string };
+  if (!videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  try {
+    res.json(await planEditForVideo(req.user!, videoId, versionId));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * Plans the shots and pictures of a few scenes (and then their edit plan) — the prompt step calls this, a
+ * batch at a time, before writing the prompts. The first call also reads the whole breakdown once for the
+ * pictures it can share. Saved into the same version.
+ */
+router.post("/plan-shots", requireAuth, requireVideoAccess, async (req, res) => {
+  const body = req.body as Partial<ScriptPlanShotsRequest>;
+  if (!body.videoId || !body.versionId || typeof body.fromScene !== "number" || typeof body.toScene !== "number") {
+    res.status(400).json({ error: "Thiếu video, phiên bản hoặc khoảng cảnh." });
+    return;
+  }
+  try {
+    res.json(
+      await planShotsForRange(req.user!, {
+        videoId: body.videoId,
+        versionId: body.versionId,
+        fromScene: body.fromScene,
+        toScene: body.toScene,
+        ...(body.fresh === true ? { fresh: true } : {}),
+        ...(body.rebuildShared === true ? { rebuildShared: true } : {}),
+      }),
+    );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * Applies the video's "nền ảnh thật" switch (already saved with PATCH /api/videos/:id) to the scenes planned so far:
+ * on — places chosen, their wide/medium backgrounds become real photos; off — every background is drawn again.
+ */
+router.post("/apply-real-backgrounds", requireAuth, requireVideoAccess, (req, res) => {
+  const body = req.body as Partial<RealBackgroundsApplyRequest>;
+  if (!body.videoId || !body.versionId) {
+    res.status(400).json({ error: "Thiếu video hoặc phiên bản." });
+    return;
+  }
+  try {
+    res.json(applyRealBackgroundsForVideo(req.user!, { videoId: body.videoId, versionId: body.versionId }));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** One picture made a real photo or an AI-made picture by hand, and pinned so (the swap button of the Assets step). */
+router.post("/swap-asset-source", requireAuth, requireVideoAccess, (req, res) => {
+  const body = req.body as Partial<AssetSourceSwapRequest>;
+  if (!body.videoId || !body.versionId || !body.assetId || (body.to !== "real" && body.to !== "drawn")) {
+    res.status(400).json({ error: "Thiếu video, phiên bản, tài nguyên hoặc nguồn muốn đổi." });
+    return;
+  }
+  try {
+    res.json(swapAssetSourceForVideo(req.user!, { videoId: body.videoId, versionId: body.versionId, assetId: body.assetId, to: body.to }));
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }

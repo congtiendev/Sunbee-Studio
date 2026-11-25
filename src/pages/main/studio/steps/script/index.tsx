@@ -1,6 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CardTitle } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { BrainIcon, ClockIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
@@ -26,8 +25,9 @@ import ScriptSourcePicker from "./source-picker";
 import { SCRIPT_SOURCES } from "./sources/registry";
 import { useScriptStep } from "./use-script-step";
 
-const SECTION =
-  "mt-6 space-y-3 border-t border-gray-100 pt-6 dark:border-gray-800";
+const SECTION = "mt-8 space-y-3";
+/** A section's heading, as the sound library writes them. */
+const HEADING = "text-sm font-semibold text-gray-800 dark:text-white/90";
 
 /** Step 1 — build the script: pick a source, edit the text, analyze it into scenes. */
 export default function ScriptStep({
@@ -124,14 +124,14 @@ export default function ScriptStep({
     <div className="min-w-0">
       <div className="space-y-5">
         <div className="flex items-center justify-between gap-3">
-          <CardTitle>{t("sourceTitle")}</CardTitle>
+          <h3 className={HEADING}>{t("sourceTitle")}</h3>
           <div className="flex items-center gap-3">
             <SaveStatus step={step} />
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="gap-1.5 rounded-full"
               onClick={() => setVersionSheetOpen(true)}
             >
               <ClockIcon className="size-4" />
@@ -159,7 +159,7 @@ export default function ScriptStep({
 
         {SourcePanel && <SourcePanel step={step} />}
 
-        <div className="flex h-[30rem] items-stretch overflow-hidden rounded-xl border border-gray-200 bg-white shadow-theme-xs dark:border-gray-800 dark:bg-white/[0.02]">
+        <div className="flex h-[30rem] items-stretch overflow-hidden rounded-2xl border border-transparent bg-gray-50 dark:bg-white/[0.04]">
           <ScriptEditor
             step={step}
             showResultHint={source.producesScript}
@@ -202,6 +202,7 @@ export default function ScriptStep({
         <div className="flex flex-wrap items-center gap-3">
           <Button
             type="button"
+            className="rounded-full"
             onClick={() => void step.analyze()}
             disabled={
               (!step.scriptText && step.frames.length === 0) ||
@@ -213,7 +214,7 @@ export default function ScriptStep({
           </Button>
 
           {step.analyzing && (
-            <Button type="button" variant="outline" onClick={step.cancelAnalyze}>
+            <Button type="button" variant="outline" className="rounded-full" onClick={step.cancelAnalyze}>
               {t("cancelAnalyze")}
             </Button>
           )}
@@ -221,7 +222,7 @@ export default function ScriptStep({
           {/* Next to Analyze: opens AI training with this video already picked. */}
           <Button
             variant="outline"
-            className="gap-1.5"
+            className="gap-1.5 rounded-full"
             nativeButton={false}
             render={<Link to={trainingUrl({ videoId })} />}
             title={t("voiceSkill.buttonHint")}
@@ -250,7 +251,7 @@ export default function ScriptStep({
         <>
           {checklist && (
             <div className={SECTION}>
-              <CardTitle>{t("checklistTitle")}</CardTitle>
+              <h3 className={HEADING}>{t("checklistTitle")}</h3>
               <ScriptChecklist
                 items={checklist}
                 labels={{
@@ -262,7 +263,7 @@ export default function ScriptStep({
                 }}
               />
               {narrationMissing && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 p-3 dark:bg-amber-500/10">
                   <p className="min-w-0 flex-1 text-sm text-amber-800 dark:text-amber-300">
                     {t("narration.hint")}
                   </p>
@@ -270,6 +271,7 @@ export default function ScriptStep({
                     type="button"
                     size="sm"
                     variant="outline"
+                    className="rounded-full"
                     disabled={step.busy}
                     onClick={() => void step.extractNarration()}
                   >
@@ -280,8 +282,29 @@ export default function ScriptStep({
             </div>
           )}
 
+          {/* The edit plan (sounds, transitions, places): the edit follows it; an older analysis has none yet. */}
+          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-gray-50 p-3 dark:bg-white/[0.03]">
+            <p className="min-w-0 flex-1 text-sm text-gray-600 dark:text-gray-400">
+              {step.result.scenes.some((s) => s.place !== undefined) ? t("editPlan.done") : t("editPlan.hint")}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="rounded-full"
+              disabled={step.busy}
+              onClick={() => void step.planEdit()}
+            >
+              {step.planningEdit
+                ? t("editPlan.planning")
+                : step.result.scenes.some((s) => s.place !== undefined)
+                  ? t("editPlan.again")
+                  : t("editPlan.run")}
+            </Button>
+          </div>
+
           <div className={`${SECTION} space-y-4`}>
-            <CardTitle>{t("scenesTitle")}</CardTitle>
+            <h3 className={HEADING}>{t("scenesTitle")}</h3>
             <SceneEditor
               key={step.resultKey}
               scenes={step.result.scenes}
@@ -296,7 +319,7 @@ export default function ScriptStep({
           </div>
 
           <div className={SECTION}>
-            <CardTitle>{t("resourcesTitle")}</CardTitle>
+            <h3 className={HEADING}>{t("resourcesTitle")}</h3>
             <ResourcesPanel resources={step.result.resources} />
           </div>
         </>

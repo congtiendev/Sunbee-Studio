@@ -81,27 +81,31 @@ export default function ScriptChecklist({
   labels: Record<string, string>;
 }) {
   return (
-    <ul className="space-y-2">
+    <ul className="grid gap-1 sm:grid-cols-2">
       {items.map((item) => (
-        <li key={item.id} className="flex items-center gap-2 text-sm">
+        <li
+          key={item.id}
+          className="flex items-center gap-3 rounded-xl px-2 py-1.5 text-sm transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.04]"
+        >
           <span
             className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-full",
+              "flex size-8 shrink-0 items-center justify-center rounded-lg",
               item.passed
                 ? "bg-green-50 text-green-600 dark:bg-green-500/15 dark:text-green-400"
                 : "bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400",
             )}
           >
             {item.passed ? (
-              <CheckIcon className="size-3.5" />
+              <CheckIcon className="size-4" />
             ) : (
-              <XIcon className="size-3.5" />
+              <XIcon className="size-4" />
             )}
           </span>
           <span
             className={cn(
+              "min-w-0",
               item.passed
-                ? "text-gray-700 dark:text-gray-300"
+                ? "font-medium text-gray-800 dark:text-white/90"
                 : "text-gray-500 dark:text-gray-400",
             )}
           >

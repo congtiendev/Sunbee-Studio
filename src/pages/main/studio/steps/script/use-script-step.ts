@@ -1,7 +1,9 @@
 import { apiClient } from "@/lib/api-client";
+import { pickGenreSkill } from "@shared/skill-resolution";
 import {
   defaultModelFor,
   estimateAnalyzeScriptCost,
+  writingModelFor,
   type AnalyzeProvider,
 } from "@shared/script-cost-estimate";
 import type {
@@ -13,11 +15,24 @@ import type {
   ScriptScene,
   ScriptSourceType,
   StyleTemplate,
+  VideoSummary,
 } from "@shared/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ScriptSourceKey } from "./sources/registry";
 
 export const NO_TEMPLATE = "__none__";
+/** No pick: the video's genre skill decides (sent as an absent field; none when the genre has no skill). */
+export const BY_GENRE = "__genre__";
+
+/** A picker's value as the request field: absent = by genre, "" = none, else the skill id. */
+export function skillField(selected: string): string | undefined {
+  return selected === BY_GENRE ? undefined : selected === NO_TEMPLATE ? "" : selected;
+}
+
+/** A saved version's skill as a picker value (absent = it was by genre, "" = none). */
+function pickerValue(saved: string | undefined): string {
+  return saved === undefined ? BY_GENRE : saved === "" ? NO_TEMPLATE : saved;
+}
 
 export type AnalyzeEffort = "low" | "medium" | "high";
 export type ScriptLanguage = "vi" | "en";
@@ -127,15 +142,26 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     | null
   >(null);
   const [styleTemplates, setStyleTemplates] = useState<StyleTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState(NO_TEMPLATE);
+  const [selectedTemplateId, setSelectedTemplateId] = useState(BY_GENRE);
   // Type "editing" skills: shot/cut/pacing methodology applied to the
   // scene-breakdown (analyze) step, independent of the writing skill above.
   const [editingStyleTemplates, setEditingStyleTemplates] = useState<StyleTemplate[]>([]);
-  const [selectedEditingStyleId, setSelectedEditingStyleId] = useState(NO_TEMPLATE);
+  const [selectedEditingStyleId, setSelectedEditingStyleId] = useState(BY_GENRE);
+  // The video's format and genre: which skills its genre brings (shown in the pickers, used by default).
+  const [videoKind, setVideoKind] = useState<Pick<VideoSummary, "videoFormat" | "videoGenre"> | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const genreScriptSkill = useMemo(
+    () => (videoKind ? pickGenreSkill(styleTemplates, "script", videoKind.videoFormat, videoKind.videoGenre) : null),
+    [styleTemplates, videoKind],
+  );
+  const genreEditingSkill = useMemo(
+    () => (videoKind ? pickGenreSkill(editingStyleTemplates, "editing", videoKind.videoFormat, videoKind.videoGenre) : null),
+    [editingStyleTemplates, videoKind],
+  );
   const [frames, setFrames] = useState<string[]>([]);
   const [provider, setProvider] = useState<AnalyzeProvider>("claude");
-  const [model, setModel] = useState<string>(defaultModelFor("claude"));
+  // Writing and analysis use the strongest model by default (Opus, medium effort); descriptions stay on the everyday one.
+  const [model, setModel] = useState<string>(writingModelFor("claude"));
   const [effort, setEffort] = useState<AnalyzeEffort>("medium");
   const [availableProviders, setAvailableProviders] = useState<
     Record<AnalyzeProvider, boolean>
@@ -151,6 +177,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   const [aiDescribed, setAiDescribed] = useState(false);
   const [describeProvider, setDescribeProvider] = useState<AnalyzeProvider>("claude");
   const [describeModel, setDescribeModel] = useState<string>(defaultModelFor("claude"));
+  // Writing a script (from an idea, documents or a template video) — the strongest model, like the analysis.
+  const [writeProvider, setWriteProvider] = useState<AnalyzeProvider>("claude");
+  const [writeModel, setWriteModel] = useState<string>(writingModelFor("claude"));
   const [scriptLanguage, setScriptLanguage] = useState<ScriptLanguage>("vi");
   // Bumped whenever a new analysis result is loaded, so result sections can reset local state.
   const [resultKey, setResultKey] = useState(0);
@@ -161,8 +190,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   // to a new draft once the text is edited; the scenes stay this version's).
   const [resultVersion, setResultVersion] = useState<{ id: string; scriptText: string } | null>(null);
   const [extractingNarration, setExtractingNarration] = useState(false);
+  const [planningEdit, setPlanningEdit] = useState(false);
 
-  const busy = fetching || transcribing || writing || analyzing || extractingNarration;
+  const busy = fetching || transcribing || writing || analyzing || extractingNarration || planningEdit;
 
   // Seconds elapsed since the current AI call started — shown so a long
   // fetch/analysis doesn't look stalled.
@@ -176,7 +206,12 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
 
   const changeProvider = (next: AnalyzeProvider) => {
     setProvider(next);
-    setModel(defaultModelFor(next));
+    setModel(writingModelFor(next));
+  };
+
+  const changeWriteProvider = (next: AnalyzeProvider) => {
+    setWriteProvider(next);
+    setWriteModel(writingModelFor(next));
   };
 
   const changeDescribeProvider = (next: AnalyzeProvider) => {
@@ -207,6 +242,12 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   useEffect(() => {
     let active = true;
     void refreshTemplates();
+    apiClient.videos
+      .get(videoId)
+      .then((video) => active && setVideoKind({ videoFormat: video.videoFormat, videoGenre: video.videoGenre }))
+      .catch(() => {
+        // Without it the pickers just don't name the genre's skill.
+      });
     apiClient.settings
       .get()
       .then((settings) => {
@@ -273,8 +314,8 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     setUrl(record.sourceType === "youtube" ? (record.sourceUrl ?? "") : "");
     setIdea(record.sourceType === "idea" ? (record.sourceUrl ?? "") : "");
     if (record.templateSourceId) setTemplateVersionId(record.templateSourceId);
-    setSelectedTemplateId(record.styleTemplateId ?? NO_TEMPLATE);
-    setSelectedEditingStyleId(record.editingStyleTemplateId ?? NO_TEMPLATE);
+    setSelectedTemplateId(pickerValue(record.styleTemplateId));
+    setSelectedEditingStyleId(pickerValue(record.editingStyleTemplateId));
     setResultVersion(
       record.kind === "analyzed" && record.style ? { id: record.id, scriptText: record.scriptText } : null,
     );
@@ -417,10 +458,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
         brief: brief.trim() || undefined,
         targetDurationSec: targetDurationSec ?? undefined,
         language: scriptLanguage,
-        provider: describeProvider,
-        model: describeModel,
+        provider: writeProvider,
+        model: writeModel,
         effort,
-        styleTemplateId: selectedTemplateId === NO_TEMPLATE ? undefined : selectedTemplateId,
+        styleTemplateId: skillField(selectedTemplateId),
         videoId,
       });
       setScriptTextRaw(res.scriptText);
@@ -446,10 +487,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
         idea: idea.trim(),
         targetDurationSec: ideaDurationSec ?? undefined,
         language: scriptLanguage,
-        provider: describeProvider,
-        model: describeModel,
+        provider: writeProvider,
+        model: writeModel,
         effort,
-        styleTemplateId: selectedTemplateId === NO_TEMPLATE ? undefined : selectedTemplateId,
+        styleTemplateId: skillField(selectedTemplateId),
         videoId,
       });
       setScriptTextRaw(res.scriptText);
@@ -479,10 +520,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
         documentIds: templateDocumentIds,
         targetDurationSec: templateDurationSec ?? undefined,
         language: scriptLanguage,
-        provider: describeProvider,
-        model: describeModel,
+        provider: writeProvider,
+        model: writeModel,
         effort,
-        styleTemplateId: selectedTemplateId === NO_TEMPLATE ? undefined : selectedTemplateId,
+        styleTemplateId: skillField(selectedTemplateId),
         videoId,
       });
       setScriptTextRaw(res.scriptText);
@@ -521,9 +562,8 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
           scriptText,
           sourceType: sourceTypeForMode(mode),
           sourceUrl: mode === "link" ? url : undefined,
-          styleTemplateId: selectedTemplateId === NO_TEMPLATE ? undefined : selectedTemplateId,
-          editingStyleTemplateId:
-            selectedEditingStyleId === NO_TEMPLATE ? undefined : selectedEditingStyleId,
+          styleTemplateId: skillField(selectedTemplateId),
+          editingStyleTemplateId: skillField(selectedEditingStyleId),
           frames,
           provider,
           model,
@@ -611,6 +651,22 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     }
   };
 
+  /** Plans the edit of the shown analysis (the scene step's last pass): written into its scenes, pictures untouched. */
+  const planEdit = async () => {
+    if (!resultVersion) return;
+    setError(null);
+    setPlanningEdit(true);
+    try {
+      const record = await apiClient.script.planEdit(videoId, resultVersion.id);
+      setResult((prev) => (prev ? { ...prev, scenes: record.scenes } : prev));
+      setResultKey((key) => key + 1);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setPlanningEdit(false);
+    }
+  };
+
   return {
     videoId,
     mode,
@@ -660,6 +716,8 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     resultVersion,
     extractNarration,
     extractingNarration,
+    planEdit,
+    planningEdit,
     approved,
     approving,
     approve,
@@ -667,6 +725,8 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     refreshTemplates,
     selectedTemplateId,
     setSelectedTemplateId,
+    genreScriptSkill,
+    genreEditingSkill,
     editingStyleTemplates,
     selectedEditingStyleId,
     setSelectedEditingStyleId,
@@ -681,6 +741,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     changeDescribeProvider,
     describeModel,
     setDescribeModel,
+    writeProvider,
+    changeWriteProvider,
+    writeModel,
+    setWriteModel,
     scriptLanguage,
     setScriptLanguage,
     currentVersionId,

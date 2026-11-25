@@ -7,7 +7,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useTranslations } from "@/i18n";
-import { NO_TEMPLATE, type ScriptStepState } from "./use-script-step";
+import { BY_GENRE, NO_TEMPLATE, type ScriptStepState } from "./use-script-step";
 
 /** Picks the type "editing" skill (shot/cut/pacing methodology) applied when breaking the script into scenes — independent of the writing skill. */
 export default function EditingSkillSelect({
@@ -19,6 +19,10 @@ export default function EditingSkillSelect({
 }) {
   const t = useTranslations("videoStudio.script");
   if (step.editingStyleTemplates.length === 0) return null;
+  // "By genre" is offered where the step knows the video's genre.
+  const byGenre = "genreEditingSkill" in step;
+  const genreSkill = step.genreEditingSkill ?? null;
+  const byGenreLabel = genreSkill ? t("skillByGenre", { name: genreSkill.name }) : t("skillByGenreMissing");
 
   return (
     <Field className={className}>
@@ -30,7 +34,9 @@ export default function EditingSkillSelect({
         <SelectTrigger>
           <SelectValue placeholder={t("editingStyleTemplatePlaceholder")}>
             {() =>
-              step.selectedEditingStyleId === NO_TEMPLATE
+              step.selectedEditingStyleId === BY_GENRE
+                ? byGenreLabel
+                : step.selectedEditingStyleId === NO_TEMPLATE
                 ? t("editingStyleTemplateNone")
                 : (step.editingStyleTemplates.find(
                     (tpl) => tpl.id === step.selectedEditingStyleId,
@@ -39,6 +45,7 @@ export default function EditingSkillSelect({
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
+          {byGenre && <SelectItem value={BY_GENRE}>{byGenreLabel}</SelectItem>}
           <SelectItem value={NO_TEMPLATE}>{t("editingStyleTemplateNone")}</SelectItem>
           {step.editingStyleTemplates.map((template) => (
             <SelectItem key={template.id} value={template.id}>

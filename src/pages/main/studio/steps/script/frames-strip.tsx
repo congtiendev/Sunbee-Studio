@@ -151,7 +151,7 @@ export default function FramesStrip({
                   count: String(frames.length),
                 })}
                 className={cn(
-                  "block rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+                  "block rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-brand-500/30",
                   activeIndex === i &&
                     "ring-2 ring-brand-500 ring-offset-2 ring-offset-white dark:ring-brand-400 dark:ring-offset-gray-900",
                 )}
@@ -160,10 +160,10 @@ export default function FramesStrip({
                   src={frame}
                   alt=""
                   draggable={false}
-                  className="h-16 w-28 rounded-md border border-gray-200 object-cover transition-transform hover:scale-105 dark:border-gray-800"
+                  className="h-16 w-28 rounded-lg object-cover shadow-theme-xs transition-transform hover:-translate-y-0.5"
                 />
               </button>
-              <span className="pointer-events-none absolute inset-s-1 bottom-1 rounded bg-black/60 px-1.5 py-0.5 font-jetbrains-mono text-[10px] text-white">
+              <span className="pointer-events-none absolute inset-s-1.5 bottom-1.5 rounded-full bg-black/60 px-1.5 py-0.5 font-jetbrains-mono text-[10px] text-white">
                 {i + 1}
               </span>
             </div>

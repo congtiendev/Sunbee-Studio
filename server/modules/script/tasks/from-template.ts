@@ -1,5 +1,5 @@
 import { SCRIPT_WITH_SCENES_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
-import { defaultModelFor } from "../../../../shared/script-cost-estimate.js";
+import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
 import type {
   DocumentRecord,
   ScriptAnalysisRecord,
@@ -19,7 +19,7 @@ import {
   promptOf,
   providerFor,
 } from "../../../services/ai/task.js";
-import { NARRATION_RULE, SCRIPT_ANALYSIS_SCHEMA, withAssetLayers } from "../schema.js";
+import { GENRE_WRITING_RULE, MUSIC_NOTE_RULE, MUSIC_RULE, NARRATION_RULE, REAL_PHOTO_NOTE_RULE, REAL_PHOTO_RULE, SCRIPT_ANALYSIS_SCHEMA, withAssetLayers } from "../schema.js";
 
 export interface ScriptFromTemplateInput {
   template: ScriptAnalysisRecord;
@@ -31,6 +31,10 @@ export interface ScriptFromTemplateInput {
   model?: string;
   effort?: AiEffort;
   context?: ContextInput;
+  /** The video's genre in words ("hài hước"…): the script is written in that genre's voice. */
+  videoGenre?: string;
+  /** How the video's pictures look (its image skill's style). */
+  visualStyle?: string;
 }
 
 export interface ScriptFromTemplateResult extends ScriptAnalyzeResult {
@@ -59,9 +63,16 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Bắt chước văn phong, độ dài câu, giọng điệu và mức độ chi tiết của visualDescription trong mẫu.\n" +
   "- Nội dung phải hoàn toàn thuộc về chủ đề mới: KHÔNG sao chép câu chữ, nhân vật, sản phẩm hay chi tiết riêng của mẫu. Nếu có tài liệu tham khảo, lấy thông tin/số liệu từ đó, không bịa.\n" +
   "- scriptText là toàn bộ kịch bản liền mạch (lời thoại/lời dẫn, có thể kèm ghi chú hình ảnh trong ngoặc vuông); content của từng cảnh là phần tương ứng của scriptText.\n" +
-  "- requiredAssets của mỗi cảnh liệt kê tài nguyên cần chuẩn bị cho chủ đề mới; resources và style tóm tắt cho video mới. Chọn đúng `source` cho từng tài nguyên: NHÂN VẬT cụ thể và VẬT PHẨM/ảnh ghép có chi tiết riêng (bản đồ có ghim, biểu đồ số liệu riêng...) hầu như không có sẵn trên mạng → `generate`; BỐI CẢNH/NỀN chung chung (văn phòng, thiên nhiên, thành phố, b-roll không cần đúng y hệt) → `stock` (tìm trên mạng); `provided` chỉ khi rõ ràng là tài sản riêng của người dùng.\n" +
+  "- requiredAssets của mỗi cảnh liệt kê tài nguyên cần chuẩn bị cho chủ đề mới; resources và style tóm tắt cho video mới. Chọn đúng `source` cho từng tài nguyên: NHÂN VẬT cụ thể và VẬT PHẨM/ảnh ghép có chi tiết riêng (bản đồ có ghim, biểu đồ số liệu riêng...) hầu như không có sẵn trên mạng → `generate`; BỐI CẢNH/NỀN chung chung (văn phòng, thiên nhiên, thành phố, b-roll không cần đúng y hệt) → `stock` (tìm trên mạng) CHỈ KHI phong cách hình của video là ảnh thật/tả thực, còn lại `generate` theo phong cách đó; `provided` chỉ khi rõ ràng là tài sản riêng của người dùng.\n" +
   "- characters của mỗi cảnh: danh sách nhân vật (người/con vật có vai trò riêng) xuất hiện trong cảnh đó cho CHỦ ĐỀ MỚI (không phải nhân vật của mẫu), mỗi người gồm `name` (tên/định danh ngắn gọn) và `action` (hành động cụ thể đang làm trong cảnh). Dùng đúng một tên nhất quán cho cùng một nhân vật xuyên suốt kịch bản mới. Cảnh không có ai xuất hiện thì để mảng rỗng.\n" +
-  NARRATION_RULE;
+  NARRATION_RULE +
+  "\n" +
+  GENRE_WRITING_RULE +
+  MUSIC_NOTE_RULE +
+  MUSIC_RULE +
+  "\n" +
+  REAL_PHOTO_NOTE_RULE +
+  REAL_PHOTO_RULE;
 
 function totalDuration(record: ScriptAnalysisRecord): number {
   return record.scenes.reduce(
@@ -138,6 +149,8 @@ export const scriptFromTemplateTask = defineTask<
     const text = [
       `## Chủ đề mới\n${input.topic.trim()}`,
       `Ngôn ngữ: ${input.language === "en" ? "tiếng Anh" : "tiếng Việt"}. Thời lượng mục tiêu: khoảng ${target}s.`,
+      input.videoGenre ? `Thể loại video: ${input.videoGenre}.` : null,
+      input.visualStyle ? `Phong cách hình của video: ${input.visualStyle}` : null,
       describeTemplate(input.template),
       documents ? `## Tài liệu tham khảo cho chủ đề mới\n${documents}` : null,
     ]
@@ -149,7 +162,7 @@ export const scriptFromTemplateTask = defineTask<
       input.provider,
     ).generateStructured<ScriptFromTemplateResult>({
       maxTokens: SCRIPT_WITH_SCENES_OUTPUT_TOKENS,
-      model: input.model ?? defaultModelFor(input.provider),
+      model: input.model ?? writingModelFor(input.provider),
       system: promptOf(ctx, this, "system") + buildContext(input.context ?? {}),
       text,
       effort: input.effort ?? "medium",
