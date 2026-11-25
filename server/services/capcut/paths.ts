@@ -20,9 +20,9 @@ export function defaultCapcutDraftsRoot(): string | null {
   return candidates.find((path) => existsSync(path)) ?? null;
 }
 
-/** An ASCII folder name for a draft: "sunbee_<slug>_<yyyymmdd-hhmmss>". */
-export function draftFolderName(name: string, now = new Date()): string {
-  const slug =
+/** The video's name as an ASCII slug for a folder name (at most 40 characters). */
+function slugOf(name: string): string {
+  return (
     name
       .normalize("NFD")
       .replace(/[̀-ͯ]/g, "")
@@ -30,8 +30,22 @@ export function draftFolderName(name: string, now = new Date()): string {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 40) || "video";
+      .slice(0, 40) || "video");
+}
+
+/** An ASCII folder name for a draft: "sunbee_<slug>_<yyyymmdd-hhmmss>". */
+export function draftFolderName(name: string, now = new Date()): string {
+  const slug = slugOf(name);
   const pad = (n: number) => String(n).padStart(2, "0");
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   return `sunbee_${slug}_${stamp}`;
+}
+
+/**
+ * A video's CapCut project named by its version, readable in CapCut's project list — which shows only the first
+ * and last ~8 characters of a name ("sunbee_v…9-165302" told the user nothing): the version and scenes come FIRST,
+ * the video's name after. "V3_canh1-5_neu-lich-su-tinh-duc" (also the exported mp4's default name).
+ */
+export function versionedDraftName(name: string, version: number, scenes?: { from: number; to: number }): string {
+  return `V${version}${scenes ? `_canh${scenes.from}-${scenes.to}` : ""}_${slugOf(name).slice(0, 30)}`;
 }

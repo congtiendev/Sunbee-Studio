@@ -11525,5 +11525,4503 @@ export const CAPCUT_CATALOG: CapcutCatalog = {
     }
    ]
   }
+ ],
+ "textIntros": [
+  {
+   "key": "textin:Throw_Out",
+   "name": "Throw Out",
+   "durationMs": 500,
+   "resourceId": "7233110260204966402",
+   "effectId": "7233110260204966402"
+  },
+  {
+   "key": "textin:Typewriter",
+   "name": "Typewriter",
+   "durationMs": 500,
+   "resourceId": "7210980292243231233",
+   "effectId": "7210980292243231233"
+  },
+  {
+   "key": "textin:Concentrate",
+   "name": "Concentrate",
+   "durationMs": 500,
+   "resourceId": "7044433622119485954",
+   "effectId": "7044433622119485954"
+  },
+  {
+   "key": "textin:Fade_In",
+   "name": "Fade In",
+   "durationMs": 500,
+   "resourceId": "6724916044072227332",
+   "effectId": "6724916044072227332"
+  },
+  {
+   "key": "textin:Glitch",
+   "name": "Glitch",
+   "durationMs": 500,
+   "resourceId": "7077812383946641921",
+   "effectId": "7077812383946641921"
+  },
+  {
+   "key": "textin:Spin_In_2",
+   "name": "Spin In 2",
+   "durationMs": 500,
+   "resourceId": "6775803763652301326",
+   "effectId": "6775803763652301326"
+  },
+  {
+   "key": "textin:Spin_In_1",
+   "name": "Spin In 1",
+   "durationMs": 500,
+   "resourceId": "6763873859402732039",
+   "effectId": "6763873859402732039"
+  },
+  {
+   "key": "textin:Zoom_Out_2",
+   "name": "Zoom Out 2",
+   "durationMs": 500,
+   "resourceId": "7054480742507614722",
+   "effectId": "7054480742507614722"
+  },
+  {
+   "key": "textin:Wave_in",
+   "name": "Wave in",
+   "durationMs": 500,
+   "resourceId": "6918927741362377218",
+   "effectId": "6918927741362377218"
+  },
+  {
+   "key": "textin:Faulty_text",
+   "name": "Faulty text",
+   "durationMs": 500,
+   "resourceId": "6870325507511030274",
+   "effectId": "6870325507511030274"
+  },
+  {
+   "key": "textin:Dissolve",
+   "name": "Dissolve",
+   "durationMs": 500,
+   "resourceId": "6873386253367120386",
+   "effectId": "6873386253367120386"
+  },
+  {
+   "key": "textin:Pop_Up",
+   "name": "Pop Up",
+   "durationMs": 500,
+   "resourceId": "7145435451946439170",
+   "effectId": "7145435451946439170"
+  },
+  {
+   "key": "textin:Random_Typewriter",
+   "name": "Random Typewriter",
+   "durationMs": 500,
+   "resourceId": "7145435525799744002",
+   "effectId": "7145435525799744002"
+  },
+  {
+   "key": "textin:Fly_In",
+   "name": "Fly In",
+   "durationMs": 500,
+   "resourceId": "7037028196277031425",
+   "effectId": "7037028196277031425"
+  },
+  {
+   "key": "textin:Chroma_Type",
+   "name": "Chroma Type",
+   "durationMs": 500,
+   "resourceId": "7402175560819937809",
+   "effectId": "7402175560819937809"
+  },
+  {
+   "key": "textin:Spiral",
+   "name": "Spiral",
+   "durationMs": 500,
+   "resourceId": "6799873891352187406",
+   "effectId": "6799873891352187406"
+  },
+  {
+   "key": "textin:Blur",
+   "name": "Blur",
+   "durationMs": 500,
+   "resourceId": "6923135604519604737",
+   "effectId": "6923135604519604737"
+  },
+  {
+   "key": "textin:Type_2",
+   "name": "Type 2",
+   "durationMs": 500,
+   "resourceId": "6724920636403094028",
+   "effectId": "6724920636403094028"
+  },
+  {
+   "key": "textin:Type_1",
+   "name": "Type 1",
+   "durationMs": 500,
+   "resourceId": "6724920249654710791",
+   "effectId": "6724920249654710791"
+  },
+  {
+   "key": "textin:Float_Down",
+   "name": "Float Down",
+   "durationMs": 500,
+   "resourceId": "7094880375222047233",
+   "effectId": "7094880375222047233"
+  },
+  {
+   "key": "textin:Zoom_In",
+   "name": "Zoom In",
+   "durationMs": 500,
+   "resourceId": "6724919499042066958",
+   "effectId": "6724919499042066958"
+  },
+  {
+   "key": "textin:Open",
+   "name": "Open",
+   "durationMs": 500,
+   "resourceId": "6943606694240850434",
+   "effectId": "6943606694240850434"
+  },
+  {
+   "key": "textin:Blur_to_the_Left",
+   "name": "Blur to the Left",
+   "durationMs": 500,
+   "resourceId": "7131932467698602497",
+   "effectId": "7131932467698602497"
+  },
+  {
+   "key": "textin:Karaoke",
+   "name": "Karaoke",
+   "durationMs": 500,
+   "resourceId": "6771294855785091588",
+   "effectId": "6771294855785091588"
+  },
+  {
+   "key": "textin:Flicker",
+   "name": "Flicker",
+   "durationMs": 500,
+   "resourceId": "7040020396136993282",
+   "effectId": "7040020396136993282"
+  },
+  {
+   "key": "textin:Flip_and_jump",
+   "name": "Flip and jump",
+   "durationMs": 500,
+   "resourceId": "6865175746420150792",
+   "effectId": "6865175746420150792"
+  },
+  {
+   "key": "textin:Flutter",
+   "name": "Flutter",
+   "durationMs": 500,
+   "resourceId": "7094880213590348290",
+   "effectId": "7094880213590348290"
+  },
+  {
+   "key": "textin:Dissolve_Down",
+   "name": "Dissolve Down",
+   "durationMs": 500,
+   "resourceId": "7037028613287318018",
+   "effectId": "7037028613287318018"
+  },
+  {
+   "key": "textin:Wipe_Right",
+   "name": "Wipe Right",
+   "durationMs": 500,
+   "resourceId": "6771288500240126478",
+   "effectId": "6771288500240126478"
+  },
+  {
+   "key": "textin:Blur_Wipe_Right",
+   "name": "Blur Wipe Right",
+   "durationMs": 500,
+   "resourceId": "6909714649797628417",
+   "effectId": "6909714649797628417"
+  },
+  {
+   "key": "textin:Slingshot",
+   "name": "Slingshot",
+   "durationMs": 500,
+   "resourceId": "6862897343176380942",
+   "effectId": "6862897343176380942"
+  },
+  {
+   "key": "textin:Blur_to_the_right",
+   "name": "Blur to the right",
+   "durationMs": 500,
+   "resourceId": "7203606035557257730",
+   "effectId": "7203606035557257730"
+  },
+  {
+   "key": "textin:Jolt_Forward",
+   "name": "Jolt Forward",
+   "durationMs": 500,
+   "resourceId": "7086778010807833090",
+   "effectId": "7086778010807833090"
+  },
+  {
+   "key": "textin:Rotation_Verbatim",
+   "name": "Rotation Verbatim",
+   "durationMs": 500,
+   "resourceId": "7131932250437849602",
+   "effectId": "7131932250437849602"
+  },
+  {
+   "key": "textin:Elastic_Telescopic_II",
+   "name": "Elastic Telescopic II",
+   "durationMs": 500,
+   "resourceId": "7161336180561154562",
+   "effectId": "7161336180561154562"
+  },
+  {
+   "key": "textin:Flip_Verbatim",
+   "name": "Flip Verbatim",
+   "durationMs": 500,
+   "resourceId": "7131932337893282306",
+   "effectId": "7131932337893282306"
+  },
+  {
+   "key": "textin:Zoom_Out",
+   "name": "Zoom Out",
+   "durationMs": 500,
+   "resourceId": "6724921217721045515",
+   "effectId": "6724921217721045515"
+  },
+  {
+   "key": "textin:Trail",
+   "name": "Trail",
+   "durationMs": 500,
+   "resourceId": "7231492571321602562",
+   "effectId": "7231492571321602562"
+  },
+  {
+   "key": "textin:Slide_Right",
+   "name": "Slide Right",
+   "durationMs": 500,
+   "resourceId": "6724920136056181256",
+   "effectId": "6724920136056181256"
+  },
+  {
+   "key": "textin:Clock_wipe",
+   "name": "Clock wipe",
+   "durationMs": 500,
+   "resourceId": "6840689010034086407",
+   "effectId": "6840689010034086407"
+  },
+  {
+   "key": "textin:Flipping",
+   "name": "Flipping",
+   "durationMs": 500,
+   "resourceId": "7221379732166676993",
+   "effectId": "7221379732166676993"
+  },
+  {
+   "key": "textin:Squeeze",
+   "name": "Squeeze",
+   "durationMs": 500,
+   "resourceId": "6779879712261935619",
+   "effectId": "6779879712261935619"
+  },
+  {
+   "key": "textin:Fold",
+   "name": "Fold",
+   "durationMs": 500,
+   "resourceId": "7131933414189437441",
+   "effectId": "7131933414189437441"
+  },
+  {
+   "key": "textin:Roll_In",
+   "name": "Roll In",
+   "durationMs": 500,
+   "resourceId": "7037027812351414786",
+   "effectId": "7037027812351414786"
+  },
+  {
+   "key": "textin:Judder_Up",
+   "name": "Judder Up",
+   "durationMs": 500,
+   "resourceId": "7086778112611979777",
+   "effectId": "7086778112611979777"
+  },
+  {
+   "key": "textin:Type_3",
+   "name": "Type 3",
+   "durationMs": 500,
+   "resourceId": "6724920521462387207",
+   "effectId": "6724920521462387207"
+  },
+  {
+   "key": "textin:Bounce_In",
+   "name": "Bounce In",
+   "durationMs": 500,
+   "resourceId": "6887766069587481090",
+   "effectId": "6887766069587481090"
+  },
+  {
+   "key": "textin:Slide_Up",
+   "name": "Slide Up",
+   "durationMs": 500,
+   "resourceId": "6763470111253729803",
+   "effectId": "6763470111253729803"
+  },
+  {
+   "key": "textin:Blow_In",
+   "name": "Blow In",
+   "durationMs": 500,
+   "resourceId": "6873386357952090626",
+   "effectId": "6873386357952090626"
+  },
+  {
+   "key": "textin:Wobble",
+   "name": "Wobble",
+   "durationMs": 500,
+   "resourceId": "7095603439912096258",
+   "effectId": "7095603439912096258"
+  },
+  {
+   "key": "textin:Bounce_from_TR",
+   "name": "Bounce from TR",
+   "durationMs": 500,
+   "resourceId": "7080126619364364801",
+   "effectId": "7080126619364364801"
+  },
+  {
+   "key": "textin:Showing_Right",
+   "name": "Showing Right",
+   "durationMs": 500,
+   "resourceId": "7149113362096329217",
+   "effectId": "7149113362096329217"
+  },
+  {
+   "key": "textin:Showing_Up",
+   "name": "Showing Up",
+   "durationMs": 500,
+   "resourceId": "7149113228788765186",
+   "effectId": "7149113228788765186"
+  },
+  {
+   "key": "textin:Mini_Zoom",
+   "name": "Mini Zoom",
+   "durationMs": 500,
+   "resourceId": "6763469998330483213",
+   "effectId": "6763469998330483213"
+  },
+  {
+   "key": "textin:Set_to_the_Right",
+   "name": "Set to the Right",
+   "durationMs": 500,
+   "resourceId": "7145435431297880577",
+   "effectId": "7145435431297880577"
+  },
+  {
+   "key": "textin:Slide_Left",
+   "name": "Slide Left",
+   "durationMs": 500,
+   "resourceId": "7403255792146584081",
+   "effectId": "7403255792146584081"
+  },
+  {
+   "key": "textin:Bounce_In_TL",
+   "name": "Bounce In TL",
+   "durationMs": 500,
+   "resourceId": "7080126868136923650",
+   "effectId": "7080126868136923650"
+  },
+  {
+   "key": "textin:Wipe_Up",
+   "name": "Wipe Up",
+   "durationMs": 500,
+   "resourceId": "6774625910067827212",
+   "effectId": "6774625910067827212"
+  },
+  {
+   "key": "textin:Random_Bounce",
+   "name": "Random Bounce",
+   "durationMs": 500,
+   "resourceId": "7046650374005985793",
+   "effectId": "7046650374005985793"
+  },
+  {
+   "key": "textin:Blur_Wipe_Left",
+   "name": "Blur Wipe Left",
+   "durationMs": 500,
+   "resourceId": "6909714445518246401",
+   "effectId": "6909714445518246401"
+  },
+  {
+   "key": "textin:Sunrise",
+   "name": "Sunrise",
+   "durationMs": 500,
+   "resourceId": "6779084126457696776",
+   "effectId": "6779084126457696776"
+  },
+  {
+   "key": "textin:Wipe_Down",
+   "name": "Wipe Down",
+   "durationMs": 500,
+   "resourceId": "6774626192990409224",
+   "effectId": "6774626192990409224"
+  },
+  {
+   "key": "textin:Wipe_In_LR",
+   "name": "Wipe In LR",
+   "durationMs": 500,
+   "resourceId": "7095603601355051521",
+   "effectId": "7095603601355051521"
+  },
+  {
+   "key": "textin:Wipe_Left",
+   "name": "Wipe Left",
+   "durationMs": 500,
+   "resourceId": "6774626830038077960",
+   "effectId": "6774626830038077960"
+  },
+  {
+   "key": "textin:Slide_Left_1",
+   "name": "Slide Left",
+   "durationMs": 500,
+   "resourceId": "6763470195894784525",
+   "effectId": "6763470195894784525"
+  },
+  {
+   "key": "textin:Slide_Down",
+   "name": "Slide Down",
+   "durationMs": 500,
+   "resourceId": "7403256520537805329",
+   "effectId": "7403256520537805329"
+  },
+  {
+   "key": "textin:Slide_Up_1",
+   "name": "Slide Up",
+   "durationMs": 500,
+   "resourceId": "7275682326678344193",
+   "effectId": "7275682326678344193"
+  },
+  {
+   "key": "textin:Showing_Left",
+   "name": "Showing Left",
+   "durationMs": 500,
+   "resourceId": "7149113444279521793",
+   "effectId": "7149113444279521793"
+  },
+  {
+   "key": "textin:Slide_Down_1",
+   "name": "Slide Down",
+   "durationMs": 500,
+   "resourceId": "6724921985282871816",
+   "effectId": "6724921985282871816"
+  },
+  {
+   "key": "textin:Boing",
+   "name": "Boing",
+   "durationMs": 500,
+   "resourceId": "6873386210002211330",
+   "effectId": "6873386210002211330"
+  },
+  {
+   "key": "textin:Spring",
+   "name": "Spring",
+   "durationMs": 500,
+   "resourceId": "6887766363436225025",
+   "effectId": "6887766363436225025"
+  },
+  {
+   "key": "textin:Ease_In_Right",
+   "name": "Ease In Right",
+   "durationMs": 500,
+   "resourceId": "7054065145990877698",
+   "effectId": "7054065145990877698"
+  },
+  {
+   "key": "textin:Turn_Horizontal",
+   "name": "Turn Horizontal",
+   "durationMs": 500,
+   "resourceId": "7063344665025581570",
+   "effectId": "7063344665025581570"
+  },
+  {
+   "key": "textin:Grow",
+   "name": "Grow",
+   "durationMs": 500,
+   "resourceId": "6873386301182185986",
+   "effectId": "6873386301182185986"
+  },
+  {
+   "key": "textin:Showing_Down",
+   "name": "Showing Down",
+   "durationMs": 500,
+   "resourceId": "7149113292747706881",
+   "effectId": "7149113292747706881"
+  },
+  {
+   "key": "textin:Flip_up",
+   "name": "Flip up",
+   "durationMs": 500,
+   "resourceId": "7195849719673786882",
+   "effectId": "7195849719673786882"
+  }
+ ],
+ "textOutros": [
+  {
+   "key": "textout:Fade_Out",
+   "name": "Fade Out",
+   "durationMs": 500,
+   "resourceId": "6724919382104871427",
+   "effectId": "6724919382104871427"
+  },
+  {
+   "key": "textout:Blur",
+   "name": "Blur",
+   "durationMs": 500,
+   "resourceId": "6923134492760609282",
+   "effectId": "6923134492760609282"
+  },
+  {
+   "key": "textout:Zoom_In",
+   "name": "Zoom In",
+   "durationMs": 500,
+   "resourceId": "6724919767200698884",
+   "effectId": "6724919767200698884"
+  },
+  {
+   "key": "textout:Typewriter",
+   "name": "Typewriter",
+   "durationMs": 500,
+   "resourceId": "7210980400984756738",
+   "effectId": "7210980400984756738"
+  },
+  {
+   "key": "textout:Zoom_In_2",
+   "name": "Zoom In 2",
+   "durationMs": 500,
+   "resourceId": "7054480833201050114",
+   "effectId": "7054480833201050114"
+  },
+  {
+   "key": "textout:Dissolve_Up",
+   "name": "Dissolve Up",
+   "durationMs": 500,
+   "resourceId": "7037028782544261634",
+   "effectId": "7037028782544261634"
+  },
+  {
+   "key": "textout:Slide_Down",
+   "name": "Slide Down",
+   "durationMs": 500,
+   "resourceId": "7403256664498901520",
+   "effectId": "7403256664498901520"
+  },
+  {
+   "key": "textout:Dissolve",
+   "name": "Dissolve",
+   "durationMs": 500,
+   "resourceId": "6873386286082691586",
+   "effectId": "6873386286082691586"
+  },
+  {
+   "key": "textout:Slide_Up",
+   "name": "Slide Up",
+   "durationMs": 500,
+   "resourceId": "6763873533115240968",
+   "effectId": "6763873533115240968"
+  },
+  {
+   "key": "textout:Flicker",
+   "name": "Flicker",
+   "durationMs": 500,
+   "resourceId": "7040020559656129025",
+   "effectId": "7040020559656129025"
+  },
+  {
+   "key": "textout:Blur_to_the_Left",
+   "name": "Blur to the Left",
+   "durationMs": 500,
+   "resourceId": "7131932497641738753",
+   "effectId": "7131932497641738753"
+  },
+  {
+   "key": "textout:Zoom_Out",
+   "name": "Zoom Out",
+   "durationMs": 500,
+   "resourceId": "7428455252141100293",
+   "effectId": "7428455252141100293"
+  },
+  {
+   "key": "textout:Slide_Down_1",
+   "name": "Slide Down",
+   "durationMs": 500,
+   "resourceId": "6724919284893487619",
+   "effectId": "6724919284893487619"
+  },
+  {
+   "key": "textout:Mini_Zoom",
+   "name": "Mini Zoom",
+   "durationMs": 500,
+   "resourceId": "6763469915518145032",
+   "effectId": "6763469915518145032"
+  },
+  {
+   "key": "textout:Bounce_Out",
+   "name": "Bounce Out",
+   "durationMs": 500,
+   "resourceId": "6887765964515971585",
+   "effectId": "6887765964515971585"
+  },
+  {
+   "key": "textout:Wipe_Left",
+   "name": "Wipe Left",
+   "durationMs": 500,
+   "resourceId": "6774626748177846791",
+   "effectId": "6774626748177846791"
+  },
+  {
+   "key": "textout:Expand",
+   "name": "Expand",
+   "durationMs": 500,
+   "resourceId": "6779879836916650509",
+   "effectId": "6779879836916650509"
+  },
+  {
+   "key": "textout:Throw_Back",
+   "name": "Throw Back",
+   "durationMs": 500,
+   "resourceId": "7233110388701663745",
+   "effectId": "7233110388701663745"
+  },
+  {
+   "key": "textout:Slide_Left",
+   "name": "Slide Left",
+   "durationMs": 500,
+   "resourceId": "6763873602476446221",
+   "effectId": "6763873602476446221"
+  },
+  {
+   "key": "textout:Slide_Up_1",
+   "name": "Slide Up",
+   "durationMs": 500,
+   "resourceId": "7403256763803243024",
+   "effectId": "7403256763803243024"
+  },
+  {
+   "key": "textout:Type_1",
+   "name": "Type 1",
+   "durationMs": 500,
+   "resourceId": "6763469696260903435",
+   "effectId": "6763469696260903435"
+  },
+  {
+   "key": "textout:Dilute",
+   "name": "Dilute",
+   "durationMs": 500,
+   "resourceId": "7044433705141539329",
+   "effectId": "7044433705141539329"
+  },
+  {
+   "key": "textout:Type_2",
+   "name": "Type 2",
+   "durationMs": 500,
+   "resourceId": "6763469767555682823",
+   "effectId": "6763469767555682823"
+  },
+  {
+   "key": "textout:Horizontal_Close",
+   "name": "Horizontal Close",
+   "durationMs": 500,
+   "resourceId": "6943606672514355714",
+   "effectId": "6943606672514355714"
+  },
+  {
+   "key": "textout:Slide_Right",
+   "name": "Slide Right",
+   "durationMs": 500,
+   "resourceId": "6724920744431587853",
+   "effectId": "6724920744431587853"
+  },
+  {
+   "key": "textout:Disband_to_the_Left",
+   "name": "Disband to the Left",
+   "durationMs": 500,
+   "resourceId": "7145435368777585153",
+   "effectId": "7145435368777585153"
+  },
+  {
+   "key": "textout:Random_Typewriter",
+   "name": "Random Typewriter",
+   "durationMs": 500,
+   "resourceId": "7145435491129627137",
+   "effectId": "7145435491129627137"
+  },
+  {
+   "key": "textout:Flutter",
+   "name": "Flutter",
+   "durationMs": 500,
+   "resourceId": "7094881109661454849",
+   "effectId": "7094881109661454849"
+  },
+  {
+   "key": "textout:Fold",
+   "name": "Fold",
+   "durationMs": 500,
+   "resourceId": "7131933395650613762",
+   "effectId": "7131933395650613762"
+  },
+  {
+   "key": "textout:Trail",
+   "name": "Trail",
+   "durationMs": 500,
+   "resourceId": "7231863704063578626",
+   "effectId": "7231863704063578626"
+  },
+  {
+   "key": "textout:Chromatic_Aberration_Tailing",
+   "name": "Chromatic Aberration Tailing",
+   "durationMs": 500,
+   "resourceId": "7161314207609131522",
+   "effectId": "7161314207609131522"
+  },
+  {
+   "key": "textout:Roll_Out",
+   "name": "Roll Out",
+   "durationMs": 500,
+   "resourceId": "7037027990873575938",
+   "effectId": "7037027990873575938"
+  },
+  {
+   "key": "textout:Pop_Down",
+   "name": "Pop Down",
+   "durationMs": 500,
+   "resourceId": "7145435533580177921",
+   "effectId": "7145435533580177921"
+  },
+  {
+   "key": "textout:Slingshot",
+   "name": "Slingshot",
+   "durationMs": 500,
+   "resourceId": "6862897350478664200",
+   "effectId": "6862897350478664200"
+  },
+  {
+   "key": "textout:Faulty_text",
+   "name": "Faulty text",
+   "durationMs": 500,
+   "resourceId": "6870325383217025538",
+   "effectId": "6870325383217025538"
+  },
+  {
+   "key": "textout:Sunset",
+   "name": "Sunset",
+   "durationMs": 500,
+   "resourceId": "6779084194392838670",
+   "effectId": "6779084194392838670"
+  },
+  {
+   "key": "textout:Ink_Print",
+   "name": "Ink Print",
+   "durationMs": 500,
+   "resourceId": "7131933235000381953",
+   "effectId": "7131933235000381953"
+  },
+  {
+   "key": "textout:Wipe_Right",
+   "name": "Wipe Right",
+   "durationMs": 500,
+   "resourceId": "6783908820176343566",
+   "effectId": "6783908820176343566"
+  },
+  {
+   "key": "textout:Bounce_Out_TR",
+   "name": "Bounce Out TR",
+   "durationMs": 500,
+   "resourceId": "7080126748129497601",
+   "effectId": "7080126748129497601"
+  },
+  {
+   "key": "textout:Glitch",
+   "name": "Glitch",
+   "durationMs": 500,
+   "resourceId": "7077812264559972865",
+   "effectId": "7077812264559972865"
+  },
+  {
+   "key": "textout:Stroke_Fill",
+   "name": "Stroke Fill",
+   "durationMs": 500,
+   "resourceId": "7239696026389451266",
+   "effectId": "7239696026389451266"
+  },
+  {
+   "key": "textout:Wipe_Down",
+   "name": "Wipe Down",
+   "durationMs": 500,
+   "resourceId": "6774626081791021576",
+   "effectId": "6774626081791021576"
+  },
+  {
+   "key": "textout:Flip_Down",
+   "name": "Flip Down",
+   "durationMs": 500,
+   "resourceId": "7198418239955669506",
+   "effectId": "7198418239955669506"
+  },
+  {
+   "key": "textout:Blur_Erase_Right",
+   "name": "Blur Erase Right",
+   "durationMs": 500,
+   "resourceId": "6909715076459008514",
+   "effectId": "6909715076459008514"
+  },
+  {
+   "key": "textout:Turn_Horizontal",
+   "name": "Turn Horizontal",
+   "durationMs": 500,
+   "resourceId": "7063344803768963585",
+   "effectId": "7063344803768963585"
+  },
+  {
+   "key": "textout:Flipping",
+   "name": "Flipping",
+   "durationMs": 500,
+   "resourceId": "7221823093847626241",
+   "effectId": "7221823093847626241"
+  },
+  {
+   "key": "textout:Grow",
+   "name": "Grow",
+   "durationMs": 500,
+   "resourceId": "6873386318026510850",
+   "effectId": "6873386318026510850"
+  },
+  {
+   "key": "textout:Ease_Out_Right",
+   "name": "Ease Out Right",
+   "durationMs": 500,
+   "resourceId": "7054065225024147969",
+   "effectId": "7054065225024147969"
+  },
+  {
+   "key": "textout:Spring",
+   "name": "Spring",
+   "durationMs": 500,
+   "resourceId": "6887766592759796225",
+   "effectId": "6887766592759796225"
+  },
+  {
+   "key": "textout:Blur_Erase_Left",
+   "name": "Blur Erase Left",
+   "durationMs": 500,
+   "resourceId": "6909714891058188801",
+   "effectId": "6909714891058188801"
+  },
+  {
+   "key": "textout:Wipe_Up",
+   "name": "Wipe Up",
+   "durationMs": 500,
+   "resourceId": "6774625752794010115",
+   "effectId": "6774625752794010115"
+  },
+  {
+   "key": "textout:Bounce_Out_TL",
+   "name": "Bounce Out TL",
+   "durationMs": 500,
+   "resourceId": "7080126963121132033",
+   "effectId": "7080126963121132033"
+  },
+  {
+   "key": "textout:Vrille",
+   "name": "Vrille",
+   "durationMs": 500,
+   "resourceId": "6799874105710481927",
+   "effectId": "6799874105710481927"
+  },
+  {
+   "key": "textout:Blow_Away",
+   "name": "Blow Away",
+   "durationMs": 500,
+   "resourceId": "6873386371508081154",
+   "effectId": "6873386371508081154"
+  },
+  {
+   "key": "textout:Type_3",
+   "name": "Type 3",
+   "durationMs": 500,
+   "resourceId": "6763469838368117256",
+   "effectId": "6763469838368117256"
+  },
+  {
+   "key": "textout:Rotation_Verbatim",
+   "name": "Rotation Verbatim",
+   "durationMs": 500,
+   "resourceId": "7131932325171958273",
+   "effectId": "7131932325171958273"
+  },
+  {
+   "key": "textout:Fly_Out",
+   "name": "Fly Out",
+   "durationMs": 500,
+   "resourceId": "7037028379068994050",
+   "effectId": "7037028379068994050"
+  },
+  {
+   "key": "textout:Float_Up",
+   "name": "Float Up",
+   "durationMs": 500,
+   "resourceId": "7094881236941804033",
+   "effectId": "7094881236941804033"
+  },
+  {
+   "key": "textout:Spin_Out_1",
+   "name": "Spin Out 1",
+   "durationMs": 500,
+   "resourceId": "6763873732143354376",
+   "effectId": "6763873732143354376"
+  },
+  {
+   "key": "textout:Spin_Out_2",
+   "name": "Spin Out 2",
+   "durationMs": 500,
+   "resourceId": "6775804032318444045",
+   "effectId": "6775804032318444045"
+  },
+  {
+   "key": "textout:Slide_Down_2",
+   "name": "Slide Down",
+   "durationMs": 500,
+   "resourceId": "7275978484902531585",
+   "effectId": "7275978484902531585"
+  },
+  {
+   "key": "textout:Flip_Verbatim",
+   "name": "Flip Verbatim",
+   "durationMs": 500,
+   "resourceId": "7131932349456978433",
+   "effectId": "7131932349456978433"
+  },
+  {
+   "key": "textout:Boing",
+   "name": "Boing",
+   "durationMs": 500,
+   "resourceId": "6873386227546984961",
+   "effectId": "6873386227546984961"
+  },
+  {
+   "key": "textout:Random_Bounce",
+   "name": "Random Bounce",
+   "durationMs": 500,
+   "resourceId": "7047418513429893633",
+   "effectId": "7047418513429893633"
+  },
+  {
+   "key": "textout:Wave_out",
+   "name": "Wave out",
+   "durationMs": 500,
+   "resourceId": "6918927254676312578",
+   "effectId": "6918927254676312578"
+  },
+  {
+   "key": "textout:Elastic_Telescopic_II",
+   "name": "Elastic Telescopic II",
+   "durationMs": 500,
+   "resourceId": "7163958556784333313",
+   "effectId": "7163958556784333313"
+  },
+  {
+   "key": "textout:Clock_wipe",
+   "name": "Clock wipe",
+   "durationMs": 500,
+   "resourceId": "6840698265277567496",
+   "effectId": "6840698265277567496"
+  },
+  {
+   "key": "textout:Jump_and_flip",
+   "name": "Jump and flip",
+   "durationMs": 500,
+   "resourceId": "6865176065514410503",
+   "effectId": "6865176065514410503"
+  }
+ ],
+ "textLoops": [
+  {
+   "key": "textloop:Flare",
+   "name": "Flare",
+   "durationMs": 500,
+   "resourceId": "7128311749186425346",
+   "effectId": "7128311749186425346"
+  },
+  {
+   "key": "textloop:Wobble_2",
+   "name": "Wobble 2",
+   "durationMs": 500,
+   "resourceId": "7054065409686770178",
+   "effectId": "7054065409686770178"
+  },
+  {
+   "key": "textloop:Wave",
+   "name": "Wave",
+   "durationMs": 500,
+   "resourceId": "6724927688047333891",
+   "effectId": "6724927688047333891"
+  },
+  {
+   "key": "textloop:Color_Glitch",
+   "name": "Color Glitch",
+   "durationMs": 500,
+   "resourceId": "6835878163575214605",
+   "effectId": "6835878163575214605"
+  },
+  {
+   "key": "textloop:Enlarge_Letters",
+   "name": "Enlarge Letters",
+   "durationMs": 500,
+   "resourceId": "6909707735827223042",
+   "effectId": "6909707735827223042"
+  },
+  {
+   "key": "textloop:Converge",
+   "name": "Converge",
+   "durationMs": 500,
+   "resourceId": "7402173132787683841",
+   "effectId": "7402173132787683841"
+  },
+  {
+   "key": "textloop:Scroll_Up",
+   "name": "Scroll Up",
+   "durationMs": 500,
+   "resourceId": "6790246884683289102",
+   "effectId": "6790246884683289102"
+  },
+  {
+   "key": "textloop:Flash",
+   "name": "Flash",
+   "durationMs": 500,
+   "resourceId": "6724921437930394120",
+   "effectId": "6724921437930394120"
+  },
+  {
+   "key": "textloop:Jiggly",
+   "name": "Jiggly",
+   "durationMs": 500,
+   "resourceId": "6918928011601383937",
+   "effectId": "6918928011601383937"
+  },
+  {
+   "key": "textloop:Gushing",
+   "name": "Gushing",
+   "durationMs": 500,
+   "resourceId": "7145435416810754562",
+   "effectId": "7145435416810754562"
+  },
+  {
+   "key": "textloop:Wobbly_Projector_1",
+   "name": "Wobbly Projector 1",
+   "durationMs": 500,
+   "resourceId": "7075252119409791490",
+   "effectId": "7075252119409791490"
+  },
+  {
+   "key": "textloop:Wave_3",
+   "name": "Wave 3",
+   "durationMs": 500,
+   "resourceId": "7080126475633955329",
+   "effectId": "7080126475633955329"
+  },
+  {
+   "key": "textloop:Ink_Print",
+   "name": "Ink Print",
+   "durationMs": 500,
+   "resourceId": "7131932098310443521",
+   "effectId": "7131932098310443521"
+  },
+  {
+   "key": "textloop:Donut",
+   "name": "Donut",
+   "durationMs": 500,
+   "resourceId": "7075252014443139585",
+   "effectId": "7075252014443139585"
+  },
+  {
+   "key": "textloop:Shout_Out",
+   "name": "Shout Out",
+   "durationMs": 500,
+   "resourceId": "7145435518468100610",
+   "effectId": "7145435518468100610"
+  },
+  {
+   "key": "textloop:Pulse",
+   "name": "Pulse",
+   "durationMs": 500,
+   "resourceId": "6724919955654971918",
+   "effectId": "6724919955654971918"
+  },
+  {
+   "key": "textloop:Tremble",
+   "name": "Tremble",
+   "durationMs": 500,
+   "resourceId": "6790246693674684942",
+   "effectId": "6790246693674684942"
+  },
+  {
+   "key": "textloop:Super_Wavy_2",
+   "name": "Super Wavy 2",
+   "durationMs": 500,
+   "resourceId": "7070118615852257793",
+   "effectId": "7070118615852257793"
+  },
+  {
+   "key": "textloop:Font_Reel",
+   "name": "Font Reel",
+   "durationMs": 500,
+   "resourceId": "7402179921738469905",
+   "effectId": "7402179921738469905"
+  },
+  {
+   "key": "textloop:VHS",
+   "name": "VHS",
+   "durationMs": 500,
+   "resourceId": "7402174665675772417",
+   "effectId": "7402174665675772417"
+  },
+  {
+   "key": "textloop:Space_Type",
+   "name": "Space Type",
+   "durationMs": 500,
+   "resourceId": "7402174374549131777",
+   "effectId": "7402174374549131777"
+  },
+  {
+   "key": "textloop:Wobble_3",
+   "name": "Wobble 3",
+   "durationMs": 500,
+   "resourceId": "7077492231011045889",
+   "effectId": "7077492231011045889"
+  },
+  {
+   "key": "textloop:Top_Arch",
+   "name": "Top Arch",
+   "durationMs": 500,
+   "resourceId": "7086778564552430081",
+   "effectId": "7086778564552430081"
+  },
+  {
+   "key": "textloop:Rotate",
+   "name": "Rotate",
+   "durationMs": 500,
+   "resourceId": "7063296016895709697",
+   "effectId": "7063296016895709697"
+  },
+  {
+   "key": "textloop:Random_Bounce",
+   "name": "Random Bounce",
+   "durationMs": 500,
+   "resourceId": "7047418055487394306",
+   "effectId": "7047418055487394306"
+  },
+  {
+   "key": "textloop:Jump",
+   "name": "Jump",
+   "durationMs": 500,
+   "resourceId": "6724920002958332420",
+   "effectId": "6724920002958332420"
+  },
+  {
+   "key": "textloop:Shake",
+   "name": "Shake",
+   "durationMs": 500,
+   "resourceId": "7161320851327947265",
+   "effectId": "7161320851327947265"
+  },
+  {
+   "key": "textloop:Wave_2",
+   "name": "Wave 2",
+   "durationMs": 500,
+   "resourceId": "7070118516619219457",
+   "effectId": "7070118516619219457"
+  },
+  {
+   "key": "textloop:Scrolling",
+   "name": "Scrolling",
+   "durationMs": 500,
+   "resourceId": "7218822076507886082",
+   "effectId": "7218822076507886082"
+  },
+  {
+   "key": "textloop:Strong_Tremble_1",
+   "name": "Strong Tremble 1",
+   "durationMs": 500,
+   "resourceId": "7075252522998305281",
+   "effectId": "7075252522998305281"
+  },
+  {
+   "key": "textloop:Jiggle",
+   "name": "Jiggle",
+   "durationMs": 500,
+   "resourceId": "6887766216576864770",
+   "effectId": "6887766216576864770"
+  },
+  {
+   "key": "textloop:Rotate_1",
+   "name": "Rotate",
+   "durationMs": 500,
+   "resourceId": "6763900973946507784",
+   "effectId": "6763900973946507784"
+  },
+  {
+   "key": "textloop:Dance",
+   "name": "Dance",
+   "durationMs": 500,
+   "resourceId": "6840710593289130503",
+   "effectId": "6840710593289130503"
+  },
+  {
+   "key": "textloop:Super_Wavy",
+   "name": "Super Wavy",
+   "durationMs": 500,
+   "resourceId": "6857036499389518349",
+   "effectId": "6857036499389518349"
+  },
+  {
+   "key": "textloop:Emotional_Loading",
+   "name": "Emotional Loading",
+   "durationMs": 500,
+   "resourceId": "7145435536323252737",
+   "effectId": "7145435536323252737"
+  },
+  {
+   "key": "textloop:Retro_BW",
+   "name": "Retro B&W",
+   "durationMs": 500,
+   "resourceId": "7402175225015570945",
+   "effectId": "7402175225015570945"
+  },
+  {
+   "key": "textloop:Wobble",
+   "name": "Wobble",
+   "durationMs": 500,
+   "resourceId": "6764189482871689742",
+   "effectId": "6764189482871689742"
+  },
+  {
+   "key": "textloop:Pixel_Bounce",
+   "name": "Pixel Bounce",
+   "durationMs": 500,
+   "resourceId": "7128308949710803458",
+   "effectId": "7128308949710803458"
+  },
+  {
+   "key": "textloop:Swing",
+   "name": "Swing",
+   "durationMs": 500,
+   "resourceId": "6724921579517514248",
+   "effectId": "6724921579517514248"
+  },
+  {
+   "key": "textloop:Fold",
+   "name": "Fold",
+   "durationMs": 500,
+   "resourceId": "7067799306392048129",
+   "effectId": "7067799306392048129"
+  },
+  {
+   "key": "textloop:Trailing_Beating",
+   "name": "Trailing Beating",
+   "durationMs": 500,
+   "resourceId": "7160943125341409793",
+   "effectId": "7160943125341409793"
+  },
+  {
+   "key": "textloop:Pressing",
+   "name": "Pressing",
+   "durationMs": 500,
+   "resourceId": "7145435411911807489",
+   "effectId": "7145435411911807489"
+  },
+  {
+   "key": "textloop:Page_Turning_I",
+   "name": "Page Turning I",
+   "durationMs": 500,
+   "resourceId": "7179117105252405762",
+   "effectId": "7179117105252405762"
+  },
+  {
+   "key": "textloop:Bullet_Screen",
+   "name": "Bullet Screen",
+   "durationMs": 500,
+   "resourceId": "7131931877975265794",
+   "effectId": "7131931877975265794"
+  },
+  {
+   "key": "textloop:Wiper",
+   "name": "Wiper",
+   "durationMs": 500,
+   "resourceId": "6799874389669057037",
+   "effectId": "6799874389669057037"
+  },
+  {
+   "key": "textloop:Shake_1",
+   "name": "Shake 1",
+   "durationMs": 500,
+   "resourceId": "6724920869363126795",
+   "effectId": "6724920869363126795"
+  },
+  {
+   "key": "textloop:Blocks",
+   "name": "Blocks",
+   "durationMs": 500,
+   "resourceId": "7402172635615859217",
+   "effectId": "7402172635615859217"
+  },
+  {
+   "key": "textloop:Scream",
+   "name": "Scream",
+   "durationMs": 500,
+   "resourceId": "7145435416013836801",
+   "effectId": "7145435416013836801"
+  },
+  {
+   "key": "textloop:Strong_Tremble_2",
+   "name": "Strong Tremble 2",
+   "durationMs": 500,
+   "resourceId": "7075252650312208897",
+   "effectId": "7075252650312208897"
+  },
+  {
+   "key": "textloop:Flip",
+   "name": "Flip",
+   "durationMs": 500,
+   "resourceId": "6763897586328801805",
+   "effectId": "6763897586328801805"
+  },
+  {
+   "key": "textloop:Wobbly_Projector_2",
+   "name": "Wobbly Projector 2",
+   "durationMs": 500,
+   "resourceId": "7075252258757153281",
+   "effectId": "7075252258757153281"
+  },
+  {
+   "key": "textloop:Wobbly_Projector_3",
+   "name": "Wobbly Projector 3",
+   "durationMs": 500,
+   "resourceId": "7075252420023947777",
+   "effectId": "7075252420023947777"
+  },
+  {
+   "key": "textloop:Jump_Pieces",
+   "name": "Jump Pieces",
+   "durationMs": 500,
+   "resourceId": "7402172473166270992",
+   "effectId": "7402172473166270992"
+  }
+ ],
+ "filters": [
+  {
+   "key": "filter:_1980",
+   "name": "1980",
+   "resourceId": "7127828208690433311",
+   "effectId": "7127828208690433311",
+   "params": []
+  },
+  {
+   "key": "filter:ABG",
+   "name": "ABG",
+   "resourceId": "7127679308897832206",
+   "effectId": "7127679308897832206",
+   "params": []
+  },
+  {
+   "key": "filter:Ditto",
+   "name": "Ditto",
+   "resourceId": "7195816046077496635",
+   "effectId": "7195816046077496635",
+   "params": []
+  },
+  {
+   "key": "filter:KE1",
+   "name": "KE1",
+   "resourceId": "7127819154018536741",
+   "effectId": "7127819154018536741",
+   "params": []
+  },
+  {
+   "key": "filter:KV5D",
+   "name": "KV5D",
+   "resourceId": "7127578859217620254",
+   "effectId": "7127578859217620254",
+   "params": []
+  },
+  {
+   "key": "filter:VHS_III",
+   "name": "VHS III",
+   "resourceId": "7127669764905782542",
+   "effectId": "7127669764905782542",
+   "params": []
+  },
+  {
+   "key": "filter:三洋VPC",
+   "name": "三洋VPC",
+   "resourceId": "7127669338089311495",
+   "effectId": "7127669338089311495",
+   "params": []
+  },
+  {
+   "key": "filter:书意",
+   "name": "书意",
+   "resourceId": "7368493100127292723",
+   "effectId": "7368493100127292723",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:亮肤",
+   "name": "亮肤",
+   "resourceId": "7127655008715230495",
+   "effectId": "7127655008715230495",
+   "params": []
+  },
+  {
+   "key": "filter:仲夏绿光",
+   "name": "仲夏绿光",
+   "resourceId": "7127675970252754189",
+   "effectId": "7127675970252754189",
+   "params": []
+  },
+  {
+   "key": "filter:似锦",
+   "name": "似锦",
+   "resourceId": "7188014191834418493",
+   "effectId": "7188014191834418493",
+   "params": []
+  },
+  {
+   "key": "filter:低保真",
+   "name": "低保真",
+   "resourceId": "7304170509661506843",
+   "effectId": "7304170509661506843",
+   "params": []
+  },
+  {
+   "key": "filter:侘寂灰",
+   "name": "侘寂灰",
+   "resourceId": "7127609569416711455",
+   "effectId": "7127609569416711455",
+   "params": []
+  },
+  {
+   "key": "filter:冬恋",
+   "name": "冬恋",
+   "resourceId": "7304573577255324967",
+   "effectId": "7304573577255324967",
+   "params": []
+  },
+  {
+   "key": "filter:冰火",
+   "name": "冰火",
+   "resourceId": "7303812389177265447",
+   "effectId": "7303812389177265447",
+   "params": []
+  },
+  {
+   "key": "filter:冰肌",
+   "name": "冰肌",
+   "resourceId": "7199089344756370743",
+   "effectId": "7199089344756370743",
+   "params": []
+  },
+  {
+   "key": "filter:冷气机",
+   "name": "冷气机",
+   "resourceId": "7263359186883366155",
+   "effectId": "7263359186883366155",
+   "params": []
+  },
+  {
+   "key": "filter:冷白",
+   "name": "冷白",
+   "resourceId": "7127614731187178783",
+   "effectId": "7127614731187178783",
+   "params": []
+  },
+  {
+   "key": "filter:冷蓝",
+   "name": "冷蓝",
+   "resourceId": "7127618237117877518",
+   "effectId": "7127618237117877518",
+   "params": []
+  },
+  {
+   "key": "filter:凝黛",
+   "name": "凝黛",
+   "resourceId": "7298279202350976282",
+   "effectId": "7298279202350976282",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:初冷",
+   "name": "初冷",
+   "resourceId": "7297566793881734438",
+   "effectId": "7297566793881734438",
+   "params": []
+  },
+  {
+   "key": "filter:初恋",
+   "name": "初恋",
+   "resourceId": "7195812984306814267",
+   "effectId": "7195812984306814267",
+   "params": []
+  },
+  {
+   "key": "filter:千玺IXU",
+   "name": "千玺IXU",
+   "resourceId": "7127824119294364959",
+   "effectId": "7127824119294364959",
+   "params": []
+  },
+  {
+   "key": "filter:千金妝",
+   "name": "千金妝",
+   "resourceId": "7370585884078443802",
+   "effectId": "7370585884078443802",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:即刻春光",
+   "name": "即刻春光",
+   "resourceId": "7127675868641594654",
+   "effectId": "7127675868641594654",
+   "params": []
+  },
+  {
+   "key": "filter:原木",
+   "name": "原木",
+   "resourceId": "7127675195812351239",
+   "effectId": "7127675195812351239",
+   "params": []
+  },
+  {
+   "key": "filter:古罗马",
+   "name": "古罗马",
+   "resourceId": "7242212640498568503",
+   "effectId": "7242212640498568503",
+   "params": []
+  },
+  {
+   "key": "filter:喜市",
+   "name": "喜市",
+   "resourceId": "7185440129442417931",
+   "effectId": "7185440129442417931",
+   "params": []
+  },
+  {
+   "key": "filter:复古工业",
+   "name": "复古工业",
+   "resourceId": "7127608212483820837",
+   "effectId": "7127608212483820837",
+   "params": []
+  },
+  {
+   "key": "filter:夏日风吟",
+   "name": "夏日风吟",
+   "resourceId": "7127684611802418445",
+   "effectId": "7127684611802418445",
+   "params": []
+  },
+  {
+   "key": "filter:奈良",
+   "name": "奈良",
+   "resourceId": "7351684015906147621",
+   "effectId": "7351684015906147621",
+   "params": []
+  },
+  {
+   "key": "filter:奥本海默",
+   "name": "奥本海默",
+   "resourceId": "7271142654505766183",
+   "effectId": "7271142654505766183",
+   "params": []
+  },
+  {
+   "key": "filter:奶油",
+   "name": "奶油",
+   "resourceId": "7127618513048571173",
+   "effectId": "7127618513048571173",
+   "params": []
+  },
+  {
+   "key": "filter:奶绿",
+   "name": "奶绿",
+   "resourceId": "7127684319300029733",
+   "effectId": "7127684319300029733",
+   "params": []
+  },
+  {
+   "key": "filter:姜饼红",
+   "name": "姜饼红",
+   "resourceId": "7127624030135389471",
+   "effectId": "7127624030135389471",
+   "params": []
+  },
+  {
+   "key": "filter:安愉",
+   "name": "安愉",
+   "resourceId": "7190242827543022880",
+   "effectId": "7190242827543022880",
+   "params": []
+  },
+  {
+   "key": "filter:富士CC_II",
+   "name": "富士CC II",
+   "resourceId": "7268561903721401641",
+   "effectId": "7268561903721401641",
+   "params": []
+  },
+  {
+   "key": "filter:寻荷",
+   "name": "寻荷",
+   "resourceId": "7295362817874480425",
+   "effectId": "7295362817874480425",
+   "params": []
+  },
+  {
+   "key": "filter:小镇",
+   "name": "小镇",
+   "resourceId": "7127654151688965384",
+   "effectId": "7127654151688965384",
+   "params": []
+  },
+  {
+   "key": "filter:山系",
+   "name": "山系",
+   "resourceId": "7127662738884545806",
+   "effectId": "7127662738884545806",
+   "params": []
+  },
+  {
+   "key": "filter:巧克力",
+   "name": "巧克力",
+   "resourceId": "7363220647767592243",
+   "effectId": "7363220647767592243",
+   "params": []
+  },
+  {
+   "key": "filter:布兰卡",
+   "name": "布兰卡",
+   "resourceId": "7242208887883992381",
+   "effectId": "7242208887883992381",
+   "params": []
+  },
+  {
+   "key": "filter:布朗",
+   "name": "布朗",
+   "resourceId": "7273777590102527290",
+   "effectId": "7273777590102527290",
+   "params": []
+  },
+  {
+   "key": "filter:希望",
+   "name": "希望",
+   "resourceId": "7271141541521968396",
+   "effectId": "7271141541521968396",
+   "params": []
+  },
+  {
+   "key": "filter:幽蓝",
+   "name": "幽蓝",
+   "resourceId": "7330441280016715062",
+   "effectId": "7330441280016715062",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:彩果",
+   "name": "彩果",
+   "resourceId": "7175101541198679353",
+   "effectId": "7175101541198679353",
+   "params": []
+  },
+  {
+   "key": "filter:影叙",
+   "name": "影叙",
+   "resourceId": "7349953761059638555",
+   "effectId": "7349953761059638555",
+   "params": []
+  },
+  {
+   "key": "filter:德古拉",
+   "name": "德古拉",
+   "resourceId": "7127678346472819982",
+   "effectId": "7127678346472819982",
+   "params": []
+  },
+  {
+   "key": "filter:快照I",
+   "name": "快照I",
+   "resourceId": "7143537677655100709",
+   "effectId": "7143537677655100709",
+   "params": []
+  },
+  {
+   "key": "filter:忽风",
+   "name": "忽风",
+   "resourceId": "7330123964305378586",
+   "effectId": "7330123964305378586",
+   "params": []
+  },
+  {
+   "key": "filter:恋颂",
+   "name": "恋颂",
+   "resourceId": "7307103748076113188",
+   "effectId": "7307103748076113188",
+   "params": []
+  },
+  {
+   "key": "filter:敦刻尔克",
+   "name": "敦刻尔克",
+   "resourceId": "7127568601921408293",
+   "effectId": "7127568601921408293",
+   "params": []
+  },
+  {
+   "key": "filter:料理",
+   "name": "料理",
+   "resourceId": "7127656350833806622",
+   "effectId": "7127656350833806622",
+   "params": []
+  },
+  {
+   "key": "filter:新闪",
+   "name": "新闪",
+   "resourceId": "7342395072199019803",
+   "effectId": "7342395072199019803",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:日出",
+   "name": "日出",
+   "resourceId": "7325383700240256296",
+   "effectId": "7325383700240256296",
+   "params": []
+  },
+  {
+   "key": "filter:日系奶油",
+   "name": "日系奶油",
+   "resourceId": "7127664177870671135",
+   "effectId": "7127664177870671135",
+   "params": []
+  },
+  {
+   "key": "filter:日落橘",
+   "name": "日落橘",
+   "resourceId": "7127669630667066655",
+   "effectId": "7127669630667066655",
+   "params": []
+  },
+  {
+   "key": "filter:旧乐园",
+   "name": "旧乐园",
+   "resourceId": "7239977329668263227",
+   "effectId": "7239977329668263227",
+   "params": []
+  },
+  {
+   "key": "filter:旧时代I",
+   "name": "旧时代I",
+   "resourceId": "7232218563270954300",
+   "effectId": "7232218563270954300",
+   "params": []
+  },
+  {
+   "key": "filter:明晰",
+   "name": "明晰",
+   "resourceId": "7367715162964446516",
+   "effectId": "7367715162964446516",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:星云",
+   "name": "星云",
+   "resourceId": "7127672042069036319",
+   "effectId": "7127672042069036319",
+   "params": []
+  },
+  {
+   "key": "filter:晴颜",
+   "name": "晴颜",
+   "resourceId": "7297968738131873035",
+   "effectId": "7297968738131873035",
+   "params": []
+  },
+  {
+   "key": "filter:暖食",
+   "name": "暖食",
+   "resourceId": "7127653100269210916",
+   "effectId": "7127653100269210916",
+   "params": []
+  },
+  {
+   "key": "filter:暗夜",
+   "name": "暗夜",
+   "resourceId": "7127823728070659358",
+   "effectId": "7127823728070659358",
+   "params": []
+  },
+  {
+   "key": "filter:暗雅",
+   "name": "暗雅",
+   "resourceId": "7127656352410848548",
+   "effectId": "7127656352410848548",
+   "params": []
+  },
+  {
+   "key": "filter:暮光",
+   "name": "暮光",
+   "resourceId": "7242211155131862332",
+   "effectId": "7242211155131862332",
+   "params": []
+  },
+  {
+   "key": "filter:暮色",
+   "name": "暮色",
+   "resourceId": "7127594686541237535",
+   "effectId": "7127594686541237535",
+   "params": []
+  },
+  {
+   "key": "filter:月升之国",
+   "name": "月升之国",
+   "resourceId": "7127819487419567373",
+   "effectId": "7127819487419567373",
+   "params": []
+  },
+  {
+   "key": "filter:月夜",
+   "name": "月夜",
+   "resourceId": "7143532202112912670",
+   "effectId": "7143532202112912670",
+   "params": []
+  },
+  {
+   "key": "filter:月辉",
+   "name": "月辉",
+   "resourceId": "7213576268346838333",
+   "effectId": "7213576268346838333",
+   "params": []
+  },
+  {
+   "key": "filter:未央",
+   "name": "未央",
+   "resourceId": "7340282260312182050",
+   "effectId": "7340282260312182050",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:松果棕",
+   "name": "松果棕",
+   "resourceId": "7127669342325443854",
+   "effectId": "7127669342325443854",
+   "params": []
+  },
+  {
+   "key": "filter:林间",
+   "name": "林间",
+   "resourceId": "7127663793827564808",
+   "effectId": "7127663793827564808",
+   "params": []
+  },
+  {
+   "key": "filter:枫糖咖",
+   "name": "枫糖咖",
+   "resourceId": "7305333618891574567",
+   "effectId": "7305333618891574567",
+   "params": []
+  },
+  {
+   "key": "filter:柠檬青",
+   "name": "柠檬青",
+   "resourceId": "7127676358766923016",
+   "effectId": "7127676358766923016",
+   "params": []
+  },
+  {
+   "key": "filter:梦海",
+   "name": "梦海",
+   "resourceId": "7307544983454682431",
+   "effectId": "7307544983454682431",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:梨花白",
+   "name": "梨花白",
+   "resourceId": "7345493751416016166",
+   "effectId": "7345493751416016166",
+   "params": []
+  },
+  {
+   "key": "filter:梵时",
+   "name": "梵时",
+   "resourceId": "7341767383259942155",
+   "effectId": "7341767383259942155",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:棕咖",
+   "name": "棕咖",
+   "resourceId": "7273779209934245179",
+   "effectId": "7273779209934245179",
+   "params": []
+  },
+  {
+   "key": "filter:棕宥",
+   "name": "棕宥",
+   "resourceId": "7332348414933421366",
+   "effectId": "7332348414933421366",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:棠梨",
+   "name": "棠梨",
+   "resourceId": "7329819965920398604",
+   "effectId": "7329819965920398604",
+   "params": []
+  },
+  {
+   "key": "filter:椰林",
+   "name": "椰林",
+   "resourceId": "7252674515287788856",
+   "effectId": "7252674515287788856",
+   "params": []
+  },
+  {
+   "key": "filter:椿和",
+   "name": "椿和",
+   "resourceId": "7341032461234654475",
+   "effectId": "7341032461234654475",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:椿来",
+   "name": "椿来",
+   "resourceId": "7347729407181704498",
+   "effectId": "7347729407181704498",
+   "params": []
+  },
+  {
+   "key": "filter:樱粉",
+   "name": "樱粉",
+   "resourceId": "7127632545272925470",
+   "effectId": "7127632545272925470",
+   "params": []
+  },
+  {
+   "key": "filter:比佛利",
+   "name": "比佛利",
+   "resourceId": "7127657040348040479",
+   "effectId": "7127657040348040479",
+   "params": []
+  },
+  {
+   "key": "filter:气泡水",
+   "name": "气泡水",
+   "resourceId": "7127619120761212168",
+   "effectId": "7127619120761212168",
+   "params": []
+  },
+  {
+   "key": "filter:气色",
+   "name": "气色",
+   "resourceId": "7127681015732014350",
+   "effectId": "7127681015732014350",
+   "params": []
+  },
+  {
+   "key": "filter:江浙沪",
+   "name": "江浙沪",
+   "resourceId": "7127838224344435981",
+   "effectId": "7127838224344435981",
+   "params": []
+  },
+  {
+   "key": "filter:浅岛",
+   "name": "浅岛",
+   "resourceId": "7281163331245821239",
+   "effectId": "7281163331245821239",
+   "params": []
+  },
+  {
+   "key": "filter:浮生",
+   "name": "浮生",
+   "resourceId": "7340687187194678569",
+   "effectId": "7340687187194678569",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:海街日记",
+   "name": "海街日记",
+   "resourceId": "7127615915004366116",
+   "effectId": "7127615915004366116",
+   "params": []
+  },
+  {
+   "key": "filter:海雾",
+   "name": "海雾",
+   "resourceId": "7189595107610447163",
+   "effectId": "7189595107610447163",
+   "params": []
+  },
+  {
+   "key": "filter:海鸥DC",
+   "name": "海鸥DC",
+   "resourceId": "7127830050786823437",
+   "effectId": "7127830050786823437",
+   "params": []
+  },
+  {
+   "key": "filter:深褐",
+   "name": "深褐",
+   "resourceId": "7127615347703811336",
+   "effectId": "7127615347703811336",
+   "params": []
+  },
+  {
+   "key": "filter:清明上河",
+   "name": "清明上河",
+   "resourceId": "7208495962887621899",
+   "effectId": "7208495962887621899",
+   "params": []
+  },
+  {
+   "key": "filter:清晰",
+   "name": "清晰",
+   "resourceId": "7127621434230213924",
+   "effectId": "7127621434230213924",
+   "params": []
+  },
+  {
+   "key": "filter:清澈",
+   "name": "清澈",
+   "resourceId": "7359419156619332902",
+   "effectId": "7359419156619332902",
+   "params": []
+  },
+  {
+   "key": "filter:温述",
+   "name": "温述",
+   "resourceId": "7351580023742090535",
+   "effectId": "7351580023742090535",
+   "params": []
+  },
+  {
+   "key": "filter:港历",
+   "name": "港历",
+   "resourceId": "7346017304909581587",
+   "effectId": "7346017304909581587",
+   "params": []
+  },
+  {
+   "key": "filter:港风",
+   "name": "港风",
+   "resourceId": "7127830945243090184",
+   "effectId": "7127830945243090184",
+   "params": []
+  },
+  {
+   "key": "filter:漫夏",
+   "name": "漫夏",
+   "resourceId": "7366616947703991571",
+   "effectId": "7366616947703991571",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:漫彩",
+   "name": "漫彩",
+   "resourceId": "7177269429972045089",
+   "effectId": "7177269429972045089",
+   "params": []
+  },
+  {
+   "key": "filter:漫步",
+   "name": "漫步",
+   "resourceId": "7263357613050563852",
+   "effectId": "7263357613050563852",
+   "params": []
+  },
+  {
+   "key": "filter:烘培",
+   "name": "烘培",
+   "resourceId": "7127675183246200072",
+   "effectId": "7127675183246200072",
+   "params": []
+  },
+  {
+   "key": "filter:烟岚",
+   "name": "烟岚",
+   "resourceId": "7341204799590763788",
+   "effectId": "7341204799590763788",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:烟霞",
+   "name": "烟霞",
+   "resourceId": "7143533042978524424",
+   "effectId": "7143533042978524424",
+   "params": []
+  },
+  {
+   "key": "filter:煦日",
+   "name": "煦日",
+   "resourceId": "7297144048903556388",
+   "effectId": "7297144048903556388",
+   "params": []
+  },
+  {
+   "key": "filter:燃力",
+   "name": "燃力",
+   "resourceId": "7248571956860079395",
+   "effectId": "7248571956860079395",
+   "params": []
+  },
+  {
+   "key": "filter:牛皮纸",
+   "name": "牛皮纸",
+   "resourceId": "7127822013074263310",
+   "effectId": "7127822013074263310",
+   "params": []
+  },
+  {
+   "key": "filter:珠光蓝",
+   "name": "珠光蓝",
+   "resourceId": "7127657509501914399",
+   "effectId": "7127657509501914399",
+   "params": []
+  },
+  {
+   "key": "filter:珠落",
+   "name": "珠落",
+   "resourceId": "7213575938615872823",
+   "effectId": "7213575938615872823",
+   "params": []
+  },
+  {
+   "key": "filter:病娇",
+   "name": "病娇",
+   "resourceId": "7291179909718740259",
+   "effectId": "7291179909718740259",
+   "params": []
+  },
+  {
+   "key": "filter:白皙",
+   "name": "白皙",
+   "resourceId": "7127668617147141413",
+   "effectId": "7127668617147141413",
+   "params": []
+  },
+  {
+   "key": "filter:盐岚",
+   "name": "盐岚",
+   "resourceId": "7359223280714239268",
+   "effectId": "7359223280714239268",
+   "params": []
+  },
+  {
+   "key": "filter:矿野",
+   "name": "矿野",
+   "resourceId": "7281162649314889015",
+   "effectId": "7281162649314889015",
+   "params": []
+  },
+  {
+   "key": "filter:砂红",
+   "name": "砂红",
+   "resourceId": "7300758676732677427",
+   "effectId": "7300758676732677427",
+   "params": []
+  },
+  {
+   "key": "filter:砾绀",
+   "name": "砾绀",
+   "resourceId": "7340915058542759219",
+   "effectId": "7340915058542759219",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:祈安",
+   "name": "祈安",
+   "resourceId": "7314682996131433766",
+   "effectId": "7314682996131433766",
+   "params": []
+  },
+  {
+   "key": "filter:空灵",
+   "name": "空灵",
+   "resourceId": "7353555308448419098",
+   "effectId": "7353555308448419098",
+   "params": []
+  },
+  {
+   "key": "filter:米棕",
+   "name": "米棕",
+   "resourceId": "7221477781043973413",
+   "effectId": "7221477781043973413",
+   "params": []
+  },
+  {
+   "key": "filter:粉瓷",
+   "name": "粉瓷",
+   "resourceId": "7127667757998411044",
+   "effectId": "7127667757998411044",
+   "params": []
+  },
+  {
+   "key": "filter:粉肤",
+   "name": "粉肤",
+   "resourceId": "7296493947625557286",
+   "effectId": "7296493947625557286",
+   "params": []
+  },
+  {
+   "key": "filter:粹光",
+   "name": "粹光",
+   "resourceId": "7373693828328475941",
+   "effectId": "7373693828328475941",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:素肌",
+   "name": "素肌",
+   "resourceId": "7127671162758270245",
+   "effectId": "7127671162758270245",
+   "params": []
+  },
+  {
+   "key": "filter:红绿",
+   "name": "红绿",
+   "resourceId": "7127622617699290399",
+   "effectId": "7127622617699290399",
+   "params": []
+  },
+  {
+   "key": "filter:绝对红",
+   "name": "绝对红",
+   "resourceId": "7127667361456426248",
+   "effectId": "7127667361456426248",
+   "params": []
+  },
+  {
+   "key": "filter:绿妍",
+   "name": "绿妍",
+   "resourceId": "7127675252410223909",
+   "effectId": "7127675252410223909",
+   "params": []
+  },
+  {
+   "key": "filter:老友记",
+   "name": "老友记",
+   "resourceId": "7127669912050420999",
+   "effectId": "7127669912050420999",
+   "params": []
+  },
+  {
+   "key": "filter:胡桃木",
+   "name": "胡桃木",
+   "resourceId": "7127830961621847310",
+   "effectId": "7127830961621847310",
+   "params": []
+  },
+  {
+   "key": "filter:自然",
+   "name": "自然",
+   "resourceId": "7127821314198342943",
+   "effectId": "7127821314198342943",
+   "params": []
+  },
+  {
+   "key": "filter:自由",
+   "name": "自由",
+   "resourceId": "7271143155544739108",
+   "effectId": "7271143155544739108",
+   "params": []
+  },
+  {
+   "key": "filter:臻金",
+   "name": "臻金",
+   "resourceId": "7306726303594564904",
+   "effectId": "7306726303594564904",
+   "params": []
+  },
+  {
+   "key": "filter:花园",
+   "name": "花园",
+   "resourceId": "7226990672190950713",
+   "effectId": "7226990672190950713",
+   "params": []
+  },
+  {
+   "key": "filter:花椿",
+   "name": "花椿",
+   "resourceId": "7127539889553427719",
+   "effectId": "7127539889553427719",
+   "params": []
+  },
+  {
+   "key": "filter:苍岭",
+   "name": "苍岭",
+   "resourceId": "7310976403078434102",
+   "effectId": "7310976403078434102",
+   "params": []
+  },
+  {
+   "key": "filter:落日",
+   "name": "落日",
+   "resourceId": "7166494058305670432",
+   "effectId": "7166494058305670432",
+   "params": []
+  },
+  {
+   "key": "filter:落日海岛",
+   "name": "落日海岛",
+   "resourceId": "7369501986401570099",
+   "effectId": "7369501986401570099",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:落日飞车",
+   "name": "落日飞车",
+   "resourceId": "7350133636890463498",
+   "effectId": "7350133636890463498",
+   "params": []
+  },
+  {
+   "key": "filter:薄荷",
+   "name": "薄荷",
+   "resourceId": "7343782317820857641",
+   "effectId": "7343782317820857641",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:褪色",
+   "name": "褪色",
+   "resourceId": "7127668404764380447",
+   "effectId": "7127668404764380447",
+   "params": []
+  },
+  {
+   "key": "filter:西野",
+   "name": "西野",
+   "resourceId": "7331590962696834313",
+   "effectId": "7331590962696834313",
+   "params": []
+  },
+  {
+   "key": "filter:西餐",
+   "name": "西餐",
+   "resourceId": "7127668806398315806",
+   "effectId": "7127668806398315806",
+   "params": []
+  },
+  {
+   "key": "filter:谧歌",
+   "name": "谧歌",
+   "resourceId": "7301212776532380966",
+   "effectId": "7301212776532380966",
+   "params": []
+  },
+  {
+   "key": "filter:贝松绿",
+   "name": "贝松绿",
+   "resourceId": "7127668616991952158",
+   "effectId": "7127668616991952158",
+   "params": []
+  },
+  {
+   "key": "filter:质感暗调",
+   "name": "质感暗调",
+   "resourceId": "7127653798155209997",
+   "effectId": "7127653798155209997",
+   "params": []
+  },
+  {
+   "key": "filter:赛博朋克",
+   "name": "赛博朋克",
+   "resourceId": "7127657979838516494",
+   "effectId": "7127657979838516494",
+   "params": []
+  },
+  {
+   "key": "filter:赤陀",
+   "name": "赤陀",
+   "resourceId": "7226251886360300837",
+   "effectId": "7226251886360300837",
+   "params": []
+  },
+  {
+   "key": "filter:赫本",
+   "name": "赫本",
+   "resourceId": "7127663117508660517",
+   "effectId": "7127663117508660517",
+   "params": []
+  },
+  {
+   "key": "filter:赫石",
+   "name": "赫石",
+   "resourceId": "7302823953406446899",
+   "effectId": "7302823953406446899",
+   "params": []
+  },
+  {
+   "key": "filter:轻食",
+   "name": "轻食",
+   "resourceId": "7127621137705618724",
+   "effectId": "7127621137705618724",
+   "params": []
+  },
+  {
+   "key": "filter:达芬妮",
+   "name": "达芬妮",
+   "resourceId": "7300602459356040484",
+   "effectId": "7300602459356040484",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:迈阿密",
+   "name": "迈阿密",
+   "resourceId": "7127684611450178823",
+   "effectId": "7127684611450178823",
+   "params": []
+  },
+  {
+   "key": "filter:酷白",
+   "name": "酷白",
+   "resourceId": "7127676762514885919",
+   "effectId": "7127676762514885919",
+   "params": []
+  },
+  {
+   "key": "filter:金属",
+   "name": "金属",
+   "resourceId": "7127654151688949000",
+   "effectId": "7127654151688949000",
+   "params": []
+  },
+  {
+   "key": "filter:闪光灯",
+   "name": "闪光灯",
+   "resourceId": "7364705637931994405",
+   "effectId": "7364705637931994405",
+   "params": []
+  },
+  {
+   "key": "filter:闻香识人",
+   "name": "闻香识人",
+   "resourceId": "7127823728267775263",
+   "effectId": "7127823728267775263",
+   "params": []
+  },
+  {
+   "key": "filter:阿尔菲",
+   "name": "阿尔菲",
+   "resourceId": "7299130097632627979",
+   "effectId": "7299130097632627979",
+   "params": [
+    {
+     "name": "effects_adjust_filter",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "filter:雪鹿",
+   "name": "雪鹿",
+   "resourceId": "7302796570947243264",
+   "effectId": "7302796570947243264",
+   "params": []
+  },
+  {
+   "key": "filter:雾瓷",
+   "name": "雾瓷",
+   "resourceId": "7169239634076060960",
+   "effectId": "7169239634076060960",
+   "params": []
+  },
+  {
+   "key": "filter:青橙",
+   "name": "青橙",
+   "resourceId": "7127615575865478430",
+   "effectId": "7127615575865478430",
+   "params": []
+  },
+  {
+   "key": "filter:青红夜",
+   "name": "青红夜",
+   "resourceId": "7281575818621455628",
+   "effectId": "7281575818621455628",
+   "params": []
+  },
+  {
+   "key": "filter:风铃",
+   "name": "风铃",
+   "resourceId": "7211001257996127547",
+   "effectId": "7211001257996127547",
+   "params": []
+  },
+  {
+   "key": "filter:高饱和",
+   "name": "高饱和",
+   "resourceId": "7127653121966230814",
+   "effectId": "7127653121966230814",
+   "params": []
+  },
+  {
+   "key": "filter:鬼魅",
+   "name": "鬼魅",
+   "resourceId": "7291201164027252024",
+   "effectId": "7291201164027252024",
+   "params": []
+  },
+  {
+   "key": "filter:黑胶唱片",
+   "name": "黑胶唱片",
+   "resourceId": "7221805176410180921",
+   "effectId": "7221805176410180921",
+   "params": []
+  },
+  {
+   "key": "filter:黑豹",
+   "name": "黑豹",
+   "resourceId": "7202475126485503236",
+   "effectId": "7202475126485503236",
+   "params": []
+  },
+  {
+   "key": "filter:默片",
+   "name": "默片",
+   "resourceId": "7127655037026848031",
+   "effectId": "7127655037026848031",
+   "params": []
+  }
+ ],
+ "masks": [
+  {
+   "key": "mask:Split",
+   "name": "Split",
+   "resourceType": "line",
+   "resourceId": "7374020197990011409",
+   "effectId": "B52CD1BC-63CE-4B74-B180-0B61E4AC928A",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Filmstrip",
+   "name": "Filmstrip",
+   "resourceType": "mirror",
+   "resourceId": "7374021024985125377",
+   "effectId": "C4A9A4BD-280D-4625-AA7D-F5F70E97B438",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Circle",
+   "name": "Circle",
+   "resourceType": "circle",
+   "resourceId": "7374021188315517456",
+   "effectId": "E827751C-8DA7-412C-800D-DF2FE8712F77",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Rectangle",
+   "name": "Rectangle",
+   "resourceType": "rectangle",
+   "resourceId": "7374021450748924432",
+   "effectId": "E55A3414-9C81-4664-BB2B-42528D098F2F",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Stars",
+   "name": "Stars",
+   "resourceType": "pentagram",
+   "resourceId": "7374021798087627265",
+   "effectId": "D824ED5D-D0C1-4EE2-B098-65F99CB38B95",
+   "aspectRatio": 1.0471014493
+  },
+  {
+   "key": "mask:Heart",
+   "name": "Heart",
+   "resourceType": "heart",
+   "resourceId": "7350964630979613186",
+   "effectId": "2CA4F90A-87A6-483E-B71B-FDA65EE46860",
+   "aspectRatio": 1.1148148148
+  },
+  {
+   "key": "mask:Text",
+   "name": "Text",
+   "resourceType": "text",
+   "resourceId": "7439320146876830225",
+   "effectId": "61E0D039-1A51-4570-B3F1-6AAC82AC1520",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Brush",
+   "name": "Brush",
+   "resourceType": "custom",
+   "resourceId": "7374021798087627265",
+   "effectId": "31AC68F1-9EC3-4A4E-8D53-D556B7CDAC9E",
+   "aspectRatio": 1
+  },
+  {
+   "key": "mask:Pen",
+   "name": "Pen",
+   "resourceType": "contour",
+   "resourceId": "7414333113955783185",
+   "effectId": "E3F45CAF-D445-4975-BE57-67AA716425D3",
+   "aspectRatio": 1
+  }
+ ],
+ "fonts": [
+  {
+   "key": "font:Amigate",
+   "name": "Amigate",
+   "resourceId": "7042231710112551431",
+   "effectId": "1485328"
+  },
+  {
+   "key": "font:Anson",
+   "name": "Anson",
+   "resourceId": "7312373886476096001",
+   "effectId": "37083210"
+  },
+  {
+   "key": "font:BlackMango_Black",
+   "name": "BlackMango-Black",
+   "resourceId": "7306445059216380417",
+   "effectId": "41472089"
+  },
+  {
+   "key": "font:BlackMango_Regular",
+   "name": "BlackMango-Regular",
+   "resourceId": "7306445155244970497",
+   "effectId": "41472093"
+  },
+  {
+   "key": "font:Bungee_Regular",
+   "name": "Bungee-Regular",
+   "resourceId": "7314592672792973826",
+   "effectId": "37039650"
+  },
+  {
+   "key": "font:Cabin_Rg",
+   "name": "Cabin-Rg",
+   "resourceId": "7314592369867756034",
+   "effectId": "37039690"
+  },
+  {
+   "key": "font:Caveat_Regular",
+   "name": "Caveat-Regular",
+   "resourceId": "7277872672304796217",
+   "effectId": "22621892"
+  },
+  {
+   "key": "font:Climate",
+   "name": "Climate",
+   "resourceId": "7080115867823903246",
+   "effectId": "1654361"
+  },
+  {
+   "key": "font:Coiny_Regular",
+   "name": "Coiny-Regular",
+   "resourceId": "7203293403990200834",
+   "effectId": "27240316"
+  },
+  {
+   "key": "font:DMSans_BoldItalic",
+   "name": "DMSans-BoldItalic",
+   "resourceId": "7314592197238592002",
+   "effectId": "37039676"
+  },
+  {
+   "key": "font:Exo",
+   "name": "Exo",
+   "resourceId": "7003588519440421413",
+   "effectId": "1349503"
+  },
+  {
+   "key": "font:Gallery",
+   "name": "Gallery",
+   "resourceId": "7030677248797577765",
+   "effectId": "1441466"
+  },
+  {
+   "key": "font:Giveny",
+   "name": "Giveny",
+   "resourceId": "7030676531156357645",
+   "effectId": "1441468"
+  },
+  {
+   "key": "font:Grandstander_Regular",
+   "name": "Grandstander-Regular",
+   "resourceId": "7277873129915945509",
+   "effectId": "22621895"
+  },
+  {
+   "key": "font:Gratefulness",
+   "name": "Gratefulness",
+   "resourceId": "7290877195218588216",
+   "effectId": "26148240"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_SC_Bold",
+   "name": "HarmonyOS_Sans_SC_Bold",
+   "resourceId": "7265594890002633272",
+   "effectId": "20374146"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_SC_Medium",
+   "name": "HarmonyOS_Sans_SC_Medium",
+   "resourceId": "7265595177916437050",
+   "effectId": "20374140"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_SC_Regular",
+   "name": "HarmonyOS_Sans_SC_Regular",
+   "resourceId": "7265595305163231781",
+   "effectId": "20374142"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_TC_Bold",
+   "name": "HarmonyOS_Sans_TC_Bold",
+   "resourceId": "7265530043495879226",
+   "effectId": "20356569"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_TC_Light",
+   "name": "HarmonyOS_Sans_TC_Light",
+   "resourceId": "7265530445658329661",
+   "effectId": "20356571"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_TC_Medium",
+   "name": "HarmonyOS_Sans_TC_Medium",
+   "resourceId": "7265530519687795255",
+   "effectId": "20356573"
+  },
+  {
+   "key": "font:HarmonyOS_Sans_TC_Regular",
+   "name": "HarmonyOS_Sans_TC_Regular",
+   "resourceId": "7265530629050077754",
+   "effectId": "20356575"
+  },
+  {
+   "key": "font:HeptaSlab_ExtraBold",
+   "name": "HeptaSlab-ExtraBold",
+   "resourceId": "7277873528643260988",
+   "effectId": "22621893"
+  },
+  {
+   "key": "font:HeptaSlab_Light",
+   "name": "HeptaSlab-Light",
+   "resourceId": "7277873865001275964",
+   "effectId": "22621897"
+  },
+  {
+   "key": "font:Huben",
+   "name": "Huben",
+   "resourceId": "7094914692975432206",
+   "effectId": "1821402"
+  },
+  {
+   "key": "font:Ingram",
+   "name": "Ingram",
+   "resourceId": "7094910999198700040",
+   "effectId": "1821404"
+  },
+  {
+   "key": "font:Integrity",
+   "name": "Integrity",
+   "resourceId": "7290877266458841637",
+   "effectId": "26148241"
+  },
+  {
+   "key": "font:Inter_Black",
+   "name": "Inter-Black",
+   "resourceId": "7314592567717270018",
+   "effectId": "37039685"
+  },
+  {
+   "key": "font:Kanit_Black",
+   "name": "Kanit-Black",
+   "resourceId": "7341281166273548801",
+   "effectId": "48512052"
+  },
+  {
+   "key": "font:Kanit_Regular",
+   "name": "Kanit-Regular",
+   "resourceId": "7341281459799331330",
+   "effectId": "48512024"
+  },
+  {
+   "key": "font:Koulen_Regular",
+   "name": "Koulen-Regular",
+   "resourceId": "7341281656319250945",
+   "effectId": "48512036"
+  },
+  {
+   "key": "font:LXGWWenKai_Bold",
+   "name": "LXGWWenKai-Bold",
+   "resourceId": "7265591538472718903",
+   "effectId": "20373127"
+  },
+  {
+   "key": "font:LXGWWenKai_Light",
+   "name": "LXGWWenKai-Light",
+   "resourceId": "7265592227118715448",
+   "effectId": "20373111"
+  },
+  {
+   "key": "font:LXGWWenKai_Regular",
+   "name": "LXGWWenKai-Regular",
+   "resourceId": "7265591946897265212",
+   "effectId": "20373101"
+  },
+  {
+   "key": "font:Love",
+   "name": "Love",
+   "resourceId": "6766522308593979917",
+   "effectId": "459276"
+  },
+  {
+   "key": "font:Luxury",
+   "name": "Luxury",
+   "resourceId": "7291876268541219329",
+   "effectId": "41472051"
+  },
+  {
+   "key": "font:MiSans_Heavy",
+   "name": "MiSans-Heavy",
+   "resourceId": "7265595579864977980",
+   "effectId": "20374145"
+  },
+  {
+   "key": "font:MiSans_Regular",
+   "name": "MiSans-Regular",
+   "resourceId": "7265596106581479991",
+   "effectId": "20374141"
+  },
+  {
+   "key": "font:Modern",
+   "name": "Modern",
+   "resourceId": "6740498577912500749",
+   "effectId": "349479"
+  },
+  {
+   "key": "font:Nunito",
+   "name": "Nunito",
+   "resourceId": "6807743644842332685",
+   "effectId": "643589"
+  },
+  {
+   "key": "font:OldStandardTT_Regular",
+   "name": "OldStandardTT-Regular",
+   "resourceId": "7277874282493907512",
+   "effectId": "22621894"
+  },
+  {
+   "key": "font:Pacifico_Regular",
+   "name": "Pacifico-Regular",
+   "resourceId": "7312374088477970945",
+   "effectId": "37083032"
+  },
+  {
+   "key": "font:PlayfairDisplay_Bold",
+   "name": "PlayfairDisplay-Bold",
+   "resourceId": "7314592810684912130",
+   "effectId": "41472127"
+  },
+  {
+   "key": "font:Plunct",
+   "name": "Plunct",
+   "resourceId": "7035916496484176421",
+   "effectId": "1459552"
+  },
+  {
+   "key": "font:Polly",
+   "name": "Polly",
+   "resourceId": "7078971156350374431",
+   "effectId": "1648730"
+  },
+  {
+   "key": "font:Poppins_Bold",
+   "name": "Poppins-Bold",
+   "resourceId": "7312373689708712449",
+   "effectId": "41472095"
+  },
+  {
+   "key": "font:Poppins_Regular",
+   "name": "Poppins-Regular",
+   "resourceId": "7202912523383738881",
+   "effectId": "41472101"
+  },
+  {
+   "key": "font:RedHatDisplay_BoldItalic",
+   "name": "RedHatDisplay-BoldItalic",
+   "resourceId": "7341281783637348865",
+   "effectId": "48512032"
+  },
+  {
+   "key": "font:RedHatDisplay_Light",
+   "name": "RedHatDisplay-Light",
+   "resourceId": "7341282109987754497",
+   "effectId": "48512058"
+  },
+  {
+   "key": "font:ResourceHanRoundedCN_Md",
+   "name": "ResourceHanRoundedCN-Md",
+   "resourceId": "7265596408491676197",
+   "effectId": "20374131"
+  },
+  {
+   "key": "font:ResourceHanRoundedCN_Nl",
+   "name": "ResourceHanRoundedCN-Nl",
+   "resourceId": "7265596514955694649",
+   "effectId": "20374148"
+  },
+  {
+   "key": "font:Roboto_BlkCn",
+   "name": "Roboto-BlkCn",
+   "resourceId": "7316424848622752257",
+   "effectId": "37039748"
+  },
+  {
+   "key": "font:SansitaSwashed_Regular",
+   "name": "SansitaSwashed-Regular",
+   "resourceId": "7314592065168347650",
+   "effectId": "37108558"
+  },
+  {
+   "key": "font:SecularOne_Regular",
+   "name": "SecularOne-Regular",
+   "resourceId": "7312374157725929986",
+   "effectId": "37082988"
+  },
+  {
+   "key": "font:Signature",
+   "name": "Signature",
+   "resourceId": "7042230917837885965",
+   "effectId": "1485330"
+  },
+  {
+   "key": "font:Soap",
+   "name": "Soap",
+   "resourceId": "7076269202771808804",
+   "effectId": "1632684"
+  },
+  {
+   "key": "font:Sora_Bold",
+   "name": "Sora-Bold",
+   "resourceId": "7341282687497277953",
+   "effectId": "48511978"
+  },
+  {
+   "key": "font:Sora_Regular",
+   "name": "Sora-Regular",
+   "resourceId": "7341282789431448065",
+   "effectId": "48512020"
+  },
+  {
+   "key": "font:SourceHanSansCN_Bold",
+   "name": "SourceHanSansCN-Bold",
+   "resourceId": "7265596643066516029",
+   "effectId": "20374122"
+  },
+  {
+   "key": "font:SourceHanSansCN_Light",
+   "name": "SourceHanSansCN-Light",
+   "resourceId": "7265596753926165050",
+   "effectId": "20374126"
+  },
+  {
+   "key": "font:SourceHanSansCN_Medium",
+   "name": "SourceHanSansCN-Medium",
+   "resourceId": "7265596846465094199",
+   "effectId": "20374144"
+  },
+  {
+   "key": "font:SourceHanSansCN_Normal",
+   "name": "SourceHanSansCN-Normal",
+   "resourceId": "7265596944867660346",
+   "effectId": "20374137"
+  },
+  {
+   "key": "font:SourceHanSansCN_Regular",
+   "name": "SourceHanSansCN-Regular",
+   "resourceId": "7265597035946971705",
+   "effectId": "20374128"
+  },
+  {
+   "key": "font:SourceHanSansTW_Bold",
+   "name": "SourceHanSansTW-Bold",
+   "resourceId": "7265530703364756026",
+   "effectId": "20356585"
+  },
+  {
+   "key": "font:SourceHanSansTW_Light",
+   "name": "SourceHanSansTW-Light",
+   "resourceId": "7265530900580930085",
+   "effectId": "20356587"
+  },
+  {
+   "key": "font:SourceHanSansTW_Medium",
+   "name": "SourceHanSansTW-Medium",
+   "resourceId": "7265530989479203389",
+   "effectId": "20356589"
+  },
+  {
+   "key": "font:SourceHanSansTW_Normal",
+   "name": "SourceHanSansTW-Normal",
+   "resourceId": "7265531070680928828",
+   "effectId": "20356591"
+  },
+  {
+   "key": "font:SourceHanSansTW_Regular",
+   "name": "SourceHanSansTW-Regular",
+   "resourceId": "7265531198548480568",
+   "effectId": "20356593"
+  },
+  {
+   "key": "font:SourceHanSerifCN_Light",
+   "name": "SourceHanSerifCN-Light",
+   "resourceId": "7265597259708895803",
+   "effectId": "20374143"
+  },
+  {
+   "key": "font:SourceHanSerifCN_Medium",
+   "name": "SourceHanSerifCN-Medium",
+   "resourceId": "7265597365539574329",
+   "effectId": "20374123"
+  },
+  {
+   "key": "font:SourceHanSerifCN_Regular",
+   "name": "SourceHanSerifCN-Regular",
+   "resourceId": "7265597449262076474",
+   "effectId": "20374152"
+  },
+  {
+   "key": "font:SourceHanSerifCN_SemiBold",
+   "name": "SourceHanSerifCN-SemiBold",
+   "resourceId": "7265598654294004281",
+   "effectId": "20374118"
+  },
+  {
+   "key": "font:SourceHanSerifTW_Bold",
+   "name": "SourceHanSerifTW-Bold",
+   "resourceId": "7265534770845585980",
+   "effectId": "20356595"
+  },
+  {
+   "key": "font:SourceHanSerifTW_Light",
+   "name": "SourceHanSerifTW-Light",
+   "resourceId": "7265535017625850429",
+   "effectId": "20356597"
+  },
+  {
+   "key": "font:SourceHanSerifTW_Medium",
+   "name": "SourceHanSerifTW-Medium",
+   "resourceId": "7265535154775396919",
+   "effectId": "20356599"
+  },
+  {
+   "key": "font:SourceHanSerifTW_Regular",
+   "name": "SourceHanSerifTW-Regular",
+   "resourceId": "7265535307322233399",
+   "effectId": "20356601"
+  },
+  {
+   "key": "font:SourceHanSerifTW_SemiBold",
+   "name": "SourceHanSerifTW-SemiBold",
+   "resourceId": "7265535436594876984",
+   "effectId": "20356603"
+  },
+  {
+   "key": "font:Staatliches_Regular",
+   "name": "Staatliches-Regular",
+   "resourceId": "7312373990083793409",
+   "effectId": "37083204"
+  },
+  {
+   "key": "font:Sunset",
+   "name": "Sunset",
+   "resourceId": "6807743703436759566",
+   "effectId": "643591"
+  },
+  {
+   "key": "font:Thrive",
+   "name": "Thrive",
+   "resourceId": "7290877082660246071",
+   "effectId": "26148239"
+  },
+  {
+   "key": "font:Thunder",
+   "name": "Thunder",
+   "resourceId": "7050422198724465189",
+   "effectId": "1511612"
+  },
+  {
+   "key": "font:Tronica",
+   "name": "Tronica",
+   "resourceId": "7094911278426100238",
+   "effectId": "1821403"
+  },
+  {
+   "key": "font:Vintage",
+   "name": "Vintage",
+   "resourceId": "6740438522861195789",
+   "effectId": "349327"
+  },
+  {
+   "key": "font:ZY_Dexterous",
+   "name": "ZY Dexterous",
+   "resourceId": "7320169657841750529",
+   "effectId": "38698692"
+  },
+  {
+   "key": "font:ZY_Earnest",
+   "name": "ZY Earnest",
+   "resourceId": "7322744268987044354",
+   "effectId": "39631837"
+  },
+  {
+   "key": "font:ZY_Vigorous",
+   "name": "ZY Vigorous",
+   "resourceId": "7322372193738822145",
+   "effectId": "39444804"
+  },
+  {
+   "key": "font:ZY_Vigorous_Medium",
+   "name": "ZY Vigorous-Medium",
+   "resourceId": "7324166831881589249",
+   "effectId": "40250732"
+  },
+  {
+   "key": "font:ZYLantastic",
+   "name": "ZYLantastic",
+   "resourceId": "7290485139908334138",
+   "effectId": "26013698"
+  },
+  {
+   "key": "font:ZYLullaby",
+   "name": "ZYLullaby",
+   "resourceId": "7290485359744389691",
+   "effectId": "26013697"
+  },
+  {
+   "key": "font:ZYSilhouette",
+   "name": "ZYSilhouette",
+   "resourceId": "7290485464341942840",
+   "effectId": "26013700"
+  },
+  {
+   "key": "font:ZYWitty",
+   "name": "ZYWitty",
+   "resourceId": "7290485545237484069",
+   "effectId": "26013699"
+  },
+  {
+   "key": "font:Zapfino",
+   "name": "Zapfino",
+   "resourceId": "7076271146110292494",
+   "effectId": "1632681"
+  },
+  {
+   "key": "font:中秀体",
+   "name": "中秀体",
+   "resourceId": "6917512631515353607",
+   "effectId": "1014410"
+  },
+  {
+   "key": "font:今宋体",
+   "name": "今宋体",
+   "resourceId": "7216598549809599032",
+   "effectId": "11443544"
+  },
+  {
+   "key": "font:仓耳周珂正大榜书",
+   "name": "仓耳周珂正大榜书",
+   "resourceId": "7265577040110162492",
+   "effectId": "20373112"
+  },
+  {
+   "key": "font:优设标题黑",
+   "name": "优设标题黑",
+   "resourceId": "7068207165277737502",
+   "effectId": "1588336"
+  },
+  {
+   "key": "font:俊雅体",
+   "name": "俊雅体",
+   "resourceId": "7078971008769593887",
+   "effectId": "1648731"
+  },
+  {
+   "key": "font:元气泡泡体",
+   "name": "元气泡泡体",
+   "resourceId": "7203664981080937021",
+   "effectId": "9898775"
+  },
+  {
+   "key": "font:元瑶体",
+   "name": "元瑶体",
+   "resourceId": "7290447082886795832",
+   "effectId": "25999023"
+  },
+  {
+   "key": "font:先锋体",
+   "name": "先锋体",
+   "resourceId": "7043775345333375519",
+   "effectId": "1488720"
+  },
+  {
+   "key": "font:兰亭圆",
+   "name": "兰亭圆",
+   "resourceId": "7173608955527041567",
+   "effectId": "6949825"
+  },
+  {
+   "key": "font:凌东齐伋体_combo",
+   "name": "凌东齐伋体-combo",
+   "resourceId": "7265611544820453948",
+   "effectId": "20379306"
+  },
+  {
+   "key": "font:凌东齐伋体_fallback",
+   "name": "凌东齐伋体-fallback",
+   "resourceId": "7265611310132367931",
+   "effectId": "20379309"
+  },
+  {
+   "key": "font:匹喏曹",
+   "name": "匹喏曹",
+   "resourceId": "7043773350555947551",
+   "effectId": "1488716"
+  },
+  {
+   "key": "font:半梦体",
+   "name": "半梦体",
+   "resourceId": "7290439421625635385",
+   "effectId": "25999018"
+  },
+  {
+   "key": "font:卡酷体",
+   "name": "卡酷体",
+   "resourceId": "7045187669847970341",
+   "effectId": "1494864"
+  },
+  {
+   "key": "font:古典体",
+   "name": "古典体",
+   "resourceId": "7035911487646339598",
+   "effectId": "1459456"
+  },
+  {
+   "key": "font:古印宋简",
+   "name": "古印宋简",
+   "resourceId": "7216598368791827002",
+   "effectId": "11443545"
+  },
+  {
+   "key": "font:古雅体",
+   "name": "古雅体",
+   "resourceId": "7025895760583463438",
+   "effectId": "1425152"
+  },
+  {
+   "key": "font:古风小楷",
+   "name": "古风小楷",
+   "resourceId": "7216598671016596029",
+   "effectId": "11443543"
+  },
+  {
+   "key": "font:台北黑体_Light",
+   "name": "台北黑体-Light",
+   "resourceId": "7265536169083933242",
+   "effectId": "20356619"
+  },
+  {
+   "key": "font:台北黑体_Regular",
+   "name": "台北黑体-Regular",
+   "resourceId": "7265536307932172861",
+   "effectId": "20356621"
+  },
+  {
+   "key": "font:后现代体",
+   "name": "后现代体",
+   "resourceId": "6740435494053614093",
+   "effectId": "349307"
+  },
+  {
+   "key": "font:喜悦体",
+   "name": "喜悦体",
+   "resourceId": "7045187886924173861",
+   "effectId": "1494856"
+  },
+  {
+   "key": "font:嘉木体",
+   "name": "嘉木体",
+   "resourceId": "7290443820041245241",
+   "effectId": "25999016"
+  },
+  {
+   "key": "font:圆体",
+   "name": "圆体",
+   "resourceId": "6740436583247254029",
+   "effectId": "349313"
+  },
+  {
+   "key": "font:基础像素",
+   "name": "基础像素",
+   "resourceId": "7203638484752405049",
+   "effectId": "9893377"
+  },
+  {
+   "key": "font:墩墩体",
+   "name": "墩墩体",
+   "resourceId": "7043772438898807304",
+   "effectId": "1488712"
+  },
+  {
+   "key": "font:大字报",
+   "name": "大字报",
+   "resourceId": "7054126026267300382",
+   "effectId": "1530068"
+  },
+  {
+   "key": "font:大梁体",
+   "name": "大梁体",
+   "resourceId": "7057028912252981791",
+   "effectId": "1542202"
+  },
+  {
+   "key": "font:妙黑体",
+   "name": "妙黑体",
+   "resourceId": "7203638484756599333",
+   "effectId": "9893375"
+  },
+  {
+   "key": "font:字制区喜脉体",
+   "name": "字制区喜脉体",
+   "resourceId": "7391765808835203647",
+   "effectId": "75248650"
+  },
+  {
+   "key": "font:孤月体",
+   "name": "孤月体",
+   "resourceId": "7290441418395357754",
+   "effectId": "25999015"
+  },
+  {
+   "key": "font:宋体",
+   "name": "宋体",
+   "resourceId": "6740513279296147982",
+   "effectId": "349517"
+  },
+  {
+   "key": "font:小薇体",
+   "name": "小薇体",
+   "resourceId": "7265594602311127607",
+   "effectId": "20373097"
+  },
+  {
+   "key": "font:尔雅新大黑",
+   "name": "尔雅新大黑",
+   "resourceId": "7217732136894206501",
+   "effectId": "11593555"
+  },
+  {
+   "key": "font:峰骨体",
+   "name": "峰骨体",
+   "resourceId": "7054126189211816462",
+   "effectId": "1530066"
+  },
+  {
+   "key": "font:幼萱体",
+   "name": "幼萱体",
+   "resourceId": "7290446812442268217",
+   "effectId": "25998999"
+  },
+  {
+   "key": "font:得意黑",
+   "name": "得意黑",
+   "resourceId": "7399865900821647935",
+   "effectId": "77844112"
+  },
+  {
+   "key": "font:快乐体",
+   "name": "快乐体",
+   "resourceId": "6740499472523989512",
+   "effectId": "349463"
+  },
+  {
+   "key": "font:快速体",
+   "name": "快速体",
+   "resourceId": "7197366121069023804",
+   "effectId": "9182766"
+  },
+  {
+   "key": "font:思源中宋",
+   "name": "思源中宋",
+   "resourceId": "6807743192671195655",
+   "effectId": "643579"
+  },
+  {
+   "key": "font:思源粗宋",
+   "name": "思源粗宋",
+   "resourceId": "6807742980271641102",
+   "effectId": "643575"
+  },
+  {
+   "key": "font:悠悠然",
+   "name": "悠悠然",
+   "resourceId": "7081924596999393805",
+   "effectId": "1665070"
+  },
+  {
+   "key": "font:悦妍体",
+   "name": "悦妍体",
+   "resourceId": "7290447167821451813",
+   "effectId": "25998984"
+  },
+  {
+   "key": "font:惊鸿体",
+   "name": "惊鸿体",
+   "resourceId": "7203638484756599356",
+   "effectId": "9893376"
+  },
+  {
+   "key": "font:抖音美好体",
+   "name": "抖音美好体",
+   "resourceId": "7244518590332801592",
+   "effectId": "15332487"
+  },
+  {
+   "key": "font:招牌体",
+   "name": "招牌体",
+   "resourceId": "7035914068053463565",
+   "effectId": "1459526"
+  },
+  {
+   "key": "font:挥墨体",
+   "name": "挥墨体",
+   "resourceId": "7037018943218782757",
+   "effectId": "1464398"
+  },
+  {
+   "key": "font:文研体",
+   "name": "文研体",
+   "resourceId": "6990293257540342302",
+   "effectId": "1203468"
+  },
+  {
+   "key": "font:文艺繁体",
+   "name": "文艺繁体",
+   "resourceId": "6740437797456318983",
+   "effectId": "349321"
+  },
+  {
+   "key": "font:文轩体",
+   "name": "文轩体",
+   "resourceId": "7290445778273702455",
+   "effectId": "25998976"
+  },
+  {
+   "key": "font:文雅体",
+   "name": "文雅体",
+   "resourceId": "7068208151488631309",
+   "effectId": "1588334"
+  },
+  {
+   "key": "font:新青年体",
+   "name": "新青年体",
+   "resourceId": "6740435892441190919",
+   "effectId": "349309"
+  },
+  {
+   "key": "font:方糖体",
+   "name": "方糖体",
+   "resourceId": "7037017159280628231",
+   "effectId": "1464396"
+  },
+  {
+   "key": "font:无界黑",
+   "name": "无界黑",
+   "resourceId": "7203638485670957629",
+   "effectId": "9893370"
+  },
+  {
+   "key": "font:日式标题",
+   "name": "日式标题",
+   "resourceId": "7081925137355772453",
+   "effectId": "1665068"
+  },
+  {
+   "key": "font:星光体",
+   "name": "星光体",
+   "resourceId": "7216598789103030821",
+   "effectId": "11443542"
+  },
+  {
+   "key": "font:有猫在",
+   "name": "有猫在",
+   "resourceId": "6766524065151717901",
+   "effectId": "459290"
+  },
+  {
+   "key": "font:李李体",
+   "name": "李李体",
+   "resourceId": "7203638484752405053",
+   "effectId": "9893380"
+  },
+  {
+   "key": "font:极简拼音",
+   "name": "极简拼音",
+   "resourceId": "7070430470667768333",
+   "effectId": "1600484"
+  },
+  {
+   "key": "font:梅雨煎茶",
+   "name": "梅雨煎茶",
+   "resourceId": "7081925245099053604",
+   "effectId": "1665067"
+  },
+  {
+   "key": "font:梦桃体",
+   "name": "梦桃体",
+   "resourceId": "7290444545689391653",
+   "effectId": "25998998"
+  },
+  {
+   "key": "font:楚辰体",
+   "name": "楚辰体",
+   "resourceId": "7070430593925779981",
+   "effectId": "1600482"
+  },
+  {
+   "key": "font:欣然体",
+   "name": "欣然体",
+   "resourceId": "7068531082265629197",
+   "effectId": "1589146"
+  },
+  {
+   "key": "font:毡笔体",
+   "name": "毡笔体",
+   "resourceId": "7035924520854622757",
+   "effectId": "1459716"
+  },
+  {
+   "key": "font:汇文明朝体",
+   "name": "汇文明朝体",
+   "resourceId": "7444913491762221577",
+   "effectId": "95241741"
+  },
+  {
+   "key": "font:汉仪英雄体",
+   "name": "汉仪英雄体",
+   "resourceId": "6740499052644798984",
+   "effectId": "349471"
+  },
+  {
+   "key": "font:江户招牌",
+   "name": "江户招牌",
+   "resourceId": "7080096840875512334",
+   "effectId": "1654205"
+  },
+  {
+   "key": "font:江湖体",
+   "name": "江湖体",
+   "resourceId": "7080097079397192228",
+   "effectId": "1654203"
+  },
+  {
+   "key": "font:油漆体",
+   "name": "油漆体",
+   "resourceId": "7035906361040835079",
+   "effectId": "1459392"
+  },
+  {
+   "key": "font:海岛森林_全字符",
+   "name": "海岛森林-全字符",
+   "resourceId": "7445240658693984805",
+   "effectId": "95365506"
+  },
+  {
+   "key": "font:清刻本悦",
+   "name": "清刻本悦",
+   "resourceId": "7086429206543864350",
+   "effectId": "1698068"
+  },
+  {
+   "key": "font:温柔体",
+   "name": "温柔体",
+   "resourceId": "7050009415155454500",
+   "effectId": "1511616"
+  },
+  {
+   "key": "font:港风繁体",
+   "name": "港风繁体",
+   "resourceId": "6740438140432945675",
+   "effectId": "349323"
+  },
+  {
+   "key": "font:游园体",
+   "name": "游园体",
+   "resourceId": "7290446760739082789",
+   "effectId": "25998988"
+  },
+  {
+   "key": "font:漫语体",
+   "name": "漫语体",
+   "resourceId": "7081925440264213000",
+   "effectId": "1665066"
+  },
+  {
+   "key": "font:点宋体",
+   "name": "点宋体",
+   "resourceId": "7080096967543493150",
+   "effectId": "1654204"
+  },
+  {
+   "key": "font:烈金体",
+   "name": "烈金体",
+   "resourceId": "7043773114546655781",
+   "effectId": "1488714"
+  },
+  {
+   "key": "font:烟波宋",
+   "name": "烟波宋",
+   "resourceId": "7068531367386026526",
+   "effectId": "1589144"
+  },
+  {
+   "key": "font:特黑体",
+   "name": "特黑体",
+   "resourceId": "6740439840254333443",
+   "effectId": "349329"
+  },
+  {
+   "key": "font:琉璃宋",
+   "name": "琉璃宋",
+   "resourceId": "7020719089999942157",
+   "effectId": "1402720"
+  },
+  {
+   "key": "font:瑞意宋",
+   "name": "瑞意宋",
+   "resourceId": "7130447431891685895",
+   "effectId": "3997461"
+  },
+  {
+   "key": "font:瑶蝶体",
+   "name": "瑶蝶体",
+   "resourceId": "7290446536050217532",
+   "effectId": "25998987"
+  },
+  {
+   "key": "font:甜甜圈",
+   "name": "甜甜圈",
+   "resourceId": "7130634783163421215",
+   "effectId": "4009729"
+  },
+  {
+   "key": "font:目光体",
+   "name": "目光体",
+   "resourceId": "7035921361348334117",
+   "effectId": "1459640"
+  },
+  {
+   "key": "font:真言体",
+   "name": "真言体",
+   "resourceId": "7003588300720050696",
+   "effectId": "1349505"
+  },
+  {
+   "key": "font:研宋体",
+   "name": "研宋体",
+   "resourceId": "7130644288047682085",
+   "effectId": "4010355"
+  },
+  {
+   "key": "font:禅影体",
+   "name": "禅影体",
+   "resourceId": "7278963576167993916",
+   "effectId": "22902355"
+  },
+  {
+   "key": "font:童趣体",
+   "name": "童趣体",
+   "resourceId": "7035888265290846756",
+   "effectId": "1459176"
+  },
+  {
+   "key": "font:简中圆",
+   "name": "简中圆",
+   "resourceId": "7050009066717844005",
+   "effectId": "1511618"
+  },
+  {
+   "key": "font:糯米团",
+   "name": "糯米团",
+   "resourceId": "6934225430266253837",
+   "effectId": "1053146"
+  },
+  {
+   "key": "font:纯真体",
+   "name": "纯真体",
+   "resourceId": "7045185581772444174",
+   "effectId": "1494870"
+  },
+  {
+   "key": "font:细体",
+   "name": "细体",
+   "resourceId": "6740511815358222859",
+   "effectId": "349521"
+  },
+  {
+   "key": "font:经典雅黑",
+   "name": "经典雅黑",
+   "resourceId": "7043775037559542279",
+   "effectId": "1488718"
+  },
+  {
+   "key": "font:综艺字",
+   "name": "综艺字",
+   "resourceId": "7130642664080282149",
+   "effectId": "4010283"
+  },
+  {
+   "key": "font:美佳体",
+   "name": "美佳体",
+   "resourceId": "7203665054338650685",
+   "effectId": "9898774"
+  },
+  {
+   "key": "font:聚珍体",
+   "name": "聚珍体",
+   "resourceId": "7203638484752405051",
+   "effectId": "9893381"
+  },
+  {
+   "key": "font:芋圆体",
+   "name": "芋圆体",
+   "resourceId": "7039989971796628005",
+   "effectId": "1478272"
+  },
+  {
+   "key": "font:若烟体",
+   "name": "若烟体",
+   "resourceId": "7290445344557503033",
+   "effectId": "25999000"
+  },
+  {
+   "key": "font:荔枝体",
+   "name": "荔枝体",
+   "resourceId": "6740498118342611464",
+   "effectId": "349483"
+  },
+  {
+   "key": "font:萌趣体",
+   "name": "萌趣体",
+   "resourceId": "7045186231122006535",
+   "effectId": "1494868"
+  },
+  {
+   "key": "font:蒹葭体",
+   "name": "蒹葭体",
+   "resourceId": "7290443923556667959",
+   "effectId": "25999014"
+  },
+  {
+   "key": "font:薯条少年",
+   "name": "薯条少年",
+   "resourceId": "7068530728467698213",
+   "effectId": "1589148"
+  },
+  {
+   "key": "font:蝉影隶书",
+   "name": "蝉影隶书",
+   "resourceId": "7045186520738697742",
+   "effectId": "1494867"
+  },
+  {
+   "key": "font:装甲明朝",
+   "name": "装甲明朝",
+   "resourceId": "7265536455655559739",
+   "effectId": "20356625"
+  },
+  {
+   "key": "font:谷秋体",
+   "name": "谷秋体",
+   "resourceId": "7290442742822343205",
+   "effectId": "25999008"
+  },
+  {
+   "key": "font:超重要体",
+   "name": "超重要体",
+   "resourceId": "7203638484752405048",
+   "effectId": "9893378"
+  },
+  {
+   "key": "font:轻吟体",
+   "name": "轻吟体",
+   "resourceId": "7035927184275411464",
+   "effectId": "1459730"
+  },
+  {
+   "key": "font:追光体",
+   "name": "追光体",
+   "resourceId": "7203638485666763325",
+   "effectId": "9893371"
+  },
+  {
+   "key": "font:逸致拼音",
+   "name": "逸致拼音",
+   "resourceId": "7070430706689643038",
+   "effectId": "1600480"
+  },
+  {
+   "key": "font:金陵体",
+   "name": "金陵体",
+   "resourceId": "7086699209738424840",
+   "effectId": "1698067"
+  },
+  {
+   "key": "font:锦瑟体",
+   "name": "锦瑟体",
+   "resourceId": "7290443998345302586",
+   "effectId": "25999022"
+  },
+  {
+   "key": "font:雁兰体",
+   "name": "雁兰体",
+   "resourceId": "7290446084780855867",
+   "effectId": "25998990"
+  },
+  {
+   "key": "font:雅酷黑简",
+   "name": "雅酷黑简",
+   "resourceId": "7130640934366089758",
+   "effectId": "4010137"
+  },
+  {
+   "key": "font:霸燃手书",
+   "name": "霸燃手书",
+   "resourceId": "7045187409960505886",
+   "effectId": "1494865"
+  },
+  {
+   "key": "font:青松体",
+   "name": "青松体",
+   "resourceId": "7290444911940211237",
+   "effectId": "25998985"
+  },
+  {
+   "key": "font:风雅宋",
+   "name": "风雅宋",
+   "resourceId": "7208056673317950011",
+   "effectId": "10379505"
+  },
+  {
+   "key": "font:飒爽手写",
+   "name": "飒爽手写",
+   "resourceId": "7054125855676568095",
+   "effectId": "1530070"
+  },
+  {
+   "key": "font:飞扬行书",
+   "name": "飞扬行书",
+   "resourceId": "7035922620969128479",
+   "effectId": "1459678"
+  },
+  {
+   "key": "font:飞驰体",
+   "name": "飞驰体",
+   "resourceId": "7045186745100407310",
+   "effectId": "1494866"
+  },
+  {
+   "key": "font:高字标志黑",
+   "name": "高字标志黑",
+   "resourceId": "7268259518427959866",
+   "effectId": "20885841"
+  },
+  {
+   "key": "font:高字湘黑体",
+   "name": "高字湘黑体",
+   "resourceId": "7268259657167147577",
+   "effectId": "20885842"
+  },
+  {
+   "key": "font:黄令东齐伋复刻体",
+   "name": "黄令东齐伋复刻体",
+   "resourceId": "7265535655105532476",
+   "effectId": "20356605"
+  },
+  {
+   "key": "font:黄金时代",
+   "name": "黄金时代",
+   "resourceId": "7050010418932093471",
+   "effectId": "1511614"
+  },
+  {
+   "key": "font:黑糖体",
+   "name": "黑糖体",
+   "resourceId": "7070430083919385119",
+   "effectId": "1600490"
+  },
+  {
+   "key": "font:默陌手写",
+   "name": "默陌手写",
+   "resourceId": "7025886295524119053",
+   "effectId": "1424938"
+  },
+  {
+   "key": "font:아기",
+   "name": "아기",
+   "resourceId": "6808056941458231815",
+   "effectId": "645451"
+  },
+  {
+   "key": "font:ｾﾘﾌ太字",
+   "name": "ｾﾘﾌ太字",
+   "resourceId": "7020729846334493215",
+   "effectId": "1402800"
+  }
+ ],
+ "audioEffects": [
+  {
+   "key": "voice:Big_House",
+   "name": "Big House",
+   "resourceId": "7350559836590838274",
+   "effectId": "8954C5C2-A0BB-4915-8CB2-B422445DCB71",
+   "params": [
+    {
+     "name": "strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Low",
+   "name": "Low",
+   "resourceId": "7021052731091587586",
+   "effectId": "4D23A0EA-5E4B-4B6A-8CE7-E3B0ADAFBCE1",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.375,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 0.25,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Energetic",
+   "name": "Energetic",
+   "resourceId": "7320193885114733057",
+   "effectId": "FA559CAA-D9AA-443B-9D39-392B43D2DB02",
+   "params": [
+    {
+     "name": "Intensity",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:High",
+   "name": "High",
+   "resourceId": "7021052551755731457",
+   "effectId": "E663A5D0-A024-4DED-8F0D-DA6D70A9F50C",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.834,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 0.334,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Low_Battery",
+   "name": "Low Battery",
+   "resourceId": "7021052694370456065",
+   "effectId": "3FB0AA17-B7E8-4820-86A2-0A34E3F2F881",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Tremble",
+   "name": "Tremble",
+   "resourceId": "7021052770924892674",
+   "effectId": "4AEE9A06-71E0-4188-A87E-A161DDB80F4A",
+   "params": [
+    {
+     "name": "change_voice_param_frequency",
+     "default": 0.714,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_width",
+     "default": 0.905,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Electronic",
+   "name": "Electronic",
+   "resourceId": "7021052717204247042",
+   "effectId": "0285BDC4-794F-48D0-A8BD-78B248FDE822",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Sweet",
+   "name": "Sweet",
+   "resourceId": "7320193577613529602",
+   "effectId": "2CD71FC4-7B4E-4E53-B337-32173184F480",
+   "params": [
+    {
+     "name": "strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Vinyl",
+   "name": "Vinyl",
+   "resourceId": "7025484451710767618",
+   "effectId": "6D42DEB5-D9DE-479F-955C-9F63C3B88F06",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_noise",
+     "default": 0.743,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Mic_Hog",
+   "name": "Mic Hog",
+   "resourceId": "7021052785101640194",
+   "effectId": "9A48AB2D-B527-4DF0-8512-058819047877",
+   "params": [
+    {
+     "name": "change_voice_param_room",
+     "default": 0.052,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_strength",
+     "default": 0.45,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:LoFi",
+   "name": "Lo-Fi",
+   "resourceId": "7025484400313766402",
+   "effectId": "1C8426BF-AC3B-4F90-B145-CA712BD486D3",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Megaphone",
+   "name": "Megaphone",
+   "resourceId": "7021052620592648705",
+   "effectId": "8A5CF5B8-0959-4E8A-8CC5-AD17BA176D89",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Echo",
+   "name": "Echo",
+   "resourceId": "7021052523762946561",
+   "effectId": "83B7B5D7-B539-4FAA-8CF3-3318394C9278",
+   "params": [
+    {
+     "name": "change_voice_param_quantity",
+     "default": 0.8,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_strength",
+     "default": 0.762,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Synth",
+   "name": "Synth",
+   "resourceId": "7021052503919694337",
+   "effectId": "450DE367-AD03-4D06-B635-C947161AAA8E",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voice:Deep",
+   "name": "Deep",
+   "resourceId": "7021052537344102913",
+   "effectId": "188C5140-E4AC-41A5-B42A-901ACAEF1B62",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.834,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voicechar:Fussy_male",
+   "name": "Fussy male",
+   "resourceId": "7337197310696231425",
+   "effectId": "00C65F8A-44A7-4B17-8F39-93464E72823D",
+   "params": []
+  },
+  {
+   "key": "voicechar:Bestie",
+   "name": "Bestie",
+   "resourceId": "7252272084292735489",
+   "effectId": "B9B3885C-BF7D-4B5C-9545-B0CD3218F292",
+   "params": []
+  },
+  {
+   "key": "voicechar:Queen",
+   "name": "Queen",
+   "resourceId": "7337197136242545153",
+   "effectId": "17A7F413-C044-4F1F-9644-1337686BE406",
+   "params": []
+  },
+  {
+   "key": "voicechar:Squirrel",
+   "name": "Squirrel",
+   "resourceId": "7338257533796094466",
+   "effectId": "76668599-E132-42DF-99F8-6F086B3B56E9",
+   "params": [
+    {
+     "name": "strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voicechar:Distorted",
+   "name": "Distorted",
+   "resourceId": "7021052602091573761",
+   "effectId": "F995614C-D100-481D-A708-59829794EF3E",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.65,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 0.78,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voicechar:Chipmunk",
+   "name": "Chipmunk",
+   "resourceId": "7021052742021943810",
+   "effectId": "B5C8BB3C-7765-4572-B8B9-9071A903D899",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.5,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 0.5,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voicechar:Trickster",
+   "name": "Trickster",
+   "resourceId": "7254407946195440130",
+   "effectId": "11F394B0-E601-4DD5-BBEA-76A8CADE222A",
+   "params": []
+  },
+  {
+   "key": "voicechar:Elf",
+   "name": "Elf",
+   "resourceId": "7021052754512581122",
+   "effectId": "EF781DEC-265B-4B6D-A68E-5EDC75DDCA84",
+   "params": [
+    {
+     "name": "change_voice_param_pitch",
+     "default": 0.75,
+     "min": 0,
+     "max": 1
+    },
+    {
+     "name": "change_voice_param_timbre",
+     "default": 0.6,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "voicechar:Elfy",
+   "name": "Elfy",
+   "resourceId": "7311544785477571074",
+   "effectId": "58E4D6DE-5D7A-42C8-BE16-1AFF43666512",
+   "params": []
+  },
+  {
+   "key": "voicechar:Santa",
+   "name": "Santa",
+   "resourceId": "7311544442723242497",
+   "effectId": "8E8A0DA9-1267-41E6-AFA4-20B2A4171BA4",
+   "params": []
+  },
+  {
+   "key": "voicechar:Jessie",
+   "name": "Jessie",
+   "resourceId": "7254408415026352642",
+   "effectId": "F3EBF9DB-195D-4531-94A8-F52964DB0C83",
+   "params": []
+  },
+  {
+   "key": "voicechar:Good_Guy",
+   "name": "Good Guy",
+   "resourceId": "7259231960889823746",
+   "effectId": "27D9D7EC-BFF2-4481-92D0-40E3CBF9C2FB",
+   "params": []
+  },
+  {
+   "key": "voicechar:Robot",
+   "name": "Robot",
+   "resourceId": "7021052669863137794",
+   "effectId": "DD71C5CB-683A-4FFA-BEAA-33D568333486",
+   "params": [
+    {
+     "name": "change_voice_param_strength",
+     "default": 1,
+     "min": 0,
+     "max": 1
+    }
+   ]
+  },
+  {
+   "key": "song:Folk",
+   "name": "Folk",
+   "resourceId": "7413437147539164421",
+   "effectId": "9A9C3804-5241-44E9-AF56-1BE8271083F2",
+   "params": []
+  }
  ]
 };

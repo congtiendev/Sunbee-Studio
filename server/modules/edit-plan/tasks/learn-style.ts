@@ -1,4 +1,4 @@
-import { defaultModelFor } from "../../../../shared/script-cost-estimate.js";
+import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
 import type { RevealAnimation } from "../../../../shared/edit-recipe.js";
 import { SKILL_GUIDE_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
 import type { AiEffort, ProviderKey } from "../../../services/ai/providers/index.js";
@@ -35,7 +35,7 @@ export interface LearnStyleOutput {
   effects: string[];
 }
 
-const ANIMATION = { type: "string", enum: ["none", "pop", "fade"] } as const;
+const ANIMATION = { type: "string", enum: ["none", "pop", "fade", "rise", "settle"] } as const;
 
 const SCHEMA = {
   type: "object",
@@ -70,7 +70,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "Bạn là biên tập viên dựng phim phân tích PHONG CÁCH DỰNG của một video mẫu, để một hệ thống dựng tự động làm ra video MỚI (chủ đề khác) có cùng cảm giác dựng. Bạn được cho: các SỐ ĐO bằng máy (chính xác, tin tuyệt đối) và vài TẤM GHÉP KHUNG HÌNH (mỗi tấm có chú thích nói nó cho thấy gì).\n" +
   "Chỉ quan tâm CÁCH DỰNG, không quan tâm nội dung: máy quay đứng yên hay di chuyển (so các khung trong cùng một shot: khung hình dịch/phóng to dần = có chuyển động máy; chỉ có phần tử mới xuất hiện còn mọi thứ đứng yên = máy tĩnh); mỗi shot được dựng ra sao (cả bố cục có sẵn từ đầu, hay các phần tử xuất hiện dần); phần tử mới vào khung bằng hiệu ứng gì (bật ra từ nhỏ phóng to = pop, hiện mờ dần = fade, xuất hiện ngay = none) và mất bao nhiêu khung (30 khung = 1 giây); chữ/tiêu đề hiện ra thế nào; chuyển shot là cắt thẳng hay có chuyển cảnh; có phụ đề lời thoại in trên hình không (chữ trên hình là tiêu đề/nhãn thì KHÔNG tính là phụ đề); các hiệu ứng đặc biệt khác (montage nhanh, xoay, rung, flash...).\n" +
   "Số đo dùng như sau: số lần 'hiện thêm' mỗi phút cao (≥ 4) nghĩa là shot được dựng dần; tỉ lệ điểm cắt rơi vào quãng nghỉ của giọng cao hơn hẳn mức ngẫu nhiên nghĩa là chỉ cắt giữa câu; có nhạc nền chạy dưới giọng và mức chênh của nó so với giọng.\n" +
-  "editingGuide: viết bằng tiếng Việt, gạch đầu dòng MỆNH LỆNH làm theo được, có tần suất (luôn/thường/đôi khi), dùng cho AI khi chia kịch bản mới thành cảnh, shot và tài nguyên hình: máy quay; độ dài shot và nhịp (dùng đúng số đo); cách dựng một shot (bố cục, cái gì xuất hiện dần, thứ tự); hiệu ứng xuất hiện; chữ trên hình; chuyển cảnh; khi nào cắt; âm thanh (nhạc nền, hiệu ứng âm). Không mô tả nội dung video mẫu.\n" +
+  "editingGuide: viết bằng tiếng Việt, gạch đầu dòng MỆNH LỆNH làm theo được, có tần suất (luôn/thường/đôi khi), dùng cho AI khi chia kịch bản mới thành cảnh, shot và tài nguyên (hình hoặc clip): máy quay; độ dài shot và nhịp (dùng đúng số đo); cách dựng một shot (bố cục, cái gì xuất hiện dần, thứ tự); hiệu ứng xuất hiện; chữ trên hình; chuyển cảnh; khi nào cắt; âm thanh (nhạc nền, hiệu ứng âm). Không mô tả nội dung video mẫu.\n" +
   "summary: 2–4 câu tiếng Việt tóm tắt phong cách cho người dùng đọc. revealLeadMs: khoảng cách từ điểm cắt tới lúc phần tử đầu tiên bật ra (ms). Trả về đúng JSON theo schema.";
 
 function describeMeasurements(m: VideoMeasurements): string {
@@ -115,7 +115,7 @@ export const learnStyleTask = defineTask<LearnStyleInput, LearnStyleOutput>({
       .join("\n\n");
     const result = await providerFor(ctx, input.provider).generateStructured<LearnStyleOutput>({
       maxTokens: SKILL_GUIDE_OUTPUT_TOKENS,
-      model: input.model ?? defaultModelFor(input.provider),
+      model: input.model ?? writingModelFor(input.provider),
       effort: input.effort ?? "medium",
       system: promptOf(ctx, this, "system"),
       text,

@@ -1,5 +1,5 @@
-import type { CameraMovement } from "../../../shared/types.js";
-import type { ClipTransform, TimelineKeyframe } from "../../../shared/timeline.js";
+import type { AssetBox, CameraMovement } from "../../../shared/types.js";
+import { ease, type ClipTransform, type TimelineKeyframe, type VisualClip } from "../../../shared/timeline.js";
 
 /**
  * Where a cutout sits and how the camera moves — the numeric half of the
@@ -283,6 +283,211 @@ export function driftKnots(durationMs: number, gain: number): CameraKnot[] {
   ];
 }
 
+/**
+ * A push-in toward a point (the shot's subject): fast at first, easing out by
+ * `pushMs`, then a slow creep to the end — the "zoom in on the Earth" before
+ * anything else comes on. The point stays where it is on screen while the
+ * frame grows around it (and the frame stays covered: the point is inside it).
+ */
+export function pushInKnots(
+  durationMs: number,
+  target: { x: number; y: number },
+  gain: number,
+  pushMs: number,
+): CameraKnot[] {
+  const at = (s: number) => ({ s, cx: target.x * (1 - s), cy: target.y * (1 - s) });
+  const push = Math.min(durationMs, pushMs);
+  return [
+    { atMs: 0, ...at(1) },
+    { atMs: Math.round(push * 0.45), ...at(1 + gain * 0.75) },
+    { atMs: push, ...at(1 + gain) },
+    ...(push < durationMs ? [{ atMs: durationMs, ...at(1 + gain * 1.04) }] : []),
+  ];
+}
+
+/**
+ * Two camera moves one after the other: `extra` seen through `base` (x' = s2·(s1·x + cx1) + cx2). The result is
+ * sampled at every time either has a knot.
+ */
+export function composeKnots(base: CameraKnot[], extra: CameraKnot[]): CameraKnot[] {
+  const times = [...new Set([...base.map((k) => k.atMs), ...extra.map((k) => k.atMs)])].sort((a, b) => a - b);
+  return times.map((atMs) => {
+    const a = cameraAt(base, atMs);
+    const b = cameraAt(extra, atMs);
+    return { atMs, s: a.s * b.s, cx: b.s * a.cx + b.cx, cy: b.s * a.cy + b.cy };
+  });
+}
+
+/**
+ * Fades out the pictures and words that end exactly at `atMs` (the cut into a shot that shares their backdrop), over
+ * the last `fadeMs` of their time. The backdrop stays; the new shot's pictures fade in right after (a dissolve
+ * through the set: two clips on one layer may not overlap, so the old ones leave before the new ones come).
+ * Backgrounds (layer 0) are left alone. Mutates the clips.
+ */
+export function fadeOutEndingAt(clips: VisualClip[], atMs: number, fadeMs: number): number {
+  let faded = 0;
+  for (const clip of clips) {
+    if (clip.layer <= 0 || Math.abs(clip.startMs + clip.durationMs - atMs) > 2) continue;
+    const dur = clip.durationMs;
+    const f = Math.min(fadeMs, Math.max(1, dur - 1));
+    const from = dur - f;
+    const given = clip.keyframes?.length
+      ? clip.keyframes
+      : [{ atMs: 0, x: clip.transform.x, y: clip.transform.y, scale: clip.transform.scale, opacity: clip.transform.opacity }];
+    /** The clip's own values `t` ms in (between its keyframes). */
+    const at = (t: number) => {
+      const next = given.findIndex((k) => k.atMs >= t);
+      const a = next === -1 ? given.at(-1)! : next === 0 ? given[0]! : given[next - 1]!;
+      const b = next === -1 ? a : given[next]!;
+      const u = b.atMs === a.atMs ? 0 : (t - a.atMs) / (b.atMs - a.atMs);
+      const lerp = (x: number | undefined, y: number | undefined, d: number) => (x ?? d) + ((y ?? x ?? d) - (x ?? d)) * u;
+      return {
+        x: round(lerp(a.x, b.x, clip.transform.x)),
+        y: round(lerp(a.y, b.y, clip.transform.y)),
+        scale: round(lerp(a.scale, b.scale, clip.transform.scale)),
+        opacity: round(lerp(a.opacity, b.opacity, clip.transform.opacity)),
+      };
+    };
+    const keep = given.filter((k) => k.atMs < from).map((k) => ({ ...k, opacity: k.opacity ?? clip.transform.opacity }));
+    clip.keyframes = [...keep, { atMs: from, ...at(from) }, { atMs: dur, ...at(dur), opacity: 0 }];
+    faded++;
+  }
+  return faded;
+}
+
+/** The layer an outgoing picture is lifted to while it dissolves into the next shot (clear of every layer a shot uses). */
+export const CROSSFADE_LIFT = 100;
+
+/**
+ * A true cross-dissolve of the pictures and words that end exactly at `atMs`: each stays on for `ms` more, fading out
+ * while the next shot's come in over the same stretch. Two clips on one layer may not overlap, so the outgoing ones are
+ * moved to a layer of their own (`CROSSFADE_LIFT` above). Backgrounds (layer 0) are left alone. Mutates the clips.
+ */
+export function crossfadeEndingAt(clips: VisualClip[], atMs: number, ms: number): number {
+  let moved = 0;
+  for (const clip of clips) {
+    if (clip.layer <= 0 || clip.layer >= CROSSFADE_LIFT || Math.abs(clip.startMs + clip.durationMs - atMs) > 2) continue;
+    const dur = clip.durationMs;
+    const hold = clip.keyframes?.length
+      ? clip.keyframes
+      : [{ atMs: 0, x: clip.transform.x, y: clip.transform.y, scale: clip.transform.scale, opacity: clip.transform.opacity }];
+    const last = hold.at(-1)!;
+    const end = {
+      x: last.x ?? clip.transform.x,
+      y: last.y ?? clip.transform.y,
+      scale: last.scale ?? clip.transform.scale,
+      opacity: last.opacity ?? clip.transform.opacity,
+    };
+    clip.layer += CROSSFADE_LIFT;
+    clip.durationMs = dur + ms;
+    // Still where it was at the cut, then fading out over the stretch it stays.
+    clip.keyframes = [
+      ...hold.filter((k) => k.atMs < dur).map((k) => ({ ...k, opacity: k.opacity ?? clip.transform.opacity })),
+      { atMs: dur, ...end },
+      { atMs: dur + ms, ...end, opacity: 0 },
+    ];
+    moved++;
+  }
+  return moved;
+}
+
+/** How long a figure takes to walk into or out of the frame, and how much of a shot that may be at most. */
+export const WALK_MS = 900;
+export const WALK_MAX_SHARE = 0.4;
+
+/**
+ * The figure walks out of the frame as the shot ends (`shot-design` §8: "rời khung, khung trống"): over the last `ms` of
+ * the shot (ending at `atMs`) it moves `distance` sideways (canvas units; pass enough to clear the edge), speeding up like
+ * someone leaving — the opposite of the entrance. Each of the clips (a sprite has one per frame) that plays in that window
+ * takes its part. Mutates the clips; returns how many.
+ */
+export function walkOutEnding(clips: VisualClip[], atMs: number, ms: number, distance: number): number {
+  let moved = 0;
+  const windowStart = atMs - ms;
+  for (const clip of clips) {
+    const end = clip.startMs + clip.durationMs;
+    if (end <= windowStart || clip.startMs >= atMs) continue;
+    const given = clip.keyframes?.length
+      ? clip.keyframes
+      : [{ atMs: 0, x: clip.transform.x, y: clip.transform.y, scale: clip.transform.scale, opacity: clip.transform.opacity }];
+    /** The clip's own values `t` ms in (between its keyframes). */
+    const at = (t: number) => {
+      const next = given.findIndex((k) => k.atMs >= t);
+      const a = next === -1 ? given.at(-1)! : next === 0 ? given[0]! : given[next - 1]!;
+      const b = next === -1 ? a : given[next]!;
+      const u = b.atMs === a.atMs ? 0 : (t - a.atMs) / (b.atMs - a.atMs);
+      const lerp = (x: number | undefined, y: number | undefined, d: number) => (x ?? d) + ((y ?? x ?? d) - (x ?? d)) * u;
+      return {
+        x: lerp(a.x, b.x, clip.transform.x),
+        y: round(lerp(a.y, b.y, clip.transform.y)),
+        scale: round(lerp(a.scale, b.scale, clip.transform.scale)),
+        opacity: lerp(a.opacity, b.opacity, clip.transform.opacity),
+      };
+    };
+    const from = Math.max(0, windowStart - clip.startMs);
+    const last = Math.min(clip.durationMs, atMs - clip.startMs);
+    const times = [...new Set([from, ...WALK_SAMPLES.map((p) => Math.round(windowStart + ms * p) - clip.startMs).filter((t) => t > from && t < last), last])].sort((a, b) => a - b);
+    const walking = times.map((t) => {
+      const p = Math.min(1, Math.max(0, (clip.startMs + t - windowStart) / ms));
+      const v = at(t);
+      return { atMs: t, x: round(v.x + distance * ease("easeIn", p)), y: v.y, scale: v.scale, opacity: v.opacity };
+    });
+    clip.keyframes = [...given.filter((k) => k.atMs < from).map((k) => ({ ...k })), ...walking];
+    moved++;
+  }
+  return moved;
+}
+
+/** How a transition between two shots that share a backdrop shows on the WHOLE frame (every layer moves as one picture). */
+export interface WholeFrameLook {
+  /** A camera move at the start of the shot (crash zoom, whip pan). */
+  camera?: CameraKnot[];
+  /** The new shot's pictures and words fade in over this long (a dissolve through the set, a dip). */
+  fadeMs?: number;
+  /** The old pictures stay and fade out WHILE the new ones fade in over `fadeMs` (a cross-dissolve), not before them. */
+  cross?: boolean;
+  /** The new shot's pictures and words slide in from the side (`distance`: canvas units, signed) over `ms` — a wipe or a page turn. */
+  slide?: { ms: number; distance: number };
+}
+
+/**
+ * The whole-frame look of a planned transition (`transitionIn`), for shots whose backdrop does not change — the case
+ * a CapCut template on the background track cannot show. The numbers are the skill's (`transitions.md` §3): a crash
+ * zoom 4–8 frames, a whip pan 6–10 frames (alternating sides so two in a row do not repeat), a dissolve 12–24 frames,
+ * a morph 1.2–3 s, a fade through black 15–30 frames, a wipe or page turn 6–20 frames. null: a cut (or not a
+ * visible transition).
+ */
+export function wholeFrameLook(type: string, shotOrder: number): WholeFrameLook | null {
+  switch (type) {
+    case "crashZoom":
+      // Punches in at 112% (the house limit) and settles back in 7 frames (cubic out).
+      return { camera: [{ atMs: 0, s: 1.12, cx: 0, cy: 0 }, { atMs: 70, s: 1.055, cx: 0, cy: 0 }, { atMs: 150, s: 1.015, cx: 0, cy: 0 }, { atMs: 233, s: 1, cx: 0, cy: 0 }] };
+    case "whipPan": {
+      // The frame is slid in from one side at 112% (so no edge shows, and within the house limit) and lands in 8 frames.
+      const side = shotOrder % 2 === 0 ? 1 : -1;
+      return { camera: [{ atMs: 0, s: 1.12, cx: 0.12 * side, cy: 0 }, { atMs: 110, s: 1.06, cx: 0.04 * side, cy: 0 }, { atMs: 267, s: 1, cx: 0, cy: 0 }] };
+    }
+    case "dissolve":
+      return { fadeMs: 500, cross: true };
+    case "morph":
+      return { fadeMs: 900, cross: true };
+    case "fadeBlack":
+      return { fadeMs: 600 };
+    case "maskWipe": {
+      // A wipe: the new shot's pictures sweep in from alternating sides in 12 frames.
+      const side = shotOrder % 2 === 0 ? 1 : -1;
+      return { slide: { ms: 400, distance: 0.4 * side } };
+    }
+    case "paperWipe": {
+      // A page turn: a shorter, shorter-travelling sweep (8 frames).
+      const side = shotOrder % 2 === 0 ? 1 : -1;
+      return { slide: { ms: 267, distance: 0.3 * side } };
+    }
+    default:
+      return null;
+  }
+}
+
 /** A full-frame image whose shape is far from the canvas' (a 3:1 strip on 16:9): cropping it to cover would cut it apart. */
 export function badCoverFit(image: { width: number; height: number }, canvas: { width: number; height: number }): boolean {
   return Math.abs(Math.log(image.width / image.height / (canvas.width / canvas.height))) > Math.log(1.3);
@@ -299,6 +504,22 @@ interface CameraKnot {
 }
 
 /**
+ * How much of the recipe's camera move a shot of this size gets (skill `shot-design` §2, §9): a detail shot keeps its real
+ * size — the object is drawn to fill about a third of the frame, so a push in makes it look cropped — and a close-up holds
+ * the face steady; wider shots carry the full move, since the place is what they show.
+ */
+export function cameraGainFor(shotSize: string | undefined): number {
+  switch (shotSize) {
+    case "extremeCloseUp":
+      return 0.4;
+    case "closeUp":
+      return 0.7;
+    default:
+      return 1;
+  }
+}
+
+/**
  * A shot's camera move as knots (linear between them). Gentle by default:
  * zoom grows with the shot's length up to 10%, and a pan/tilt only travels
  * within the room that zoom gives, so a full-frame background never shows
@@ -312,7 +533,8 @@ export function cameraKnots(
 ): CameraKnot[] {
   if (intensity <= 0) return [];
   const sec = durationMs / 1000;
-  const a = Math.min(0.1, 0.03 + 0.01 * sec) * intensity;
+  // Gentle: 3–5% over a shot (a move that big guides the eye; more reads as the layout changing).
+  const a = Math.min(0.05, 0.02 + 0.006 * sec) * intensity;
   const dir = seed % 2 === 0 ? 1 : -1;
   const travel = a * 0.6 * dir;
   const end = durationMs;
@@ -364,6 +586,33 @@ function cameraAt(knots: CameraKnot[], atMs: number): CameraKnot {
   return { atMs, s: a.s + (b.s - a.s) * t, cx: a.cx + (b.cx - a.cx) * t, cy: a.cy + (b.cy - a.cy) * t };
 }
 
+/**
+ * A person breathing on top of the shot's camera: a slow swell (~1%) and a faint rise, anchored at
+ * their feet (or the frame's bottom for a bust), phase-shifted per person so two people don't
+ * breathe in step. Returns the camera knots with the breath composed in, sampled every quarter
+ * breath — what keeps a held drawing from looking pasted on.
+ */
+export function withBreath(
+  knots: CameraKnot[],
+  durationMs: number,
+  anchor: { x: number; y: number },
+  phaseMs: number,
+  amount = 0.012,
+  periodMs = 3400,
+): CameraKnot[] {
+  const step = periodMs / 4;
+  const out: CameraKnot[] = [];
+  for (let t = 0; t <= durationMs + 1; t += step) {
+    const at = Math.min(durationMs, Math.round(t));
+    const b = 1 + amount * 0.5 * (1 - Math.cos((2 * Math.PI * (at + phaseMs)) / periodMs));
+    // Breath about the anchor: (p - a)·b + a  ⇒  scale b, shift a·(1 − b).
+    const cam = cameraAt(knots, at);
+    out.push({ atMs: at, s: cam.s * b, cx: cam.s * anchor.x * (1 - b) + cam.cx, cy: cam.s * anchor.y * (1 - b) + cam.cy });
+    if (at >= durationMs) break;
+  }
+  return out;
+}
+
 const apply = (camera: CameraKnot, base: ClipTransform): Omit<ClipTransform, "rotation" | "opacity"> => ({
   x: camera.s * base.x + camera.cx,
   y: camera.s * base.y + camera.cy,
@@ -374,23 +623,56 @@ const round = (v: number) => Math.round(v * 10000) / 10000;
 
 /** How a layer comes on screen, starting at the clip's first frame. */
 export interface LayerIntro {
-  kind: "pop" | "fade";
+  kind: "pop" | "fade" | "rise" | "settle" | "slide" | "walk";
   durationMs: number;
+  /**
+   * "rise": how far below its place it starts (canvas units, y down); a small step, never a line.
+   * "slide": how far to the side it starts (canvas units, x right; negative = from the left), landing on a cubic-out curve.
+   * "walk": the same, but a figure walking in from beyond the frame's edge — fully visible all the way (no fade), slowing
+   * into its place (`shot-design` §8: a person steps into the frame).
+   */
+  distance?: number;
 }
 
 /**
- * The intro's effect `t` ms into it: size factor and opacity. A pop starts
- * at 30% and see-through, overshoots to 105% at two thirds of the way and
- * settles at 100% (measured: ~4 frames); a fade only ramps opacity.
+ * Points of an intro (share of its time) where it's sampled into keyframes. An entrance is a cubic-out curve and the
+ * CapCut draft holds straight segments, so it is sampled finely where the curve bends most (early) — what keeps it
+ * from looking like a linear ramp (`motion.md`: never linear for something coming on).
  */
-function introAt(intro: LayerIntro | undefined, t: number): { scale: number; opacity: number } {
-  if (!intro || intro.durationMs <= 0 || t >= intro.durationMs) return { scale: 1, opacity: 1 };
+const RISE_SAMPLES = [0.12, 0.25, 0.42, 0.62, 0.82, 1];
+const POP_SAMPLES = [0.2, 0.4, 0.6, 2 / 3, 0.8, 0.9, 1];
+/** A walk is long (about a second), so it is sampled evenly enough to stay smooth in straight segments. */
+const WALK_SAMPLES = [0.1, 0.2, 0.3, 0.42, 0.55, 0.68, 0.8, 0.9, 1];
+/** Where every entrance starts (share of full size) and the most it may overshoot: calm, never bouncy. */
+const POP_FROM = 0.94;
+const POP_OVERSHOOT = 1.03;
+const SETTLE_FROM = 0.96;
+/** A "rise" travels at most this far (canvas units ≈ 1.5% of the frame's height). */
+const RISE_MAX = 0.03;
+
+/**
+ * The intro's effect `t` ms into it: size factor and opacity. Entrances are
+ * calm (5–7 frames, nothing bouncing past 103%): a pop grows 94% → 103% → 100%
+ * while fading in; a settle 96% → 100% while fading in; a rise slides up a
+ * step and fades in, no overshoot; a fade only ramps opacity.
+ */
+function introAt(intro: LayerIntro | undefined, t: number): { scale: number; opacity: number; dy: number; dx: number } {
+  if (!intro || intro.durationMs <= 0 || t >= intro.durationMs) return { scale: 1, opacity: 1, dy: 0, dx: 0 };
   const p = Math.max(0, t / intro.durationMs);
-  if (intro.kind === "fade") return { scale: 1, opacity: p };
+  const easeOut = ease("cubicOut", p);
+  if (intro.kind === "walk") return { scale: 1, opacity: 1, dy: 0, dx: (intro.distance ?? 0.3) * (1 - ease("easeOut", p)) };
+  if (intro.kind === "slide") return { scale: 1, opacity: Math.min(1, p / 0.5), dy: 0, dx: (intro.distance ?? 0.3) * (1 - easeOut) };
+  if (intro.kind === "fade") return { scale: 1, opacity: p, dy: 0, dx: 0 };
+  if (intro.kind === "settle") return { scale: SETTLE_FROM + (1 - SETTLE_FROM) * easeOut, opacity: Math.min(1, p / 0.7), dy: 0, dx: 0 };
+  if (intro.kind === "rise") {
+    const d = Math.min(RISE_MAX, intro.distance ?? RISE_MAX);
+    return { scale: 1, opacity: Math.min(1, p / 0.7), dy: d * (1 - easeOut), dx: 0 };
+  }
+  // A pop: grows to 103% on a cubic-out curve while fading in, then eases back to 100% (never bouncier than that).
   const peak = 2 / 3;
   return p <= peak
-    ? { scale: 0.3 + (1.05 - 0.3) * (p / peak), opacity: Math.min(1, p / peak) }
-    : { scale: 1.05 - 0.05 * ((p - peak) / (1 - peak)), opacity: 1 };
+    ? { scale: POP_FROM + (POP_OVERSHOOT - POP_FROM) * ease("cubicOut", p / peak), opacity: Math.min(1, p / peak), dy: 0, dx: 0 }
+    : { scale: POP_OVERSHOOT - (POP_OVERSHOOT - 1) * ease("easeInOut", (p - peak) / (1 - peak)), opacity: 1, dy: 0, dx: 0 };
 }
 
 /**
@@ -410,8 +692,8 @@ export function animateLayer(
     const camera = apply(cameraAt(knots, t), base);
     const effect = introAt(intro, t - fromMs);
     return {
-      x: round(camera.x),
-      y: round(camera.y),
+      x: round(camera.x + effect.dx),
+      y: round(camera.y + effect.dy),
       scale: round(camera.scale * effect.scale),
       opacity: round(base.opacity * effect.opacity),
     };
@@ -420,7 +702,7 @@ export function animateLayer(
   const transform = { ...base, ...first };
   const introTimes =
     intro && intro.durationMs > 0
-      ? [fromMs + Math.round((intro.durationMs * 2) / 3), fromMs + intro.durationMs].filter((t) => t < toMs)
+      ? (intro.kind === "pop" ? POP_SAMPLES : intro.kind === "walk" ? WALK_SAMPLES : RISE_SAMPLES).map((p) => fromMs + Math.round(intro.durationMs * p)).filter((t) => t < toMs)
       : [];
   if (knots.length === 0 && introTimes.length === 0) return { transform };
   const times = [
@@ -438,4 +720,43 @@ export function animateLayer(
     };
   });
   return { transform, keyframes };
+}
+
+/**
+ * Where a layer goes from the shot plan's numbers (`RequiredAsset.box`): the picture fitted inside the box
+ * ("contain"), centred across it and sitting on its bottom (`rest: "bottom"`: a person on a chair, a laptop on a
+ * desk, a bust cut at the frame's edge) or centred in it (`"centre"`: a line of words). No words to misread —
+ * "mép trên nắp…" (the top of a lid) or "~68% bề ngang" (a position) can't turn into a size or an edge.
+ */
+export function placementFromBox(
+  box: AssetBox,
+  image: { width: number; height: number },
+  canvas: { width: number; height: number },
+  rest: "bottom" | "centre" = "bottom",
+): CutoutPlacement & { bottom: number | null } {
+  const wide = image.width / image.height > (box.width * canvas.width) / (box.height * canvas.height);
+  // The picture's height on screen, as a share of the frame's.
+  const shownHeight = wide ? (box.width * canvas.width * image.height) / image.width / canvas.height : box.height;
+  const bottom = box.top + box.height;
+  const centreY = rest === "bottom" ? bottom - shownHeight / 2 : box.top + box.height / 2;
+  return {
+    x: round((box.left + box.width / 2) * 2 - 1),
+    y: round(centreY * 2 - 1),
+    size: wide ? box.width : box.height,
+    axis: wide ? "width" : "height",
+    sized: true,
+    alignLeft: false,
+    bottom: rest === "bottom" ? bottom : null,
+  };
+}
+
+/** Moves a layer so its bottom edge sits at `bottom` (share of the frame's height, 0–1). */
+export function restOn(
+  base: ClipTransform,
+  bottom: number,
+  image: { width: number; height: number },
+  canvas: { width: number; height: number },
+): ClipTransform {
+  const { hh } = halfExtents(base, image, canvas);
+  return { ...base, y: round(bottom * 2 - 1 - hh) };
 }

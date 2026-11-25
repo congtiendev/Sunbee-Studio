@@ -14,7 +14,7 @@ import type { TimelineCanvas, VisualClip } from "../../../shared/timeline.js";
  *   A cutout then sits at its timeline position via the clip's transform,
  *   and scales around its own centre.
  *
- * Output is always PNG (keeps cutout transparency).
+ * Output is PNG (keeps cutout transparency), except a whole-frame photograph named .jpg: a JPEG.
  */
 export async function prepareImage(
   source: { path: string; width: number; height: number },
@@ -31,6 +31,7 @@ export async function prepareImage(
       `scale=${cw}:${ch}:force_original_aspect_ratio=increase,crop=${cw}:${ch}`,
       "-frames:v",
       "1",
+      ...(/\.jpe?g$/i.test(outPath) ? ["-q:v", "2"] : []),
       outPath,
     ]);
     return { width: cw, height: ch };

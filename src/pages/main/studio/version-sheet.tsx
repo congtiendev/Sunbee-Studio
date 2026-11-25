@@ -1,7 +1,6 @@
 import { SkeletonCard } from "@/components/shared/skeleton-blocks";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
@@ -9,9 +8,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
-import { TrashBinIcon } from "@/icons";
+import { DocIcon, LayerIcon, TrashBinIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
+import { RowActionButton } from "@/pages/main/library/sound-effects/sound-row";
 import { cn } from "@/utils";
 import type { ScriptAnalysisRecord, StyleTemplate } from "@shared/types";
 import { useEffect, useState } from "react";
@@ -32,6 +33,7 @@ export default function VersionSheet({
   onSelect,
 }: VersionSheetProps) {
   const t = useTranslations("videoStudio.script");
+  const tCommon = useTranslations("common");
 
   const [rows, setRows] = useState<ScriptAnalysisRecord[]>([]);
   const [templates, setTemplates] = useState<StyleTemplate[]>([]);
@@ -107,73 +109,77 @@ export default function VersionSheet({
             {t("history.empty")}
           </p>
         ) : (
-          <div className="-mx-1 flex-1 space-y-3 overflow-y-auto px-1">
-            {rows.map((row) => (
-              // The delete button is a sibling of the select button, not a child:
-              // nesting <button>s is invalid HTML and React warns about it.
-              <div key={row.id} className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelect(row);
-                    onOpenChange(false);
-                  }}
+          <div className="custom-scrollbar -mx-2 flex flex-1 flex-col gap-1 overflow-y-auto px-2">
+            {rows.map((row) => {
+              const selected = row.id === currentVersionId;
+              const analyzed = row.kind === "analyzed";
+              return (
+                // The delete button is a sibling of the select button, not a child:
+                // nesting <button>s is invalid HTML and React warns about it.
+                <div
+                  key={row.id}
                   className={cn(
-                    "w-full rounded-xl border p-4 pe-12 text-start transition-colors",
-                    row.id === currentVersionId
-                      ? "border-brand-500 bg-brand-50 dark:border-brand-500 dark:bg-brand-500/10"
-                      : "border-gray-200 hover:border-gray-300 dark:border-gray-800 dark:hover:border-gray-700",
+                    "group relative flex items-start gap-2 rounded-xl px-2 py-2 transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.04]",
+                    selected && "bg-gray-50 dark:bg-white/[0.05]",
                   )}
                 >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    aria-current={selected || undefined}
+                    onClick={() => {
+                      onSelect(row);
+                      onOpenChange(false);
+                    }}
+                    className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg text-start outline-hidden focus-visible:ring-3 focus-visible:ring-brand-500/30"
+                  >
+                    <span
+                      className={cn(
+                        "flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-theme-xs",
+                        analyzed ? "from-emerald-400 to-teal-500" : "from-slate-400 to-slate-600",
+                        selected && "ring-3 ring-brand-500/40 dark:ring-brand-400/50",
+                      )}
+                    >
+                      {analyzed ? <LayerIcon className="size-5" /> : <DocIcon className="size-5" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
                       <span
                         className={cn(
-                          "size-1.5 shrink-0 rounded-full",
-                          row.kind === "analyzed"
-                            ? "bg-green-500"
-                            : "bg-gray-400",
+                          "block truncate text-sm font-medium text-gray-800 dark:text-white/90",
+                          selected && "text-brand-600 dark:text-brand-400",
                         )}
-                      />
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {row.kind === "analyzed"
-                          ? t("version.analyzed")
-                          : t("version.draft")}
-                      </span>
-                      <span className="text-xs text-gray-400 dark:text-gray-500">
-                        {new Date(row.createdAt).toLocaleString()}
-                      </span>
-                      <Badge
-                        variant="light"
-                        color={row.sourceType === "youtube" ? "info" : "gray"}
-                        size="sm"
                       >
-                        {t(`history.sources.${row.sourceType}`)}
-                      </Badge>
-                      {row.approved && (
-                        <Badge variant="light" color="success" size="sm">
-                          {t("approve.approvedBadge")}
-                        </Badge>
+                        {analyzed ? t("version.analyzed") : t("version.draft")}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+                        {new Date(row.createdAt).toLocaleString()}
+                        {` · ${t("history.sceneCount", { count: row.scenes.length })}`}
+                      </span>
+                      {row.sourceUrl && (
+                        <span className="mt-0.5 block truncate text-xs text-gray-400 dark:text-gray-500">
+                          {row.sourceUrl}
+                        </span>
                       )}
-                      {row.id === workingVersionId && (
-                        <Badge variant="light" color="primary" size="sm">
-                          {t("history.inUse")}
+                      <span className="mt-1.5 line-clamp-2 text-sm text-gray-600 dark:text-gray-400">
+                        {row.scriptText}
+                      </span>
+                      <span className="mt-2 flex flex-wrap gap-1.5">
+                        <Badge
+                          variant="light"
+                          color={row.sourceType === "youtube" ? "info" : "gray"}
+                          size="sm"
+                        >
+                          {t(`history.sources.${row.sourceType}`)}
                         </Badge>
-                      )}
-                    </div>
-                    {row.sourceUrl && (
-                      <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                        {row.sourceUrl}
-                      </p>
-                    )}
-                    <p className="mt-2 line-clamp-2 text-sm text-gray-700 dark:text-gray-300">
-                      {row.scriptText}
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      {t("history.sceneCount", { count: row.scenes.length })}
-                    </p>
-                    {(row.provider || row.language || row.styleTemplateId || row.editingStyleTemplateId) && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {row.approved && (
+                          <Badge variant="light" color="success" size="sm">
+                            {t("approve.approvedBadge")}
+                          </Badge>
+                        )}
+                        {row.id === workingVersionId && (
+                          <Badge variant="light" color="primary" size="sm">
+                            {t("history.inUse")}
+                          </Badge>
+                        )}
                         {row.provider && (
                           <Badge variant="light" color="gray" size="sm">
                             {row.provider}
@@ -196,22 +202,19 @@ export default function VersionSheet({
                               {templateName(row.editingStyleTemplateId)}
                             </Badge>
                           )}
-                      </div>
-                    )}
-                  </div>
-                </button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="absolute end-4 top-4"
-                  disabled={deletingId === row.id}
-                  onClick={() => void handleDelete(row.id)}
-                >
-                  <TrashBinIcon className="size-4" />
-                </Button>
-              </div>
-            ))}
+                      </span>
+                    </span>
+                  </button>
+                  <RowActionButton
+                    label={tCommon("delete")}
+                    disabled={deletingId === row.id}
+                    onClick={() => void handleDelete(row.id)}
+                  >
+                    {deletingId === row.id ? <Spinner /> : <TrashBinIcon className="size-5" />}
+                  </RowActionButton>
+                </div>
+              );
+            })}
           </div>
         )}
       </SheetContent>

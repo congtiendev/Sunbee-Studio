@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { useTranslations } from "@/i18n";
 import { ChevronLeftIcon, ChevronRightIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
@@ -9,21 +8,24 @@ import { useSearchParams } from "react-router";
 import SaveButton from "@/pages/main/studio/save-button";
 import ScrollButtons from "@/pages/main/studio/scroll-buttons";
 import Stepper from "@/pages/main/studio/stepper";
-import { VIDEO_STUDIO_STEPS } from "@/pages/main/studio/steps/registry";
+import { stepsFor } from "@/pages/main/studio/steps/registry";
 import type { StepSaveHandle } from "@/pages/main/studio/steps/step-save";
 import type { VideoStudioStepKey } from "@/pages/main/studio/types";
+import type { VideoFormat } from "@shared/video-format";
 
 /**
  * The step-by-step pipeline for one video. Mount it with `key={videoId}` so
  * switching videos starts from the first step with fresh progress.
  */
-export default function VideoWorkspace({ videoId }: { videoId: string }) {
+export default function VideoWorkspace({ videoId, videoFormat }: { videoId: string; videoFormat: VideoFormat }) {
   const t = useTranslations("videoStudio");
+  // The steps of this video's format (image today; clip has its own pipeline later).
+  const studioSteps = stepsFor(videoFormat);
 
   // The open step lives in the URL (`&step=assets`), so a reload or the
   // browser's back/forward keeps it; an unknown or missing step means the first.
   const [searchParams, setSearchParams] = useSearchParams();
-  const stepFromUrl = VIDEO_STUDIO_STEPS.findIndex(
+  const stepFromUrl = studioSteps.findIndex(
     (step) => step.key === searchParams.get(pathParams.step),
   );
   const activeIndex = Math.max(stepFromUrl, 0);
@@ -31,7 +33,7 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        next.set(pathParams.step, VIDEO_STUDIO_STEPS[index]!.key);
+        next.set(pathParams.step, studioSteps[index]!.key);
         return next;
       },
       { replace: true },
@@ -47,14 +49,14 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
   const [saveHandle, setSaveHandle] = useState<StepSaveHandle | null>(null);
   const dirty = Boolean(saveHandle?.dirty);
 
-  const steps = VIDEO_STUDIO_STEPS.map((step) => ({
+  const steps = studioSteps.map((step) => ({
     key: step.key,
     label: t(`steps.${step.key}`),
     hint: t(`steps.${step.key}Hint`),
     icon: step.icon,
   }));
 
-  const activeStep = VIDEO_STUDIO_STEPS[activeIndex]!;
+  const activeStep = studioSteps[activeIndex]!;
   const isLastStep = activeIndex === steps.length - 1;
   const canGoNext =
     !activeStep.requiresCompletion || completedSteps.has(activeStep.key);
@@ -66,7 +68,7 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
       .get(videoId)
       .then((video) => {
         const saved = (video.completedSteps ?? []).filter((key): key is VideoStudioStepKey =>
-          VIDEO_STUDIO_STEPS.some((step) => step.key === key),
+          studioSteps.some((step) => step.key === key),
         );
         if (active && saved.length) setCompletedSteps((prev) => new Set([...prev, ...saved]));
       })
@@ -133,19 +135,18 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
 
   return (
     <>
-      <Card className="relative mt-5 gap-0 pt-14 sm:pt-16">
-        <div className="absolute inset-x-5 -top-[18px] z-10 sm:inset-x-6">
-          <Stepper
-            steps={steps}
-            activeIndex={activeIndex}
-            furthestIndex={furthestIndex}
-            completedKeys={completedSteps}
-            onStepClick={(index) => void switchTo(index)}
-            disabled={stepBusy}
-          />
-        </div>
+      <div className="mt-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <Stepper
+          steps={steps}
+          activeIndex={activeIndex}
+          furthestIndex={furthestIndex}
+          completedKeys={completedSteps}
+          onStepClick={(index) => void switchTo(index)}
+          disabled={stepBusy}
+        />
+        <p className="mt-3 mb-5 text-sm text-gray-500 dark:text-gray-400">{steps[activeIndex]!.hint}</p>
 
-        <div className="min-w-0 border-t border-gray-100 pt-6 dark:border-gray-800">
+        <div className="min-w-0">
           <ActiveStepComponent
             key={activeStep.key}
             videoId={videoId}
@@ -154,16 +155,16 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
             onSaveChange={setSaveHandle}
           />
         </div>
-      </Card>
+      </div>
 
-      <div className="mt-6 flex items-center justify-between gap-3 border-t border-gray-100 pt-5 dark:border-gray-800">
+      <div className="mt-4 flex items-center justify-between gap-3">
         <Button
           type="button"
           variant="outline"
           onClick={handleBack}
           disabled={activeIndex === 0 || stepBusy}
           title={stepBusy ? t("navigation.busyHint") : undefined}
-          className="gap-1.5"
+          className="gap-1.5 rounded-full"
         >
           <ChevronLeftIcon className="size-4 rtl:rotate-180" />
           {t("navigation.back")}
@@ -183,7 +184,7 @@ export default function VideoWorkspace({ videoId }: { videoId: string }) {
             onClick={handleNext}
             disabled={!canGoNext || stepBusy}
             title={stepBusy ? t("navigation.busyHint") : undefined}
-            className="gap-1.5"
+            className="gap-1.5 rounded-full"
           >
             {t("navigation.next")}
             <ChevronRightIcon className="size-4 rtl:rotate-180" />

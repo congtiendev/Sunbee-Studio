@@ -42,7 +42,10 @@ export default function LearnStyleDialog({
     setError(null);
     setResult(null);
     try {
-      const learned = await apiClient.editPlan.learnStyle({ url: url.trim(), name: name.trim() || undefined });
+      const learned = await apiClient.editPlan.learnStyle({
+        url: url.trim(),
+        name: name.trim() || undefined,
+      });
       setResult(learned);
       onLearned(learned);
     } catch (err) {
@@ -82,7 +85,7 @@ export default function LearnStyleDialog({
             />
           </div>
           {working && (
-            <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
+            <p className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400">
               <Spinner className="size-4" />
               {t("working")}
             </p>
@@ -93,18 +96,32 @@ export default function LearnStyleDialog({
             </Alert>
           )}
           {result && m && (
-            <div className="space-y-2 rounded-xl border border-green-200 bg-green-50/60 p-3 text-sm dark:border-green-500/30 dark:bg-green-500/10">
-              <p className="font-medium text-green-800 dark:text-green-300">
+            <div className="space-y-2 rounded-2xl bg-green-50 p-4 text-sm dark:bg-green-500/10">
+              <p className="font-semibold text-green-800 dark:text-green-300">
                 {t("done", { name: result.skill.name })}
               </p>
-              <p className="text-gray-700 dark:text-gray-300">{result.summary}</p>
+              <p className="text-gray-700 dark:text-gray-300">
+                {result.summary}
+              </p>
               <ul className="list-disc space-y-0.5 ps-5 text-xs text-gray-600 dark:text-gray-400">
-                <li>{t("facts.pacing", { mean: m.shotSec.mean, cuts: m.cutsPerMinute })}</li>
+                <li>
+                  {t("facts.pacing", {
+                    mean: m.shotSec.mean,
+                    cuts: m.cutsPerMinute,
+                  })}
+                </li>
                 <li>{t("facts.reveals", { reveals: m.revealsPerMinute })}</li>
-                <li>{t("facts.pauses", { pct: m.cutInPausePct, baseline: m.pauseBaselinePct })}</li>
+                <li>
+                  {t("facts.pauses", {
+                    pct: m.cutInPausePct,
+                    baseline: m.pauseBaselinePct,
+                  })}
+                </li>
                 <li>
                   {m.musicLikely
-                    ? t("facts.music", { db: Math.round(m.speechDb - m.floorDb) })
+                    ? t("facts.music", {
+                        db: Math.round(m.speechDb - m.floorDb),
+                      })
                     : t("facts.noMusic")}
                 </li>
               </ul>
@@ -112,10 +129,21 @@ export default function LearnStyleDialog({
           )}
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={working} onClick={() => onOpenChange(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={working}
+            className="rounded-full"
+            onClick={() => onOpenChange(false)}
+          >
             {t(result ? "close" : "cancel")}
           </Button>
-          <Button type="button" disabled={working || !url.trim()} onClick={() => void learn()} className="gap-1.5">
+          <Button
+            type="button"
+            disabled={working || !url.trim()}
+            onClick={() => void learn()}
+            className="gap-1.5 rounded-full"
+          >
             {working && <Spinner className="size-4" />}
             {t("submit")}
           </Button>

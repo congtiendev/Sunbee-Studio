@@ -1,3 +1,4 @@
+import { useTranslations } from "@/i18n";
 import { CheckIcon, type IconProps } from "@/icons";
 import { cn } from "@/utils";
 import type { ComponentType } from "react";
@@ -20,110 +21,60 @@ interface StepperProps {
   disabled?: boolean;
 }
 
-export default function Stepper({
-  steps,
-  activeIndex,
-  furthestIndex,
-  completedKeys,
-  onStepClick,
-  disabled = false,
-}: StepperProps) {
-  const progress =
-    steps.length > 1 ? (furthestIndex / (steps.length - 1)) * 100 : 0;
+/**
+ * The pipeline's steps as a row of pills, like the sound library's filters: the open one solid,
+ * finished ones ticked, and how far along the video is.
+ */
+export default function Stepper({ steps, activeIndex, furthestIndex, completedKeys, onStepClick, disabled = false }: StepperProps) {
+  const t = useTranslations("videoStudio");
+  const done = steps.filter((step) => completedKeys.has(step.key)).length;
 
   return (
-    <div>
-      <ol
-        className="relative grid"
-        style={{ gridTemplateColumns: `repeat(${steps.length}, 1fr)` }}
-      >
-        <span
-          aria-hidden="true"
-          className="absolute top-[18px] right-0 left-0 h-0.5 rounded-full bg-gray-100 dark:bg-gray-800"
-          style={{
-            marginInline: `calc(100% / ${steps.length} / 2)`,
-          }}
-        />
-        <span
-          aria-hidden="true"
-          className="absolute start-0 top-[18px] h-0.5 rounded-full bg-gradient-to-r from-brand-500 to-brand-400 transition-all duration-500 ease-out rtl:bg-gradient-to-l"
-          style={{
-            marginInlineStart: `calc(100% / ${steps.length} / 2)`,
-            width:
-              steps.length > 1
-                ? `calc((100% - 100% / ${steps.length}) * ${progress / 100})`
-                : "0%",
-          }}
-        />
-
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <ol className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {steps.map((step, index) => {
           const isCompleted = completedKeys.has(step.key);
           const isCurrent = index === activeIndex;
+          const reached = index <= furthestIndex;
           const Icon = step.icon;
-
           return (
-            <li key={step.key} className="relative flex justify-center">
-              {/* The whole step — circle and label — is one button; any step can be opened. */}
+            <li key={step.key} className="shrink-0">
+              {/* Any step can be opened; a step without what it needs says so itself. */}
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => onStepClick(index)}
                 aria-current={isCurrent ? "step" : undefined}
-                className="group flex flex-col items-center gap-1.5 rounded-xl px-1 pb-1 outline-none focus-visible:ring-3 focus-visible:ring-brand-500/20 disabled:cursor-not-allowed"
+                title={step.hint}
+                className={cn(
+                  "flex h-10 cursor-pointer items-center gap-2 rounded-full ps-1.5 pe-4 text-sm font-medium whitespace-nowrap transition-colors outline-hidden focus-visible:ring-3 focus-visible:ring-brand-500/30 disabled:cursor-not-allowed",
+                  isCurrent
+                    ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                    : "bg-gray-100 text-gray-700 enabled:hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:enabled:hover:bg-white/[0.1]",
+                  !isCurrent && !reached && !isCompleted && "text-gray-400 dark:text-gray-500",
+                )}
               >
                 <span
                   className={cn(
-                    "relative flex size-9 shrink-0 items-center justify-center rounded-full border-2 bg-white text-gray-400 transition-all duration-300 dark:bg-gray-900 dark:text-gray-500",
-                    isCompleted &&
-                      "border-brand-500 bg-gradient-to-br from-brand-500 to-brand-600 text-white shadow-theme-xs group-enabled:group-hover:from-brand-600 group-enabled:group-hover:to-brand-600",
-                    isCurrent &&
-                      !isCompleted &&
-                      "border-brand-500 text-brand-500 ring-4 ring-brand-500/15 dark:text-brand-400",
-                    !isCompleted &&
-                      !isCurrent &&
-                      "border-gray-200 group-enabled:group-hover:border-brand-300 group-enabled:group-hover:text-brand-500 dark:border-gray-700 dark:group-enabled:group-hover:border-brand-500/50 dark:group-enabled:group-hover:text-brand-400",
+                    "flex size-7 shrink-0 items-center justify-center rounded-full",
+                    isCompleted
+                      ? "bg-linear-to-br from-brand-400 to-brand-600 text-white"
+                      : isCurrent
+                        ? "bg-white/15 dark:bg-gray-900/10"
+                        : "bg-white text-gray-500 dark:bg-white/[0.08] dark:text-gray-400",
                   )}
                 >
-                  {isCompleted ? (
-                    <CheckIcon className="size-4" />
-                  ) : (
-                    <Icon className="size-4" />
-                  )}
-
-                  {isCurrent && !isCompleted && (
-                    <span className="absolute -end-0.5 -top-0.5 flex size-3 items-center justify-center rounded-full bg-white dark:bg-gray-900">
-                      <span className="size-1.5 animate-pulse rounded-full bg-brand-500" />
-                    </span>
-                  )}
+                  {isCompleted ? <CheckIcon className="size-3.5" /> : <Icon className="size-3.5" />}
                 </span>
-
-                <span className="flex flex-col items-center gap-0.5 text-center">
-                  <span
-                    className={cn(
-                      "text-xs font-semibold transition-colors",
-                      isCurrent || isCompleted
-                        ? "text-gray-800 dark:text-white/90"
-                        : "text-gray-400 group-enabled:group-hover:text-gray-600 dark:text-gray-500 dark:group-enabled:group-hover:text-gray-300",
-                    )}
-                  >
-                    {step.label}
-                  </span>
-                  <span
-                    className={cn(
-                      "hidden text-[11px] transition-colors sm:block",
-                      isCurrent
-                        ? "text-brand-500 dark:text-brand-400"
-                        : "text-gray-400 dark:text-gray-500",
-                    )}
-                  >
-                    {step.hint}
-                  </span>
-                </span>
+                {step.label}
               </button>
             </li>
           );
         })}
       </ol>
+      <span className="shrink-0 px-1 text-xs text-gray-400 dark:text-gray-500">
+        {t("navigation.progress", { current: activeIndex + 1, total: steps.length, done })}
+      </span>
     </div>
   );
 }

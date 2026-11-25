@@ -3,10 +3,11 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { validateTimeline, type Timeline } from "../../../shared/timeline.js";
-import { buildDraftContent, imageKey, type DraftAudio, type DraftImage } from "./draft-content.js";
+import { buildDraftContent, imageKey, type DraftAudio, type DraftImage, type DraftVideo } from "./draft-content.js";
 import { prepareImage } from "./media.js";
 import { defaultCapcutDraftsRoot, draftFolderName } from "./paths.js";
 import { probeMedia } from "./probe.js";
+import { SYNC_FILE, snapshotOf } from "./sync.js";
 import { draftMetaInfo, emptyDraftInfo, legacyTemplateTmp, sideFiles } from "./template.js";
 
 export interface CapcutWriteOptions {
@@ -38,7 +39,7 @@ export interface CapcutWriteResult {
  * and renamed into place at the end, so CapCut never sees a half-written
  * draft. CapCut lists the new project after it is quit and reopened.
  *
- * Only images and audio are supported for now (video clips are rejected).
+ * Images are prepared to the canvas ratio; videos and audio are copied as-is.
  */
 export async function writeCapcutDraft(
   timeline: Timeline,
@@ -47,8 +48,6 @@ export async function writeCapcutDraft(
   const errors = validateTimeline(timeline);
   if (errors.length) throw new Error(`Invalid timeline:\n- ${errors.join("\n- ")}`);
   const media = new Map(timeline.media.map((item) => [item.id, item]));
-  const videoClip = timeline.visual.find((clip) => media.get(clip.mediaId)?.kind === "video");
-  if (videoClip) throw new Error(`Video clips aren't supported in CapCut drafts yet (${videoClip.id})`);
 
   const draftsRoot = options.draftsRoot ?? defaultCapcutDraftsRoot();
   if (!draftsRoot || !existsSync(draftsRoot)) {
@@ -64,8 +63,12 @@ export async function writeCapcutDraft(
     const images = new Map<string, DraftImage>();
     const jobs = new Map<string, { clip: (typeof timeline.visual)[number]; name: string }>();
     for (const clip of timeline.visual) {
+      if (media.get(clip.mediaId)?.kind === "video") continue;
       const key = imageKey(clip);
-      if (!jobs.has(key)) jobs.set(key, { clip, name: `${jobs.size + 1}_${clip.fit}.png` });
+      // A whole-frame JPEG (a real-photo background) stays a JPEG: a canvas-sized PNG of a photograph is many times
+      // heavier. Everything else is PNG (cutouts keep their transparency).
+      const photographic = clip.fit === "cover" && /\.jpe?g$/i.test(media.get(clip.mediaId)?.path ?? "");
+      if (!jobs.has(key)) jobs.set(key, { clip, name: `${jobs.size + 1}_${clip.fit}.${photographic ? "jpg" : "png"}` });
     }
     await mkdir(join(temp, "assets", "image"), { recursive: true });
     await inParallel([...jobs.entries()], IMAGE_JOBS, async ([key, { clip, name }]) => {
@@ -82,6 +85,27 @@ export async function writeCapcutDraft(
       images.set(key, { path: join(folderPath, "assets", "image", name), sourcePath: source.path, ...prepared });
     });
 
+    // ---- videos: copied as-is (CapCut scales them; never re-encoded) ----
+    const videos = new Map<string, DraftVideo>();
+    for (const clip of timeline.visual) {
+      const source = media.get(clip.mediaId)!;
+      if (source.kind !== "video" || videos.has(clip.mediaId)) continue;
+      const name = `${videos.size + 1}${extname(source.path) || ".mp4"}`;
+      await copyFile(source.path, await ensureDir(join(temp, "assets", "video", name)));
+      const probed =
+        source.width && source.height && source.durationMs
+          ? { width: source.width, height: source.height, durationMs: source.durationMs }
+          : await probeMedia(source.path);
+      if (!probed.width || !probed.height || !probed.durationMs) throw new Error(`Can't read the size/length of ${source.path}`);
+      videos.set(clip.mediaId, {
+        path: join(folderPath, "assets", "video", name),
+        sourcePath: source.path,
+        width: probed.width,
+        height: probed.height,
+        durationMs: probed.durationMs,
+      });
+    }
+
     // ---- audio: copied as-is ----
     const audios = new Map<string, DraftAudio>();
     for (const clip of timeline.audio) {
@@ -96,12 +120,15 @@ export async function writeCapcutDraft(
 
     // ---- draft files ----
     const draftId = randomUUID().toUpperCase();
+    const segmentIds = new Map<string, string>();
     const content = buildDraftContent({
       timeline,
       draftId,
       images,
       audios,
+      videos,
       subtitleFont: options.subtitleFont ?? "nunito",
+      segmentIds,
     });
     const draftInfo = JSON.stringify(content, null, 4);
     const now = Date.now();
@@ -123,6 +150,8 @@ export async function writeCapcutDraft(
         }),
       ),
       ...sideFiles(Math.floor(now / 1000)),
+      // What was written, segment by segment, so a person's changes in CapCut can be read back later.
+      [SYNC_FILE]: JSON.stringify(snapshotOf(timeline, segmentIds, draftId)),
     };
     for (const [relative, text] of Object.entries(files)) {
       await writeFile(await ensureDir(join(temp, relative)), text, "utf8");

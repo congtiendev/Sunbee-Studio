@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
+import { isSpriteSheetText } from "../../../shared/prompt-lock.js";
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { dataDir } from "../../env.js";
 
 /**
@@ -17,7 +19,8 @@ export interface SpriteGrid {
   frames: number;
 }
 
-export const isSpriteSheet = (description: string) => /sprite/i.test(description);
+/** A sprite sheet by its words — "không phải sprite sheet" is not one (`isSpriteSheetText`). */
+export const isSpriteSheet = (description: string) => isSpriteSheetText(description);
 
 /** "8 khung (4×2)", "12 frames (4x3)" → the grid written in the description, if any. */
 export function gridFromDescription(description: string): SpriteGrid | null {
@@ -61,7 +64,11 @@ function runs(empty: boolean[]): number {
  * The grid read off the image itself: fully transparent columns/rows between
  * frames. Null when the sheet has no transparent gutters to go by.
  */
-export async function gridFromImage(path: string, width: number, height: number): Promise<SpriteGrid | null> {
+export function gridFromImage(path: string, width: number, height: number): Promise<SpriteGrid | null> {
+  return memoized(`grid|${path}`, path, () => readGridFromImage(path, width, height));
+}
+
+async function readGridFromImage(path: string, width: number, height: number): Promise<SpriteGrid | null> {
   const data = await readRgba(path, width, height);
   const alpha = (x: number, y: number) => data[(y * width + x) * 4 + 3]!;
   const emptyCols = Array.from({ length: width }, (_, x) => {
@@ -76,6 +83,139 @@ export async function gridFromImage(path: string, width: number, height: number)
   const rows = runs(emptyRows);
   if (cols * rows <= 1 || cols * rows > 64) return null;
   return { cols, rows, frames: cols * rows };
+}
+
+/** The grids an AI sheet comes in (4+ cells), most cells first: a 4×3 sheet also splits as 2×3, the finest wins. */
+const SHEET_GRIDS: [number, number][] = [
+  [4, 4],
+  [5, 3],
+  [4, 3],
+  [5, 2],
+  [3, 3],
+  [4, 2],
+  [3, 2],
+  [2, 2],
+];
+/** A cell line is a gutter when at most this share of it is drawn (a fingertip over it, not a body). */
+const GUTTER_DRAWN = 0.03;
+/** How far from the even split a gutter may lie (share of the cell): AI sheets are not exactly even. */
+const GUTTER_REACH = 0.08;
+/** Frames of one subject: drawn areas and heights this close to each other. */
+const CELL_AREA_RATIO = 1.8;
+const CELL_HEIGHT_RATIO = 1.4;
+
+/**
+ * The grid of a picture that IS a sprite sheet whatever its words say (V4 s3/1, 24/11/2026: written "Một ảnh đơn",
+ * ChatGPT drew a 4×3 sheet of the father, and the build showed all 12 of him at once). It is one only when every
+ * line of an even grid (give or take `GUTTER_REACH`) is clear, and the cells hold drawings of about one size — one
+ * subject drawn again and again; a single figure always crosses some line. Trailing empty cells (8 frames on a 4×3)
+ * are allowed. Null otherwise.
+ */
+export function sheetGridOfAlpha(alpha: (x: number, y: number) => number, width: number, height: number): SpriteGrid | null {
+  const colShare = (x: number, y0: number, y1: number) => {
+    let drawn = 0;
+    let all = 0;
+    for (let y = y0; y < y1; y += 2, all++) if (alpha(x, y) > DRAWN) drawn++;
+    return all ? drawn / all : 1;
+  };
+  const rowShare = (y: number, x0: number, x1: number) => {
+    let drawn = 0;
+    let all = 0;
+    for (let x = x0; x < x1; x += 2, all++) if (alpha(x, y) > DRAWN) drawn++;
+    return all ? drawn / all : 1;
+  };
+  for (const [cols, rows] of SHEET_GRIDS) {
+    const cellW = width / cols;
+    const cellH = height / rows;
+    if (cellW < 48 || cellH < 48) continue;
+    // Each inner line: the clearest line near where the even split puts it.
+    const gutter = (at: number, cell: number, share: (k: number) => number, limit: number) => {
+      const reach = Math.round(cell * GUTTER_REACH);
+      let best = { k: Math.round(at), share: 1 };
+      for (let k = Math.max(1, Math.round(at) - reach); k <= Math.min(limit - 2, Math.round(at) + reach); k++) {
+        const s = share(k);
+        if (s < best.share) best = { k, share: s };
+      }
+      return best;
+    };
+    const xs = [0];
+    let clear = true;
+    for (let c = 1; c < cols && clear; c++) {
+      const g = gutter(c * cellW, cellW, (x) => colShare(x, 0, height), width);
+      clear = g.share <= GUTTER_DRAWN;
+      xs.push(g.k);
+    }
+    xs.push(width);
+    const ys = [0];
+    for (let r = 1; r < rows && clear; r++) {
+      const g = gutter(r * cellH, cellH, (y) => rowShare(y, 0, width), height);
+      clear = g.share <= GUTTER_DRAWN;
+      ys.push(g.k);
+    }
+    ys.push(height);
+    if (!clear) continue;
+    // What each cell holds, row by row.
+    const cells: { area: number; height: number }[] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let area = 0;
+        let top = -1;
+        let bottom = -1;
+        for (let y = ys[r]!; y < ys[r + 1]!; y += 3) {
+          let row = false;
+          for (let x = xs[c]!; x < xs[c + 1]!; x += 3) {
+            if (alpha(x, y) > DRAWN) {
+              area++;
+              row = true;
+            }
+          }
+          if (row) {
+            if (top < 0) top = y;
+            bottom = y;
+          }
+        }
+        const cellArea = ((xs[c + 1]! - xs[c]!) * (ys[r + 1]! - ys[r]!)) / 9;
+        cells.push({ area: area >= cellArea * 0.02 ? area : 0, height: top < 0 ? 0 : bottom - top });
+      }
+    }
+    const frames = cells.findIndex((cell) => cell.area === 0);
+    const used = frames < 0 ? cells.length : frames;
+    // Drawn cells first, the empty ones only at the end, and no more empty than one row's worth.
+    if (cells.slice(used).some((cell) => cell.area > 0) || used <= cells.length - cols || used < 4) continue;
+    const drawn = cells.slice(0, used);
+    const areas = drawn.map((cell) => cell.area);
+    const heights = drawn.map((cell) => cell.height);
+    if (Math.max(...areas) > Math.min(...areas) * CELL_AREA_RATIO) continue;
+    if (Math.max(...heights) > Math.min(...heights) * CELL_HEIGHT_RATIO) continue;
+    return { cols, rows, frames: used };
+  }
+  return null;
+}
+
+/** The same read off a picture's file (see `sheetGridOfAlpha`); null when it can't be read. Cached. */
+export function sheetGridInImage(path: string, width: number, height: number): Promise<SpriteGrid | null> {
+  return memoized(`sheet|${path}`, path, async () => {
+    const data = await readRgba(path, width, height).catch(() => null);
+    return data ? sheetGridOfAlpha((x, y) => data[(y * width + x) * 4 + 3]!, width, height) : null;
+  });
+}
+
+/** A frame of one plain colour (a plain background needs no picture): cached by colour and size. */
+export async function solidFrame(hex: string, width: number, height: number): Promise<{ path: string; width: number; height: number }> {
+  const out = join(dataDir(), "cache", "sprites", `solid_${hex.replace("#", "")}_${width}x${height}.png`);
+  if (!existsSync(out)) {
+    await mkdir(dirname(out), { recursive: true });
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const pixels = Buffer.alloc(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = r!;
+      pixels[i + 1] = g!;
+      pixels[i + 2] = b!;
+      pixels[i + 3] = 255;
+    }
+    await writePng(out, pixels, width, height);
+  }
+  return { path: out, width, height };
 }
 
 /** Writes RGBA pixels as a PNG (via ffmpeg, like the reads). */
@@ -106,7 +246,7 @@ function writePng(out: string, pixels: Buffer, width: number, height: number): P
 }
 
 /** An inclusive pixel box within a cell. */
-interface Box {
+export interface Box {
   left: number;
   top: number;
   right: number;
@@ -127,6 +267,18 @@ export interface FrameHints {
   character?: boolean;
   /** Said to be cut off at the bottom ("trung cảnh ngang hông"): its frames share one bottom line even when a hand hangs lower. */
   bust?: boolean;
+  /**
+   * A character talking or acting where they stand (not walking or coming in): every frame is
+   * lined up on the body however far the drawing wandered — an AI sheet that draws one pose a
+   * sixth of the cell to the side otherwise makes the figure jump back and forth.
+   */
+  inPlace?: boolean;
+  /**
+   * A hand or an arm (a hand holding a phone, a hand laid on a table), drawn coming in from the picture's edge: the
+   * sleeve is a narrow flat cut, far under the share a body's cut spans, so its cut is read by how much of that
+   * side the drawing touches (`limbCutSides`) — without it the sleeve ends in mid-frame.
+   */
+  limb?: boolean;
 }
 
 /** Opaque enough to be drawing (not the soft fringe of a transparent background). */
@@ -188,15 +340,67 @@ function cutSidesOf(alpha: (x: number, y: number) => number, box: Box): CutSides
   const inset = (n: number) => Math.round(n * 0.04) + 2;
   const row = (y: number) => longestRun((x) => solid(x, y), box.left, box.right);
   const col = (x: number) => longestRun((y) => solid(x, y), box.top, box.bottom);
-  const cut = (edge: number, inner: number, length: number) => edge >= length * CUT_EDGE_SHARE && edge >= inner * 0.8;
+  // vs a line a little further in: a round edge (head, ball) is a few pixels long against a chord of
+  // half its size; a straight cut under hair that curves at the top still runs over half of it.
+  // Sides and top: a long straight edge (most of that side — a chair arm is shorter) that a
+  // line further in doesn't dwarf; the bottom: the original strict test.
+  const cut = (edge: number, inner: number, length: number, ratio = 0.55, share = SIDE_CUT_SHARE) => edge >= length * share && edge >= inner * ratio;
   if (width < 8 || height < 8) return { top: false, bottom: false, left: false, right: false };
+  // The edge read across a thin band (~1% in): anti-aliasing softens a straight
+  // cut over a few pixels, and the cut can lean a little.
+  const band = (n: number) => Math.max(2, Math.round(n * 0.012));
+  const edgeOf = (line: (k: number) => number, from: number, step: number, n: number) =>
+    Math.max(...Array.from({ length: band(n) + 1 }, (_, k) => line(from + step * k)));
   return {
-    // A pixel or two in from the very edge: anti-aliasing can thin it.
-    bottom: cut(Math.max(row(box.bottom), row(box.bottom - 1)), row(box.bottom - inset(height)), width),
-    top: cut(Math.max(row(box.top), row(box.top + 1)), row(box.top + inset(height)), width),
-    left: cut(Math.max(col(box.left), col(box.left + 1)), col(box.left + inset(width)), height),
-    right: cut(Math.max(col(box.right), col(box.right - 1)), col(box.right - inset(width)), height),
+    // The bottom keeps the original test (its last two rows, strict ratio): a band there catches a chair base or feet.
+    bottom: cut(Math.max(row(box.bottom), row(box.bottom - 1)), row(box.bottom - inset(height)), width, 0.8, CUT_EDGE_SHARE),
+    top: cut(edgeOf(row, box.top, 1, height), row(box.top + inset(height)), width),
+    left: cut(edgeOf(col, box.left, 1, width), col(box.left + inset(width)), height),
+    right: cut(edgeOf(col, box.right, -1, width), col(box.right - inset(width)), height),
   };
+}
+
+/** A limb's cut runs at least this share of its side (a sleeve is narrow; a round fingertip or a phone's corner is far less). */
+const LIMB_CUT_SHARE = 0.08;
+/**
+ * A second cut side counts when it runs at least this share of the longest one. Low on purpose: a sleeve drawn coming
+ * in over a CORNER is cut on both sides, and each straight cut shows in mid-frame unless it is on the frame's edge —
+ * the picture goes into that corner (V4 s1/1, 24/11/2026: the sleeve cut 29% along the bottom and 15% up the left,
+ * the left taken for a graze, and the phone in hand stood in the middle with its sleeve's cut showing; user: "item ở
+ * góc mà lại đặt ở giữa"). A real graze is a few pixels, under `LIMB_CUT_SHARE` anyway.
+ */
+const LIMB_SECOND_SIDE = 0.25;
+
+/**
+ * Which sides of a hand or an arm are cut by the picture's edge: its outermost row/column there is solid over at least
+ * `LIMB_CUT_SHARE` of the side (and 6 px). Only the outermost line counts — a rounded tip or a phone's corner is a few
+ * pixels long there, a sleeve running off the picture is a run. Opposite sides both cut is a shape, not a limb.
+ */
+export function limbCutSides(alpha: (x: number, y: number) => number, box: Box): CutSides {
+  const solid = (x: number, y: number) => alpha(x, y) > 128;
+  const width = box.right - box.left + 1;
+  const height = box.bottom - box.top + 1;
+  const row = (y: number) => longestRun((x) => solid(x, y), box.left, box.right);
+  const col = (x: number) => longestRun((y) => solid(x, y), box.top, box.bottom);
+  const share = {
+    top: row(box.top) / width,
+    bottom: row(box.bottom) / width,
+    left: col(box.left) / height,
+    right: col(box.right) / height,
+  };
+  const sides = ["bottom", "top", "left", "right"] as const;
+  const cut: CutSides = { top: false, bottom: false, left: false, right: false };
+  const run = (side: (typeof sides)[number]) => (side === "top" || side === "bottom" ? row(box[side]) : col(box[side]));
+  const strong = sides.filter((side) => share[side] >= LIMB_CUT_SHARE && run(side) >= 6);
+  if (strong.length === 0) return cut;
+  // A sleeve coming in over a corner is cut on both sides: both go on the frame's edges (the picture sits in that
+  // corner). Only a side far shorter than the main cut is a graze.
+  const top = Math.max(...strong.map((side) => share[side]));
+  for (const side of strong) if (share[side] >= top * LIMB_SECOND_SIDE) cut[side] = true;
+  // Straight on both opposite sides is a shape, not a limb.
+  if (cut.top && cut.bottom) cut.top = cut.bottom = false;
+  if (cut.left && cut.right) cut.left = cut.right = false;
+  return cut;
 }
 
 /** Horizontal middle of the subject's head: the drawing in the top quarter of its box. */
@@ -213,6 +417,37 @@ function headCenter(alpha: (x: number, y: number) => number, box: Box): number {
     }
   }
   return count ? sum / count : (box.left + box.right) / 2;
+}
+
+/**
+ * Horizontal middle of the body: the drawing between 60% and 90% of its box's height (chest and
+ * waist) — it stays put while the head tilts and the hands gesture, so a talking figure is lined
+ * up on it, not on its head (lining up the head made the whole body sway when the head moved).
+ */
+function torsoCenter(alpha: (x: number, y: number) => number, box: Box): number {
+  const height = box.bottom - box.top + 1;
+  let sum = 0;
+  let count = 0;
+  for (let y = box.top + Math.round(height * 0.6); y <= box.top + Math.round(height * 0.9); y++) {
+    for (let x = box.left; x <= box.right; x++) {
+      if (alpha(x, y) > 128) {
+        sum += x;
+        count++;
+      }
+    }
+  }
+  return count ? sum / count : (box.left + box.right) / 2;
+}
+
+/** The share of the box's height its leftmost / rightmost column is drawn solid (a straight cut down that side). */
+function sideRuns(alpha: (x: number, y: number) => number, box: Box): { left: number; right: number } {
+  const height = box.bottom - box.top + 1;
+  const run = (x: number, inward: number) => {
+    let n = 0;
+    for (let y = box.top; y <= box.bottom; y++) if (alpha(x, y) > 128 || alpha(x + inward, y) > 128) n++;
+    return n / height;
+  };
+  return { left: run(box.left, 1), right: run(box.right, -1) };
 }
 
 /**
@@ -234,8 +469,90 @@ const median = (values: number[]) => {
   return sorted[Math.floor(sorted.length / 2)] ?? 0;
 };
 
+/**
+ * How much a sheet's frames move: `range` is the largest share of the subject that differs
+ * from the first frame (0–1), `shape` the share whose outline changed, `distinct` the frames that differ visibly from the one kept before.
+ * A sheet whose frames barely differ plays like a still picture with a flicker.
+ */
+export interface SpriteMotion {
+  range: number;
+  /** The same for the outline alone: a face that only blinks and talks keeps it, a moving hand or head changes it. */
+  shape: number;
+  distinct: number;
+  /** Per frame: the share of the subject whose outline differs from the first frame's (a tilted head, a new pose). */
+  frameShape?: number[];
+  /** Per frame: the same against the frame before it (the first against the last: the loop's seam). */
+  frameStep?: number[];
+}
+/** Sample points across the longer side when comparing frames. */
+const MOTION_GRID = 96;
+/** A point changes when its brightness moves more than this (0–255) — a line moved, not a shading wobble. */
+const MOTION_LUMA = 40;
+/** A frame counts as a new drawing when this share of the subject changed from the last one kept. */
+const MOTION_DISTINCT = 0.015;
+
 /** Bump when the crop rules change, so cached frames are cut again. */
-const CROP_VERSION = 4;
+const CROP_VERSION = 16;
+
+/**
+ * Cutting a sheet is deterministic for the same picture, grid and hints, and the cut frames are cached on disk —
+ * but finding them again means decoding the whole picture. Results are remembered while the server runs, so a
+ * rebuild after a small edit doesn't decode every sheet again. (Callers get their own copy.)
+ */
+const cutMemo = new Map<string, Promise<unknown>>();
+
+/** The picture files a result points at (`path` / `paths`), to check the cut frames still exist. */
+function filesOf(value: unknown, out: string[] = []): string[] {
+  if (Array.isArray(value)) value.forEach((v) => filesOf(v, out));
+  else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "path" && typeof v === "string") out.push(v);
+      else if (k === "paths" && Array.isArray(v)) out.push(...v.filter((p): p is string => typeof p === "string"));
+      else filesOf(v, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * The same, kept on disk across restarts: the answer for a picture is fixed by its bytes (size + modified time),
+ * the grid and hints (in `key`) and the crop rules, so a restarted server doesn't decode every sheet again.
+ * A saved answer is used only while the frames it points at are still there.
+ */
+async function viaDisk<T>(key: string, sourcePath: string, make: () => Promise<T>): Promise<T> {
+  const info = await stat(sourcePath).catch(() => null);
+  if (!info) return make();
+  const id = createHash("sha1").update(`${CROP_VERSION}|${key}|${info.size}|${info.mtimeMs}`).digest("hex").slice(0, 24);
+  const file = join(dataDir(), "cache", "sprites", "_results", `${id}.json`);
+  try {
+    const saved = JSON.parse(await readFile(file, "utf8")) as { value: T };
+    if (filesOf(saved.value).every((p) => existsSync(p))) return saved.value;
+  } catch {
+    // nothing saved yet (or unreadable): work it out
+  }
+  const value = await make();
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, JSON.stringify({ value }));
+  } catch {
+    // only a shortcut
+  }
+  return value;
+}
+
+function memoized<T>(key: string, sourcePath: string, make: () => Promise<T>): Promise<T> {
+  let known = cutMemo.get(key) as Promise<T> | undefined;
+  if (!known) {
+    known = viaDisk(key, sourcePath, make);
+    cutMemo.set(key, known);
+    known.catch(() => cutMemo.delete(key));
+  }
+  return known.then((value) => structuredClone(value));
+}
+/** A side of the drawing whose outermost column is solid for this share of its height: cut straight there. */
+const STRAIGHT_SIDE_SHARE = 0.3;
+/** A straight side or top edge must run at least this share of that side to count as a cut. */
+const SIDE_CUT_SHARE = 0.6;
 
 /**
  * Cuts a sheet into its frames (equal cells, row by row) and crops them tight
@@ -250,11 +567,19 @@ const CROP_VERSION = 4;
  * so a rebuild doesn't redo it. A single picture is a 1×1 sheet (with no
  * transparency at all it's used as it is).
  */
-export async function spriteFrames(
+export function spriteFrames(
   source: { path: string; width: number; height: number; cacheKey: string },
   grid: SpriteGrid,
   hints: FrameHints = {},
-): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean }> {
+): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number }> {
+  return memoized(`frames|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}|${JSON.stringify(hints)}`, source.path, () => cutSpriteFrames(source, grid, hints));
+}
+
+async function cutSpriteFrames(
+  source: { path: string; width: number; height: number; cacheKey: string },
+  grid: SpriteGrid,
+  hints: FrameHints,
+): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number }> {
   const none: CutSides = { top: false, bottom: false, left: false, right: false };
   const single = grid.cols * grid.rows === 1;
   const asIs = { paths: [source.path], width: source.width, height: source.height, cut: none, cutBottom: false };
@@ -270,7 +595,7 @@ export async function spriteFrames(
   const origin = (i: number) => ({ ox: (i % grid.cols) * cellW, oy: Math.floor(i / grid.cols) * cellH });
 
   let transparent = false;
-  const frames: { clip: Box; box: Box | null; cut: CutSides; head: number; cutLine: number }[] = [];
+  const frames: { clip: Box; box: Box | null; cut: CutSides; head: number; torso: number; sides: { left: number; right: number }; cutLine: number }[] = [];
   for (let i = 0; i < grid.frames; i++) {
     const { ox, oy } = origin(i);
     const alpha = (x: number, y: number) => data[((oy + y) * source.width + ox + x) * 4 + 3]!;
@@ -302,8 +627,10 @@ export async function spriteFrames(
     frames.push({
       clip,
       box,
-      cut: box ? cutSidesOf(alpha, box) : none,
+      cut: box ? (hints.limb ? limbCutSides(alpha, box) : cutSidesOf(alpha, box)) : none,
       head: box ? headCenter(alpha, box) : 0,
+      torso: box ? torsoCenter(alpha, box) : 0,
+      sides: box ? sideRuns(alpha, box) : { left: 0, right: 0 },
       cutLine: box ? cutLineOf(alpha, box) : 0,
     });
   }
@@ -317,31 +644,56 @@ export async function spriteFrames(
   if (cut.left && cut.right) cut.left = cut.right = false;
   const alignBottom = cut.bottom || hints.bust === true;
 
-  // Each frame's shift onto the others: the head's middle and (cut off) the bottom line, or (whole) the head's top.
-  const shifts = frames.map(() => ({ dx: 0, dy: 0 }));
+  // Each frame's shift onto the others: across, the body — a side cut straight (on the frame's edge
+  // later) by that side, else the chest — so the figure stands still and only its head and hands
+  // move; down, (cut off) the bottom line, or (whole) the head's top.
+  // `s` scales the frame about (ax, ay) before the shift (see `registerInPlace`).
+  const shifts = frames.map(() => ({ dx: 0, dy: 0, s: 1, ax: 0, ay: 0 }));
   if (drawn.length > 1) {
-    const refX = median(drawn.map((f) => f.head));
+    const straight = (side: "left" | "right") => drawn.filter((f) => f.sides[side] >= STRAIGHT_SIDE_SHARE).length * 2 > drawn.length;
+    const anchor =
+      cut.right || straight("right")
+        ? (f: (typeof frames)[number]) => f.box!.right
+        : cut.left || straight("left")
+          ? (f: (typeof frames)[number]) => f.box!.left
+          : (f: (typeof frames)[number]) => f.torso;
+    const refX = median(drawn.map(anchor));
     const refY = alignBottom ? median(drawn.map((f) => f.cutLine)) : median(drawn.map((f) => f.box!.top));
     frames.forEach((f, i) => {
       if (!f.box) return;
-      const dx = Math.round(refX - f.head);
+      const dx = Math.round(refX - anchor(f));
       const dy = Math.round(refY - (alignBottom ? f.cutLine : f.box.top));
       // Line up a character's wobble; a cut line always; anything else (or a real move) stays as drawn.
-      if (hints.character && Math.abs(dx) <= cellW * WOBBLE_SHARE) shifts[i]!.dx = dx;
+      if (hints.character && (hints.inPlace || Math.abs(dx) <= cellW * WOBBLE_SHARE)) shifts[i]!.dx = dx;
       if (alignBottom || (hints.character && Math.abs(dy) <= cellH * WOBBLE_SHARE)) shifts[i]!.dy = dy;
     });
+    // RULE: a character talking or acting in place keeps ONE size and ONE spot on screen — an AI sheet
+    // draws each cell a little bigger or off to the side, and played at 8 frames a second that reads as
+    // the head pumping and jumping (the user: "giật lag"). Each frame is scaled to the typical drawing
+    // height and slid until its outline lies on the reference frame's; only real changes (mouth, eyes,
+    // hands) are left to move.
+    if (hints.character && hints.inPlace) registerInPlace(frames, shifts, alignBottom, cellW, cellH, (i, x, y) => {
+      const { ox, oy } = origin(i);
+      return data[((oy + y) * source.width + ox + x) * 4 + 3]!;
+    });
   }
+  /** A frame's point (cell px) after its scale and shift. */
+  const to = (i: number, x: number, y: number) => {
+    const t = shifts[i]!;
+    return { x: t.ax + t.s * (x - t.ax) + t.dx, y: t.ay + t.s * (y - t.ay) + t.dy };
+  };
+  /** The frame's own point (cell px) that lands on a shared-box point. */
+  const from = (i: number, x: number, y: number) => {
+    const t = shifts[i]!;
+    return { x: t.ax + (x - t.dx - t.ax) / t.s, y: t.ay + (y - t.dy - t.ay) / t.s };
+  };
   // The picture: every frame's subject, shifted, in one box.
-  const placed = frames.map((f, i) =>
-    f.box
-      ? {
-          left: f.box.left + shifts[i]!.dx,
-          right: f.box.right + shifts[i]!.dx,
-          top: f.box.top + shifts[i]!.dy,
-          bottom: f.box.bottom + shifts[i]!.dy,
-        }
-      : null,
-  );
+  const placed = frames.map((f, i) => {
+    if (!f.box) return null;
+    const a = to(i, f.box.left, f.box.top);
+    const b = to(i, f.box.right, f.box.bottom);
+    return { left: Math.floor(a.x), top: Math.floor(a.y), right: Math.ceil(b.x), bottom: Math.ceil(b.y) };
+  });
   const boxes = placed.filter((b): b is Box => b !== null);
   const left = boxes.length ? Math.min(...boxes.map((b) => b.left)) : 0;
   const right = boxes.length ? Math.max(...boxes.map((b) => b.right)) : cellW - 1;
@@ -349,14 +701,69 @@ export async function spriteFrames(
   // Cut off at the bottom: the shared cut line is the last row (a hand lower than it goes past the edge).
   const bottom =
     alignBottom && drawn.length
-      ? median(drawn.map((f) => f.cutLine))
+      ? Math.round(median(frames.flatMap((f, i) => (f.box ? [to(i, 0, f.cutLine).y] : []))))
       : boxes.length
         ? Math.max(...boxes.map((b) => b.bottom))
         : cellH - 1;
   const w = right - left + 1;
   const h = bottom - top + 1;
 
-  const tag = `${alignBottom ? "b" : ""}${hints.character ? "c" : ""}`;
+  // How much the frames really move: each frame against the first and against the one before,
+  // on a coarse grid over the shared box, as the share of the subject's points that change.
+  const pixel = (i: number, x: number, y: number): [number, number] => {
+    const { ox, oy } = origin(i);
+    const { clip } = frames[i]!;
+    const p = from(i, left + x, top + y);
+    const cx = Math.round(p.x);
+    const cy = Math.round(p.y);
+    if (cx < clip.left || cx > clip.right || cy < clip.top || cy > clip.bottom) return [0, 0];
+    const at = ((oy + cy) * source.width + ox + cx) * 4;
+    const luma = (data[at]! * 299 + data[at + 1]! * 587 + data[at + 2]! * 114) / 1000;
+    return [data[at + 3]!, luma];
+  };
+  const step = Math.max(1, Math.floor(Math.max(w, h) / MOTION_GRID));
+  const difference = (a: number, b: number) => {
+    let changed = 0;
+    let reshaped = 0;
+    let subject = 0;
+    for (let y = 0; y < h; y += step) {
+      for (let x = 0; x < w; x += step) {
+        const [alphaA, lumaA] = pixel(a, x, y);
+        const [alphaB, lumaB] = pixel(b, x, y);
+        if (alphaA <= DRAWN && alphaB <= DRAWN) continue;
+        subject++;
+        if (Math.abs(alphaA - alphaB) > 128) {
+          changed++;
+          reshaped++;
+        } else if (alphaA > DRAWN && alphaB > DRAWN && Math.abs(lumaA - lumaB) > MOTION_LUMA) changed++;
+      }
+    }
+    return subject ? { changed: changed / subject, reshaped: reshaped / subject } : { changed: 0, reshaped: 0 };
+  };
+  let range = 0;
+  let shape = 0;
+  let distinct = drawn.length ? 1 : 0;
+  for (let i = 1, kept = 0; i < grid.frames; i++) {
+    if (!frames[i]!.box) continue;
+    const fromFirst = difference(0, i);
+    range = Math.max(range, fromFirst.changed);
+    shape = Math.max(shape, fromFirst.reshaped);
+    if (difference(kept, i).changed > MOTION_DISTINCT) {
+      distinct++;
+      kept = i;
+    }
+  }
+  // Each frame's outline change from the first (0 = the same silhouette: only eyes and mouth differ).
+  const frameShape = frames.map((f, i) => (i === 0 ? 0 : f.box ? Math.round(difference(0, i).reshaped * 1000) / 1000 : 1));
+  // …and from the frame before it (in play order, the last back to the first): a smooth move changes a little each
+  // step; cells drawn in different poses jump.
+  const frameStep = frames.map((f, i) => {
+    const prev = i === 0 ? frames.length - 1 : i - 1;
+    return f.box && frames[prev]!.box ? Math.round(difference(prev, i).reshaped * 1000) / 1000 : 1;
+  });
+  const motion: SpriteMotion = { range, shape, distinct, frameShape, frameStep };
+
+  const tag = `${alignBottom ? "b" : ""}${hints.character ? "c" : ""}${hints.inPlace ? "p" : ""}`;
   const dir = join(
     dataDir(),
     "cache",
@@ -370,23 +777,135 @@ export async function spriteFrames(
     if (!existsSync(out)) {
       const { ox, oy } = origin(i);
       const { clip } = frames[i]!;
-      const { dx, dy } = shifts[i]!;
+      const t = shifts[i]!;
       const pixels = Buffer.alloc(w * h * 4);
-      for (let y = 0; y < h; y++) {
-        const cy = top + y - dy;
-        if (cy < clip.top || cy > clip.bottom) continue;
-        for (let x = 0; x < w; x++) {
-          const cx = left + x - dx;
-          if (cx < clip.left || cx > clip.right) continue;
-          const from = ((oy + cy) * source.width + ox + cx) * 4;
-          data.copy(pixels, (y * w + x) * 4, from, from + 4);
+      if (t.s === 1) {
+        for (let y = 0; y < h; y++) {
+          const cy = top + y - t.dy;
+          if (cy < clip.top || cy > clip.bottom) continue;
+          for (let x = 0; x < w; x++) {
+            const cx = left + x - t.dx;
+            if (cx < clip.left || cx > clip.right) continue;
+            const at = ((oy + cy) * source.width + ox + cx) * 4;
+            data.copy(pixels, (y * w + x) * 4, at, at + 4);
+          }
+        }
+      } else {
+        // Scaled: bilinear on premultiplied colour (no dark fringe at the outline).
+        const texel = (cx: number, cy: number, k: number) => {
+          if (cx < clip.left || cx > clip.right || cy < clip.top || cy > clip.bottom) return 0;
+          const at = ((oy + cy) * source.width + ox + cx) * 4;
+          return k === 3 ? data[at + 3]! : (data[at + k]! * data[at + 3]!) / 255;
+        };
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const p = from(i, left + x, top + y);
+            const x0 = Math.floor(p.x);
+            const y0 = Math.floor(p.y);
+            const fx = p.x - x0;
+            const fy = p.y - y0;
+            const sample = (k: number) =>
+              texel(x0, y0, k) * (1 - fx) * (1 - fy) + texel(x0 + 1, y0, k) * fx * (1 - fy) + texel(x0, y0 + 1, k) * (1 - fx) * fy + texel(x0 + 1, y0 + 1, k) * fx * fy;
+            const a = sample(3);
+            if (a < 1) continue;
+            const o = (y * w + x) * 4;
+            pixels[o] = Math.min(255, Math.round((sample(0) * 255) / a));
+            pixels[o + 1] = Math.min(255, Math.round((sample(1) * 255) / a));
+            pixels[o + 2] = Math.min(255, Math.round((sample(2) * 255) / a));
+            pixels[o + 3] = Math.round(a);
+          }
         }
       }
       await writePng(out, pixels, w, h);
     }
     paths.push(out);
   }
-  return { paths, width: w, height: h, cut, cutBottom: alignBottom };
+  // The typical drawing's height as a share of the picture's (a frame reaching out — sweat drops, a raised
+  // arm — makes the shared box taller than the body): beats of one action are matched on it, not on the box.
+  const heights = frames.flatMap((f, i) => (f.box ? [to(i, 0, alignBottom ? f.cutLine : f.box.bottom).y - to(i, 0, f.box.top).y] : []));
+  const subjectShare = heights.length ? Math.min(1, median(heights) / h) : 1;
+  return { paths, width: w, height: h, cut, cutBottom: alignBottom, motion, subjectShare };
+}
+
+/** A frame scaled more than this off the typical height is a real change (a crouch, a lean in), not a drawing wobble. */
+const REGISTER_MAX_SCALE = 0.15;
+/** Longest side of the outline masks compared when sliding a frame onto the reference. */
+const REGISTER_GRID = 80;
+/** How far (share of the cell) a frame is slid looking for its best fit, around where the body line-up put it. */
+const REGISTER_REACH = 0.06;
+
+/**
+ * Lines every frame of an in-place character up on one reference frame (the one of median height): scaled
+ * about its foot/cut line to the reference's drawing height, then slid to where its outline covers the
+ * reference's best (most overlap, least spill) — a coarse search on downscaled outlines, around the shift the
+ * body line-up already gave. A cut-off figure keeps its cut line (it only slides across).
+ */
+function registerInPlace(
+  frames: { box: Box | null; cutLine: number }[],
+  shifts: { dx: number; dy: number; s: number; ax: number; ay: number }[],
+  alignBottom: boolean,
+  cellW: number,
+  cellH: number,
+  alphaOf: (frame: number, x: number, y: number) => number,
+): void {
+  const drawn = frames.map((f, i) => ({ f, i })).filter(({ f }) => f.box);
+  if (drawn.length < 2) return;
+  const heightOf = (f: { box: Box | null; cutLine: number }) => (alignBottom ? f.cutLine : f.box!.bottom) - f.box!.top;
+  const sorted = [...drawn].sort((a, b) => heightOf(a.f) - heightOf(b.f));
+  const ref = sorted[Math.floor(sorted.length / 2)]!;
+  const refH = heightOf(ref.f);
+  // Scale about the frame's foot (or cut) line, centred on its box.
+  for (const { f, i } of drawn) {
+    const s = refH / Math.max(1, heightOf(f));
+    if (Math.abs(1 - s) > REGISTER_MAX_SCALE) continue;
+    const t = shifts[i]!;
+    t.s = s;
+    t.ax = (f.box!.left + f.box!.right) / 2;
+    t.ay = alignBottom ? f.cutLine : f.box!.bottom;
+  }
+  // Outline masks on a coarse grid of the cell, in shared (shifted) coordinates.
+  const g = Math.max(1, Math.ceil(Math.max(cellW, cellH) / REGISTER_GRID));
+  const gw = Math.ceil(cellW / g);
+  const gh = Math.ceil(cellH / g);
+  const maskOf = (i: number, dx: number, dy: number) => {
+    const t = shifts[i]!;
+    const mask = new Uint8Array(gw * gh);
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        const px = t.ax + (x * g - dx - t.ax) / t.s;
+        const py = t.ay + (y * g - dy - t.ay) / t.s;
+        const cx = Math.round(px);
+        const cy = Math.round(py);
+        if (cx >= 0 && cx < cellW && cy >= 0 && cy < cellH && alphaOf(i, cx, cy) > 128) mask[y * gw + x] = 1;
+      }
+    }
+    return mask;
+  };
+  const refMask = maskOf(ref.i, shifts[ref.i]!.dx, shifts[ref.i]!.dy);
+  const reach = Math.max(1, Math.round((Math.max(cellW, cellH) * REGISTER_REACH) / g));
+  for (const { i } of drawn) {
+    if (i === ref.i) continue;
+    const t = shifts[i]!;
+    let best = { score: -Infinity, dx: t.dx, dy: t.dy };
+    for (let ky = alignBottom ? 0 : -reach; ky <= (alignBottom ? 0 : reach); ky++) {
+      for (let kx = -reach; kx <= reach; kx++) {
+        const dx = t.dx + kx * g;
+        const dy = t.dy + ky * g;
+        const mask = maskOf(i, dx, dy);
+        let both = 0;
+        let either = 0;
+        for (let k = 0; k < mask.length; k++) {
+          if (mask[k] && refMask[k]) both++;
+          if (mask[k] || refMask[k]) either++;
+        }
+        // Overlap, and a hair of preference for staying near the body line-up.
+        const score = (either ? both / either : 0) - 0.002 * (Math.abs(kx) + Math.abs(ky));
+        if (score > best.score) best = { score, dx, dy };
+      }
+    }
+    t.dx = best.dx;
+    t.dy = best.dy;
+  }
 }
 
 /**
@@ -395,7 +914,14 @@ export async function spriteFrames(
  * unlike a sprite's frames they don't share one box). Empty cells come back as
  * null. Cached like sprite frames.
  */
-export async function stickerCells(
+export function stickerCells(
+  source: { path: string; width: number; height: number; cacheKey: string },
+  grid: SpriteGrid,
+): Promise<({ path: string; width: number; height: number } | null)[]> {
+  return memoized(`cells|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}`, source.path, () => cutStickerCells(source, grid));
+}
+
+async function cutStickerCells(
   source: { path: string; width: number; height: number; cacheKey: string },
   grid: SpriteGrid,
 ): Promise<({ path: string; width: number; height: number } | null)[]> {
@@ -457,7 +983,16 @@ export async function stickerCells(
  * transparency is already a cutout and stays as it is). Cached; null when the
  * file can't be read.
  */
-export async function photoCard(source: {
+export function photoCard(source: {
+  path: string;
+  width: number;
+  height: number;
+  cacheKey: string;
+}): Promise<{ path: string; width: number; height: number } | null> {
+  return memoized(`card|${source.path}`, source.path, () => makePhotoCard(source));
+}
+
+async function makePhotoCard(source: {
   path: string;
   width: number;
   height: number;

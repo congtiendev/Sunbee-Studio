@@ -13,6 +13,7 @@ import RenderStep from "./render";
 import ScriptStep from "./script";
 import { SCRIPT_SOURCES } from "./script/sources/registry";
 import type { StepSaveHandle } from "./step-save";
+import { ALL_STUDIO_STEP_KEYS, STUDIO_STEP_KEYS, type VideoFormat } from "@shared/video-format";
 
 export interface StepComponentProps {
   videoId: string;
@@ -52,7 +53,7 @@ export interface StepDefinition {
   promptGroups?: PromptGroup[];
 }
 
-export const VIDEO_STUDIO_STEPS: StepDefinition[] = [
+const STEP_DEFINITIONS: StepDefinition[] = [
   {
     key: "script",
     icon: TextIcon,
@@ -87,3 +88,13 @@ export const VIDEO_STUDIO_STEPS: StepDefinition[] = [
     requiresCompletion: false,
   },
 ];
+
+const BY_KEY = new Map(STEP_DEFINITIONS.map((step) => [step.key, step]));
+
+/** A video's steps, in order: each format has its own pipeline (`STUDIO_STEP_KEYS`). */
+export function stepsFor(format: VideoFormat): StepDefinition[] {
+  return STUDIO_STEP_KEYS[format].map((key) => BY_KEY.get(key)!);
+}
+
+/** Every step of every format (Settings → Prompts lists them all). */
+export const ALL_STUDIO_STEPS: StepDefinition[] = ALL_STUDIO_STEP_KEYS.map((key) => BY_KEY.get(key)!);

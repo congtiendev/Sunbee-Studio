@@ -29,7 +29,7 @@ export default function SaveButton({
         disabled={disabled || saving || !dirty}
         onClick={onSave}
         title={t("saveShortcut")}
-        className="gap-1.5"
+        className="gap-1.5 rounded-full"
       >
         {saving ? (
           <Spinner />
