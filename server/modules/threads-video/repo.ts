@@ -1,0 +1,506 @@
+import { randomUUID } from "node:crypto";
+import type {
+  ThreadsAutoSettings,
+  ThreadsComment,
+  ThreadsCounts,
+  ThreadsPost,
+  ThreadsPostPage,
+  ThreadsPostSort,
+  ThreadsTopic,
+  ThreadsTopicInput,
+} from "../../../shared/threads-video.js";
+import { getDb } from "../../services/db/client.js";
+import type { PagePost } from "./extract.js";
+
+interface TopicRow {
+  id: string;
+  user_id: string;
+  name: string;
+  tags_json: string;
+  keywords_json: string;
+  created_at: string;
+  last_crawled_at: string | null;
+  auto: number;
+  trend_score: number;
+  discovered_at: string | null;
+  post_count: number;
+}
+
+interface PostRow {
+  id: string;
+  user_id: string;
+  topic_id: string;
+  code: string;
+  url: string;
+  username: string;
+  text: string;
+  posted_at: string | null;
+  likes: number;
+  replies: number;
+  reposts: number;
+  shares: number;
+  source: string;
+  rank: number;
+  image_urls_json: string;
+  crawled_at: string;
+  comments_json: string | null;
+  comments_crawled_at: string | null;
+  saved: number;
+  saved_at: string | null;
+  topic_tag: string | null;
+}
+
+const parseList = (json: string): string[] => {
+  try {
+    const value = JSON.parse(json) as unknown;
+    return Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === "string")
+      : [];
+  } catch {
+    return [];
+  }
+};
+
+/** Words the user typed → a clean list: trimmed, "#" dropped from tags, no empty or repeated ones. */
+export function cleanWords(values: unknown, isTag: boolean): string[] {
+  if (!Array.isArray(values)) return [];
+  const out: string[] = [];
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const word = (isTag ? raw.trim().replace(/^#+/, "") : raw.trim()).replace(
+      /\s+/g,
+      isTag ? "" : " ",
+    );
+    if (word && !out.some((w) => w.toLowerCase() === word.toLowerCase()))
+      out.push(word);
+  }
+  return out;
+}
+
+const rowToTopic = (row: TopicRow): ThreadsTopic => ({
+  id: row.id,
+  name: row.name,
+  tags: parseList(row.tags_json),
+  keywords: parseList(row.keywords_json),
+  createdAt: row.created_at,
+  ...(row.last_crawled_at ? { lastCrawledAt: row.last_crawled_at } : {}),
+  postCount: row.post_count,
+  ...(row.auto ? { auto: true } : {}),
+  ...(row.trend_score ? { trendScore: row.trend_score } : {}),
+  ...(row.discovered_at ? { discoveredAt: row.discovered_at } : {}),
+});
+
+const TOPIC_SELECT = `SELECT t.*, (SELECT COUNT(*) FROM threads_posts p WHERE p.user_id = t.user_id AND p.topic_id = t.id) AS post_count
+                      FROM threads_topics t`;
+
+/** The user's own topics first, then the ones the app found, the hottest first. */
+export function listTopics(userId: string): ThreadsTopic[] {
+  return (
+    getDb()
+      .prepare(
+        `${TOPIC_SELECT} WHERE t.user_id = ? ORDER BY t.auto ASC, t.trend_score DESC, t.created_at DESC`,
+      )
+      .all(userId) as TopicRow[]
+  ).map(rowToTopic);
+}
+
+export function getTopic(userId: string, id: string): ThreadsTopic | null {
+  const row = getDb()
+    .prepare(`${TOPIC_SELECT} WHERE t.user_id = ? AND t.id = ?`)
+    .get(userId, id) as TopicRow | undefined;
+  return row ? rowToTopic(row) : null;
+}
+
+export function createTopic(
+  userId: string,
+  input: ThreadsTopicInput,
+  {
+    auto = false,
+    trendScore = 0,
+  }: { auto?: boolean; trendScore?: number } = {},
+): ThreadsTopic {
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  getDb()
+    .prepare(
+      `INSERT INTO threads_topics (id, user_id, name, tags_json, keywords_json, created_at, auto, trend_score, discovered_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      userId,
+      input.name,
+      JSON.stringify(input.tags),
+      JSON.stringify(input.keywords),
+      now,
+      auto ? 1 : 0,
+      trendScore,
+      auto ? now : null,
+    );
+  return getTopic(userId, id)!;
+}
+
+/** A topic of this user that already covers `word` (by its name, a hashtag or a keyword), whoever made it. */
+export function findTopicByWord(
+  userId: string,
+  word: string,
+): ThreadsTopic | null {
+  const wanted = word.trim().toLowerCase();
+  if (!wanted) return null;
+  return (
+    listTopics(userId).find(
+      (t) =>
+        t.name.toLowerCase() === wanted ||
+        t.tags.some((w) => w.toLowerCase() === wanted) ||
+        t.keywords.some((w) => w.toLowerCase() === wanted),
+    ) ?? null
+  );
+}
+
+/** Records that a topic is trending now: its score grows by `score` and the time it was seen moves up. */
+export function noteTrend(userId: string, id: string, score: number): void {
+  getDb()
+    .prepare(
+      "UPDATE threads_topics SET trend_score = trend_score + ?, discovered_at = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(Math.round(score), new Date().toISOString(), userId, id);
+}
+
+export function updateTopic(
+  userId: string,
+  id: string,
+  input: ThreadsTopicInput,
+): ThreadsTopic | null {
+  const result = getDb()
+    .prepare(
+      "UPDATE threads_topics SET name = ?, tags_json = ?, keywords_json = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(
+      input.name,
+      JSON.stringify(input.tags),
+      JSON.stringify(input.keywords),
+      userId,
+      id,
+    );
+  return result.changes > 0 ? getTopic(userId, id) : null;
+}
+
+/** Deletes the topic and its posts, except the ones the user saved: those stay, with no topic. */
+export function deleteTopic(userId: string, id: string): boolean {
+  const db = getDb();
+  return db.transaction(() => {
+    db.prepare(
+      "UPDATE OR IGNORE threads_posts SET topic_id = '' WHERE user_id = ? AND topic_id = ? AND saved = 1",
+    ).run(userId, id);
+    db.prepare(
+      "DELETE FROM threads_posts WHERE user_id = ? AND topic_id = ?",
+    ).run(userId, id);
+    return (
+      db
+        .prepare("DELETE FROM threads_topics WHERE user_id = ? AND id = ?")
+        .run(userId, id).changes > 0
+    );
+  })();
+}
+
+export function touchTopicCrawled(userId: string, id: string): void {
+  getDb()
+    .prepare(
+      "UPDATE threads_topics SET last_crawled_at = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(new Date().toISOString(), userId, id);
+}
+
+const rowToPost = (row: PostRow): ThreadsPost => {
+  let comments: ThreadsComment[] | undefined;
+  if (row.comments_json) {
+    try {
+      comments = JSON.parse(row.comments_json) as ThreadsComment[];
+    } catch {
+      comments = undefined;
+    }
+  }
+  return {
+    id: row.id,
+    ...(row.topic_id ? { topicId: row.topic_id } : {}),
+    code: row.code,
+    url: row.url,
+    username: row.username,
+    text: row.text,
+    ...(row.posted_at ? { postedAt: row.posted_at } : {}),
+    likes: row.likes,
+    replies: row.replies,
+    reposts: row.reposts,
+    shares: row.shares,
+    source: row.source,
+    rank: row.rank,
+    imageUrls: parseList(row.image_urls_json),
+    crawledAt: row.crawled_at,
+    ...(row.saved ? { saved: true } : {}),
+    ...(row.saved_at ? { savedAt: row.saved_at } : {}),
+    ...(row.topic_tag ? { topicTag: row.topic_tag } : {}),
+    ...(row.comments_crawled_at
+      ? { commentsCrawledAt: row.comments_crawled_at }
+      : {}),
+    ...(comments ? { comments } : {}),
+  };
+};
+
+/** Every post code the user already has, under any topic: a post found again is not "new". */
+export function knownCodes(userId: string): Set<string> {
+  return new Set(
+    (
+      getDb()
+        .prepare("SELECT code FROM threads_posts WHERE user_id = ?")
+        .all(userId) as { code: string }[]
+    ).map((r) => r.code),
+  );
+}
+
+/**
+ * Keeps the posts a crawl read: a new post is added, one already known gets its numbers and words refreshed (its
+ * comments and its "saved" mark stay). Returns how many were new.
+ */
+export function savePosts(
+  userId: string,
+  topicId: string,
+  source: string,
+  posts: PagePost[],
+): number {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const find = db.prepare(
+    "SELECT id FROM threads_posts WHERE user_id = ? AND topic_id = ? AND code = ?",
+  );
+  const insert = db.prepare(
+    `INSERT INTO threads_posts
+       (id, user_id, topic_id, code, url, username, text, posted_at, likes, replies, reposts, shares, source, rank, image_urls_json, crawled_at, topic_tag)
+     VALUES (@id, @user_id, @topic_id, @code, @url, @username, @text, @posted_at, @likes, @replies, @reposts, @shares, @source, @rank, @image_urls_json, @crawled_at, @topic_tag)`,
+  );
+  const update = db.prepare(
+    `UPDATE threads_posts SET text = @text, posted_at = @posted_at, likes = @likes, replies = @replies, reposts = @reposts,
+       shares = @shares, source = @source, rank = @rank, image_urls_json = @image_urls_json, crawled_at = @crawled_at,
+       topic_tag = COALESCE(@topic_tag, topic_tag)
+     WHERE id = @id`,
+  );
+  let added = 0;
+  db.transaction(() => {
+    posts.forEach((p, index) => {
+      const existing = find.get(userId, topicId, p.code) as
+        { id: string } | undefined;
+      const row = {
+        id: existing?.id ?? randomUUID(),
+        user_id: userId,
+        topic_id: topicId,
+        code: p.code,
+        url: p.url,
+        username: p.username,
+        text: p.text,
+        posted_at: p.datetime || null,
+        likes: p.likes,
+        replies: p.replies,
+        reposts: p.reposts,
+        shares: p.shares,
+        source,
+        rank: index + 1,
+        image_urls_json: JSON.stringify(p.imageUrls),
+        crawled_at: now,
+        topic_tag: p.topicTag || null,
+      };
+      if (existing) update.run(row);
+      else {
+        insert.run(row);
+        added++;
+      }
+    });
+  })();
+  return added;
+}
+
+export interface PostFilter {
+  /** One topic; "" = the posts that belong to no topic; omitted = all. */
+  topicId?: string;
+  /** Only the posts the user saved. */
+  savedOnly?: boolean;
+}
+
+/** The WHERE of a filter and its parameters. */
+function whereOf(userId: string, filter: PostFilter) {
+  const where = ["user_id = @userId"];
+  const params: Record<string, string | number> = { userId };
+  if (filter.topicId !== undefined) {
+    where.push("topic_id = @topicId");
+    params.topicId = filter.topicId;
+  }
+  if (filter.savedOnly) where.push("saved = 1");
+  return { where: where.join(" AND "), params };
+}
+
+/** What readers did (the same weights as `engagement`), or when the app read the post — newest and first-ranked first. */
+const ORDER: Record<ThreadsPostSort, string> = {
+  engagement:
+    "(likes + replies * 2 + reposts * 2) DESC, crawled_at DESC, rank ASC",
+  recent: "crawled_at DESC, rank ASC",
+};
+
+export function listPosts(
+  userId: string,
+  filter: PostFilter,
+  sort: ThreadsPostSort,
+): ThreadsPost[] {
+  const { where, params } = whereOf(userId, filter);
+  return (
+    getDb()
+      .prepare(
+        `SELECT * FROM threads_posts WHERE ${where} ORDER BY ${ORDER[sort]}`,
+      )
+      .all(params) as PostRow[]
+  ).map(rowToPost);
+}
+
+/** One page of the posts (ordered by the database, so a long list is never loaded whole). */
+export function listPostsPage(
+  userId: string,
+  filter: PostFilter,
+  sort: ThreadsPostSort,
+  page: number,
+  pageSize: number,
+): ThreadsPostPage {
+  const { where, params } = whereOf(userId, filter);
+  const db = getDb();
+  const { total } = db
+    .prepare(`SELECT COUNT(*) AS total FROM threads_posts WHERE ${where}`)
+    .get(params) as { total: number };
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+  const rows = db
+    .prepare(
+      `SELECT * FROM threads_posts WHERE ${where} ORDER BY ${ORDER[sort]} LIMIT @limit OFFSET @offset`,
+    )
+    .all({
+      ...params,
+      limit: pageSize,
+      offset: (at - 1) * pageSize,
+    }) as PostRow[];
+  return { items: rows.map(rowToPost), total, page: at, pageSize };
+}
+
+export function countsOf(userId: string): ThreadsCounts {
+  const row = getDb()
+    .prepare(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(saved), 0) AS saved,
+              COALESCE(SUM(CASE WHEN topic_id = '' THEN 1 ELSE 0 END), 0) AS unsorted
+       FROM threads_posts WHERE user_id = ?`,
+    )
+    .get(userId) as ThreadsCounts;
+  return { total: row.total, saved: row.saved, unsorted: row.unsorted };
+}
+
+export function getPost(userId: string, id: string): ThreadsPost | null {
+  const row = getDb()
+    .prepare("SELECT * FROM threads_posts WHERE user_id = ? AND id = ?")
+    .get(userId, id) as PostRow | undefined;
+  return row ? rowToPost(row) : null;
+}
+
+export function setSaved(
+  userId: string,
+  id: string,
+  saved: boolean,
+): ThreadsPost | null {
+  const result = getDb()
+    .prepare(
+      "UPDATE threads_posts SET saved = ?, saved_at = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(saved ? 1 : 0, saved ? new Date().toISOString() : null, userId, id);
+  return result.changes > 0 ? getPost(userId, id) : null;
+}
+
+export function saveComments(
+  userId: string,
+  id: string,
+  comments: ThreadsComment[],
+): void {
+  getDb()
+    .prepare(
+      "UPDATE threads_posts SET comments_json = ?, comments_crawled_at = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(JSON.stringify(comments), new Date().toISOString(), userId, id);
+}
+
+export function deletePost(userId: string, id: string): boolean {
+  return (
+    getDb()
+      .prepare("DELETE FROM threads_posts WHERE user_id = ? AND id = ?")
+      .run(userId, id).changes > 0
+  );
+}
+
+interface SettingsRow {
+  user_id: string;
+  auto_enabled: number;
+  interval_hours: number;
+  max_topics: number;
+  last_run_at: string | null;
+}
+
+const rowToSettings = (row: SettingsRow | undefined): ThreadsAutoSettings => ({
+  enabled: row ? row.auto_enabled === 1 : false,
+  intervalHours: row?.interval_hours ?? 6,
+  maxTopics: row?.max_topics ?? 8,
+  ...(row?.last_run_at ? { lastRunAt: row.last_run_at } : {}),
+});
+
+export function getAutoSettings(userId: string): ThreadsAutoSettings {
+  return rowToSettings(
+    getDb()
+      .prepare("SELECT * FROM threads_settings WHERE user_id = ?")
+      .get(userId) as SettingsRow | undefined,
+  );
+}
+
+export function setAutoSettings(
+  userId: string,
+  patch: Partial<
+    Pick<ThreadsAutoSettings, "enabled" | "intervalHours" | "maxTopics">
+  >,
+): ThreadsAutoSettings {
+  const now = getAutoSettings(userId);
+  const next = { ...now, ...patch };
+  getDb()
+    .prepare(
+      `INSERT INTO threads_settings (user_id, auto_enabled, interval_hours, max_topics, last_run_at)
+       VALUES (@user_id, @auto_enabled, @interval_hours, @max_topics, @last_run_at)
+       ON CONFLICT (user_id) DO UPDATE SET auto_enabled = @auto_enabled, interval_hours = @interval_hours, max_topics = @max_topics`,
+    )
+    .run({
+      user_id: userId,
+      auto_enabled: next.enabled ? 1 : 0,
+      interval_hours: next.intervalHours,
+      max_topics: next.maxTopics,
+      last_run_at: now.lastRunAt ?? null,
+    });
+  return getAutoSettings(userId);
+}
+
+export function markAutoRun(userId: string): void {
+  getDb()
+    .prepare(
+      `INSERT INTO threads_settings (user_id, last_run_at) VALUES (?, ?)
+       ON CONFLICT (user_id) DO UPDATE SET last_run_at = excluded.last_run_at`,
+    )
+    .run(userId, new Date().toISOString());
+}
+
+/** Users whose automatic refresh is on, with their settings. */
+export function autoUsers(): {
+  userId: string;
+  settings: ThreadsAutoSettings;
+}[] {
+  return (
+    getDb()
+      .prepare("SELECT * FROM threads_settings WHERE auto_enabled = 1")
+      .all() as SettingsRow[]
+  ).map((row) => ({ userId: row.user_id, settings: rowToSettings(row) }));
+}
