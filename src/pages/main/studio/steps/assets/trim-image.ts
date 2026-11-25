@@ -50,7 +50,12 @@ export async function trimToSubject(file: File): Promise<TrimResult> {
     const i = (y * width + x) * 4;
     return [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
   };
-  const corners = [at(0, 0), at(width - 1, 0), at(0, height - 1), at(width - 1, height - 1)];
+  const corners = [
+    at(0, 0),
+    at(width - 1, 0),
+    at(0, height - 1),
+    at(width - 1, height - 1),
+  ];
   const close = (a: Pixel, b: Pixel) =>
     Math.abs(a[0] - b[0]) <= COLOR_TOLERANCE &&
     Math.abs(a[1] - b[1]) <= COLOR_TOLERANCE &&
@@ -65,7 +70,10 @@ export async function trimToSubject(file: File): Promise<TrimResult> {
   } else if (corners.every((p) => close(p, corners[0]!))) {
     const background = corners[0]!;
     isEmpty = (p) => close(p, background);
-    padding = Math.max(ALPHA_PADDING, Math.round(Math.min(width, height) * COLOR_PADDING_SHARE));
+    padding = Math.max(
+      ALPHA_PADDING,
+      Math.round(Math.min(width, height) * COLOR_PADDING_SHARE),
+    );
   } else {
     return unchanged;
   }
@@ -97,11 +105,27 @@ export async function trimToSubject(file: File): Promise<TrimResult> {
   const out = document.createElement("canvas");
   out.width = cropWidth;
   out.height = cropHeight;
-  out.getContext("2d")!.drawImage(canvas, x0, y0, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
-  const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
+  out
+    .getContext("2d")!
+    .drawImage(
+      canvas,
+      x0,
+      y0,
+      cropWidth,
+      cropHeight,
+      0,
+      0,
+      cropWidth,
+      cropHeight,
+    );
+  const blob = await new Promise<Blob | null>((resolve) =>
+    out.toBlob(resolve, "image/png"),
+  );
   if (!blob) return unchanged;
   return {
-    file: new File([blob], file.name.replace(/\.[^.]+$/, "") + ".png", { type: "image/png" }),
+    file: new File([blob], file.name.replace(/\.[^.]+$/, "") + ".png", {
+      type: "image/png",
+    }),
     trimmed: true,
   };
 }

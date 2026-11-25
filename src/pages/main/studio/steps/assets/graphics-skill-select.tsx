@@ -34,7 +34,10 @@ export default function GraphicsSkillSelect({
   return (
     <div className={cn("min-w-0 space-y-1.5", className)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <Label htmlFor="graphics-skill" className="shrink-0">
+        <Label
+          htmlFor="graphics-skill"
+          className="shrink-0 text-sm font-semibold text-gray-800 dark:text-white/90"
+        >
           {t("graphicsSkillLabel")}
         </Label>
         <Select value={value} onValueChange={(v) => onChange(v as string)}>
@@ -49,7 +52,9 @@ export default function GraphicsSkillSelect({
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NO_GRAPHICS_SKILL}>{t("graphicsSkillNone")}</SelectItem>
+            <SelectItem value={NO_GRAPHICS_SKILL}>
+              {t("graphicsSkillNone")}
+            </SelectItem>
             {skills.map((skill) => (
               <SelectItem key={skill.id} value={skill.id}>
                 {skill.name}
@@ -58,7 +63,9 @@ export default function GraphicsSkillSelect({
           </SelectContent>
         </Select>
       </div>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{t("graphicsSkillHint")}</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        {t("graphicsSkillHint")}
+      </p>
     </div>
   );
 }

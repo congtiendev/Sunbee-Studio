@@ -8,6 +8,7 @@ import type {
   LibraryAsset,
   LibraryMediaType,
   SceneResource,
+  SelectionBatch,
 } from "../../../shared/types.js";
 import { getDb } from "../../services/db/client.js";
 
@@ -88,24 +89,39 @@ export function createLibraryAsset(
 }
 
 /** Whether `sourcePackId` was already installed for this user (install is idempotent). */
-export function countAssetsBySourcePack(userId: string, sourcePackId: string): number {
+export function countAssetsBySourcePack(
+  userId: string,
+  sourcePackId: string,
+): number {
   return (
     getDb()
-      .prepare("SELECT COUNT(*) AS n FROM assets WHERE user_id = ? AND source_pack_id = ?")
+      .prepare(
+        "SELECT COUNT(*) AS n FROM assets WHERE user_id = ? AND source_pack_id = ?",
+      )
       .get(userId, sourcePackId) as { n: number }
   ).n;
 }
 
 /** The user's asset saved from `sourcePackId` (one system sound = one source id), if any. */
-export function findAssetIdBySourcePack(userId: string, sourcePackId: string): string | null {
+export function findAssetIdBySourcePack(
+  userId: string,
+  sourcePackId: string,
+): string | null {
   const row = getDb()
-    .prepare("SELECT id FROM assets WHERE user_id = ? AND source_pack_id = ? LIMIT 1")
+    .prepare(
+      "SELECT id FROM assets WHERE user_id = ? AND source_pack_id = ? LIMIT 1",
+    )
     .get(userId, sourcePackId) as { id: string } | undefined;
   return row?.id ?? null;
 }
 
-export function getLibraryAsset(userId: string, isAdmin: boolean, id: string): LibraryAsset | null {
-  const row = getDb().prepare(`${ASSET_SELECT} WHERE a.id = ?`).get(id) as AssetRow | undefined;
+export function getLibraryAsset(
+  userId: string,
+  isAdmin: boolean,
+  id: string,
+): LibraryAsset | null {
+  const row = getDb().prepare(`${ASSET_SELECT} WHERE a.id = ?`).get(id) as
+    AssetRow | undefined;
   if (!row || (!isAdmin && row.user_id !== userId)) return null;
   return rowToAsset(row);
 }
@@ -119,7 +135,9 @@ export function updateLibraryAsset(
   const current = getLibraryAsset(userId, isAdmin, id);
   if (!current) return null;
   getDb()
-    .prepare("UPDATE assets SET name = ?, tags_json = ?, description = ? WHERE id = ?")
+    .prepare(
+      "UPDATE assets SET name = ?, tags_json = ?, description = ? WHERE id = ?",
+    )
     .run(
       patch.name ?? current.name,
       JSON.stringify(patch.tags ?? current.tags),
@@ -130,7 +148,11 @@ export function updateLibraryAsset(
 }
 
 /** Deletes the library entry; returns its file id so the caller can remove the file. */
-export function deleteLibraryAsset(userId: string, isAdmin: boolean, id: string): string | null {
+export function deleteLibraryAsset(
+  userId: string,
+  isAdmin: boolean,
+  id: string,
+): string | null {
   const asset = getLibraryAsset(userId, isAdmin, id);
   if (!asset) return null;
   getDb().prepare("DELETE FROM assets WHERE id = ?").run(id);
@@ -145,7 +167,12 @@ export function deleteLibraryAsset(userId: string, isAdmin: boolean, id: string)
 export function searchLibrary(
   userId: string,
   isAdmin: boolean,
-  options: { query?: string; mediaType?: LibraryMediaType; category?: string; limit?: number } = {},
+  options: {
+    query?: string;
+    mediaType?: LibraryMediaType;
+    category?: string;
+    limit?: number;
+  } = {},
 ): LibraryAsset[] {
   const where: string[] = [];
   const params: unknown[] = [];
@@ -177,8 +204,12 @@ export function searchLibrary(
 
   return assets
     .map((asset) => {
-      const haystack = `${asset.name} ${asset.tags.join(" ")} ${asset.description}`.toLowerCase();
-      return { asset, score: words.filter((word) => haystack.includes(word)).length };
+      const haystack =
+        `${asset.name} ${asset.tags.join(" ")} ${asset.description}`.toLowerCase();
+      return {
+        asset,
+        score: words.filter((word) => haystack.includes(word)).length,
+      };
     })
     .filter((hit) => hit.score > 0)
     .sort((a, b) => b.score - a.score)
@@ -202,17 +233,18 @@ export function listAssetPrompts(videoId: string): AssetPromptRecord[] {
          WHERE video_id = ? ORDER BY updated_at`,
       )
       .all(videoId) as {
-        description: string;
-        prompt: string;
-        frame_ratio: string | null;
-        layer: string | null;
-        updated_at: string;
-      }[]
+      description: string;
+      prompt: string;
+      frame_ratio: string | null;
+      layer: string | null;
+      updated_at: string;
+    }[]
   ).map((row) => ({
     description: row.description,
     prompt: row.prompt,
     frameRatio: isFrameRatio(row.frame_ratio) ? row.frame_ratio : undefined,
-    layer: row.layer === "scene" || row.layer === "cutout" ? row.layer : undefined,
+    layer:
+      row.layer === "scene" || row.layer === "cutout" ? row.layer : undefined,
     updatedAt: row.updated_at,
   }));
 }
@@ -286,10 +318,166 @@ export function listSceneResources(videoId: string): SceneResource[] {
   ).map(rowToSceneResource);
 }
 
+/** Keeps what a batch is about to replace: the asset's current pick, or "none" when it has no pick yet. */
+function rememberPick(
+  db: ReturnType<typeof getDb>,
+  videoId: string,
+  batchId: string,
+  assetId: string,
+): void {
+  const before = db
+    .prepare(
+      "SELECT asset_description, source_key, candidate_json FROM scene_resources WHERE video_id = ? AND asset_id = ?",
+    )
+    .get(videoId, assetId) as
+    | { asset_description: string; source_key: string; candidate_json: string }
+    | undefined;
+  db.prepare(
+    `INSERT INTO scene_resource_history (id, video_id, batch_id, asset_id, asset_description, source_key, candidate_json, replaced_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    videoId,
+    batchId,
+    assetId,
+    before?.asset_description ?? null,
+    before?.source_key ?? null,
+    before?.candidate_json ?? null,
+    new Date().toISOString(),
+  );
+}
+
+/**
+ * How many pictures each asset had before the one picked now: the distinct images imports replaced (a re-plan or a
+ * roll-back is not a new try). For "made again N times and still wrong" (kept `BATCH_KEEP_DAYS`).
+ */
+export function earlierPicksOf(videoId: string): Map<string, number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT asset_id, batch_id, candidate_json FROM scene_resource_history
+       WHERE video_id = ? AND candidate_json IS NOT NULL`,
+    )
+    .all(videoId) as { asset_id: string; batch_id: string; candidate_json: string }[];
+  const urls = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (batchKindOf(r.batch_id) !== "import") continue;
+    let url: string | undefined;
+    try {
+      url = (JSON.parse(r.candidate_json) as { url?: string }).url;
+    } catch {
+      continue;
+    }
+    if (!url) continue;
+    urls.set(r.asset_id, (urls.get(r.asset_id) ?? new Set()).add(url));
+  }
+  return new Map([...urls].map(([id, set]) => [id, set.size]));
+}
+
+/** Batches older than this are forgotten (their history rows deleted). */
+const BATCH_KEEP_DAYS = 30;
+
+/** The imports of a video that can still be rolled back, newest first. */
+export function listSelectionBatches(videoId: string): SelectionBatch[] {
+  const db = getDb();
+  const cutoff = new Date(
+    Date.now() - BATCH_KEEP_DAYS * 24 * 3600 * 1000,
+  ).toISOString();
+  db.prepare(
+    "DELETE FROM scene_resource_history WHERE video_id = ? AND replaced_at < ?",
+  ).run(videoId, cutoff);
+  return (
+    db
+      .prepare(
+        `SELECT batch_id AS batchId, MIN(replaced_at) AS at, COUNT(DISTINCT asset_id) AS count
+         FROM scene_resource_history WHERE video_id = ? GROUP BY batch_id ORDER BY at DESC LIMIT 10`,
+      )
+      .all(videoId) as Omit<SelectionBatch, "kind">[]
+  ).map((b) => ({ ...b, kind: batchKindOf(b.batchId) }));
+}
+
+/** What made a batch, from its id's prefix ("replan:…", "restore:…"; an import has none). */
+export function batchKindOf(batchId: string): SelectionBatch["kind"] {
+  if (batchId.startsWith("replan:")) return "replan";
+  if (batchId.startsWith("restore:")) return "restore";
+  return "import";
+}
+
+/**
+ * Puts every picture a batch touched back as it was (an earlier pick, or no pick), and forgets the batch. The
+ * earliest row of an asset is the real "before" when a batch set it twice, so rows are replayed newest first.
+ * Returns how many pictures were put back.
+ */
+export function rollbackSelectionBatch(
+  userId: string,
+  videoId: string,
+  batchId: string,
+): number {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT asset_id, asset_description, source_key, candidate_json FROM scene_resource_history
+       WHERE video_id = ? AND batch_id = ? ORDER BY replaced_at DESC, rowid DESC`,
+    )
+    .all(videoId, batchId) as {
+    asset_id: string;
+    asset_description: string | null;
+    source_key: string | null;
+    candidate_json: string | null;
+  }[];
+  if (rows.length === 0) return 0;
+  const restore = db.transaction(() => {
+    for (const row of rows) {
+      if (row.candidate_json === null) {
+        db.prepare(
+          "DELETE FROM scene_resources WHERE video_id = ? AND asset_id = ?",
+        ).run(videoId, row.asset_id);
+        continue;
+      }
+      db.prepare(
+        `INSERT INTO scene_resources (id, user_id, video_id, asset_id, asset_description, source_key, candidate_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (video_id, asset_id) DO UPDATE SET
+           asset_description = excluded.asset_description,
+           source_key = excluded.source_key,
+           candidate_json = excluded.candidate_json,
+           created_at = excluded.created_at`,
+      ).run(
+        randomUUID(),
+        userId,
+        videoId,
+        row.asset_id,
+        row.asset_description ?? "",
+        row.source_key ?? "library",
+        row.candidate_json,
+        new Date().toISOString(),
+      );
+    }
+    db.prepare(
+      "DELETE FROM scene_resource_history WHERE video_id = ? AND batch_id = ?",
+    ).run(videoId, batchId);
+  });
+  restore();
+  return new Set(rows.map((r) => r.asset_id)).size;
+}
+
 /** Drops the picks of assets that no longer exist (re-planned away). */
-export function clearSceneResources(videoId: string, assetIds: string[]): void {
-  const remove = getDb().prepare("DELETE FROM scene_resources WHERE video_id = ? AND asset_id = ?");
-  for (const id of assetIds) remove.run(videoId, id);
+export function clearSceneResources(
+  videoId: string,
+  assetIds: string[],
+  /** Kept as a batch ("replan:…"), so the dropped picks can be put back with "Hoàn tác". */
+  batchId?: string,
+): void {
+  const db = getDb();
+  const remove = db.prepare(
+    "DELETE FROM scene_resources WHERE video_id = ? AND asset_id = ?",
+  );
+  const has = db.prepare(
+    "SELECT 1 FROM scene_resources WHERE video_id = ? AND asset_id = ?",
+  );
+  for (const id of assetIds) {
+    if (batchId && has.get(videoId, id)) rememberPick(db, videoId, batchId, id);
+    remove.run(videoId, id);
+  }
 }
 
 /** Sets (or, with a null candidate, clears) the pick for one required asset. */
@@ -300,14 +488,17 @@ export function setSceneResource(
     assetId: string;
     assetDescription: string;
     candidate: AssetCandidate | null;
+    /** An import's batch: the pick it replaces (or none) is kept, so the batch can be rolled back. */
+    batchId?: string;
   },
 ): SceneResource | null {
   const db = getDb();
+  if (input.batchId)
+    rememberPick(db, input.videoId, input.batchId, input.assetId);
   if (!input.candidate) {
-    db.prepare("DELETE FROM scene_resources WHERE video_id = ? AND asset_id = ?").run(
-      input.videoId,
-      input.assetId,
-    );
+    db.prepare(
+      "DELETE FROM scene_resources WHERE video_id = ? AND asset_id = ?",
+    ).run(input.videoId, input.assetId);
     return null;
   }
   const row: SceneResourceRow = {
@@ -327,5 +518,9 @@ export function setSceneResource(
        candidate_json = excluded.candidate_json,
        created_at = excluded.created_at`,
   ).run({ ...row, userId, sourceKey: input.candidate.sourceKey });
-  return listSceneResources(input.videoId).find((r) => r.assetId === input.assetId) ?? null;
+  return (
+    listSceneResources(input.videoId).find(
+      (r) => r.assetId === input.assetId,
+    ) ?? null
+  );
 }

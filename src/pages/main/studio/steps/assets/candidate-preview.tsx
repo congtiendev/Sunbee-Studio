@@ -22,11 +22,14 @@ export default function CandidatePreview({
   compact?: boolean;
 }) {
   const frame = cn(
-    "flex items-center justify-center overflow-hidden bg-gray-100 dark:bg-gray-800",
+    "flex items-center justify-center overflow-hidden bg-gray-100 dark:bg-white/[0.06]",
     className,
   );
 
-  if (candidate.mediaType === "image" || (candidate.mediaType === "video" && candidate.previewUrl)) {
+  if (
+    candidate.mediaType === "image" ||
+    (candidate.mediaType === "video" && candidate.previewUrl)
+  ) {
     return (
       <div className={frame}>
         <img
@@ -41,23 +44,37 @@ export default function CandidatePreview({
   if (candidate.mediaType === "video") {
     return (
       <div className={frame}>
-        <video src={candidate.url} muted preload="metadata" className="size-full object-cover" />
+        <video
+          src={candidate.url}
+          muted
+          preload="metadata"
+          className="size-full object-cover"
+        />
       </div>
     );
   }
   if (candidate.mediaType === "audio") {
     return (
       <div className={cn(frame, "flex-col gap-2 p-2")}>
-        <MusicIcon className="size-6 text-gray-400" />
-        {!compact && <audio src={candidate.url} controls preload="none" className="w-full" />}
+        <MusicIcon className="size-6 text-gray-400 dark:text-gray-500" />
+        {!compact && (
+          <audio
+            src={candidate.url}
+            controls
+            preload="none"
+            className="w-full"
+          />
+        )}
       </div>
     );
   }
   return (
     <div className={cn(frame, "flex-col gap-1 p-2 text-center")}>
-      <LinkIcon className="size-5 text-gray-400" />
+      <LinkIcon className="size-5 text-gray-400 dark:text-gray-500" />
       {!compact && (
-        <span className="w-full truncate text-xs text-gray-500 dark:text-gray-400">{hostOf(candidate.url)}</span>
+        <span className="w-full truncate text-xs text-gray-500 dark:text-gray-400">
+          {hostOf(candidate.url)}
+        </span>
       )}
     </div>
   );

@@ -1,4 +1,41 @@
-import type { RecurringCharacter, RecurringObject, ScriptScene } from "@shared/types";
+import type {
+  RecurringCharacter,
+  RecurringObject,
+  ScriptScene,
+} from "@shared/types";
+
+/**
+ * A character's locked look as the image prompts carry it: identity only. Ages as numbers, heights and skin detail
+ * (wrinkles, pores, stubble) make an image model draw a realistic face instead of the skill's simplified character.
+ */
+export function plainLook(appearance: string): string {
+  const age = (n: number) =>
+    n <= 12
+      ? "trẻ em"
+      : n <= 19
+        ? "thiếu niên"
+        : n <= 35
+          ? "trẻ"
+          : n <= 55
+            ? "trung niên"
+            : "lớn tuổi";
+  return appearance
+    .replace(/khoảng\s+(\d{1,2})\s+tuổi/gi, (_, n: string) => age(Number(n)))
+    .replace(/[,;]?\s*cao khoảng\s*[\d.,]+\s*m\s*\d*/gi, "")
+    .replace(/[,;]?\s*(?:nếp nhăn|lỗ chân lông|lún phún)[^;.,]*/gi, "")
+    .split(/[,;]/)
+    .map((clause) => clause.trim())
+    .filter(
+      (clause) =>
+        clause &&
+        !/^(?:mặt|da|lông mày|mắt|mũi|môi|miệng|nét mặt|má|cằm|trán|răng|nốt ruồi|có nốt ruồi|biểu cảm)\b/i.test(
+          clause,
+        ),
+    )
+    .join(", ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -23,7 +60,7 @@ export function sceneContextOf(
   const names = new Set((scene.characters ?? []).map((c) => c.name));
   const lockedCharacters = characterRoster
     .filter((c) => names.has(c.name))
-    .map((c) => `${c.name}: ${c.appearance}`)
+    .map((c) => `${c.name}: ${plainLook(c.appearance)}`)
     .join(" | ");
 
   // Objects aren't tracked per-scene the way characters are, so match by
