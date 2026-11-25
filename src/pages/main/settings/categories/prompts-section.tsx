@@ -17,10 +17,10 @@ import { useAuth } from "@/contexts";
 import { useLocale, useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import {
-  VIDEO_STUDIO_STEPS,
+  ALL_STUDIO_STEPS,
   type PromptGroup,
 } from "@/pages/main/studio/steps/registry";
-import { BrainIcon, PlayIcon, type IconProps } from "@/icons";
+import { BrainIcon, BrushIcon, ThreadsIcon, type IconProps } from "@/icons";
 import type {
   LocalizedText,
   PromptScope,
@@ -44,11 +44,16 @@ interface PromptTab {
 /** Features with AI tasks of their own (server: `featureModules` in `server/modules/index.ts`). */
 const FEATURE_PROMPT_TABS: PromptTab[] = [
   { key: "training", icon: BrainIcon, labelKey: "sidebar.items.training" },
-  { key: "videoRender", icon: PlayIcon, labelKey: "sidebar.items.videoRender" },
+  { key: "image-tools", icon: BrushIcon, labelKey: "sidebar.items.imageTools" },
+  {
+    key: "threads-video",
+    icon: ThreadsIcon,
+    labelKey: "sidebar.items.threadsVideo",
+  },
 ];
 
 const PROMPT_TABS: PromptTab[] = [
-  ...VIDEO_STUDIO_STEPS.map((step) => ({
+  ...ALL_STUDIO_STEPS.map((step) => ({
     key: step.key,
     icon: step.icon,
     labelKey: `videoStudio.steps.${step.key}`,

@@ -73,7 +73,7 @@ const SCENES_PER_SCRIPT = 25;
 const SCENES_PER_LEARNED_SCRIPT = 10;
 
 const DEFAULT_SYSTEM_PROMPT =
-  "Bạn là biên tập viên kịch bản video. Bạn nhận các KỊCH BẢN của cùng một tác giả/kênh và/hoặc các TÀI LIỆU tham khảo. Nhiệm vụ: chắt lọc GIỌNG VĂN, PHONG CÁCH và KIẾN THỨC cần thiết thành một bộ hướng dẫn (skill) hoàn chỉnh, để một AI khác viết kịch bản MỚI, chủ đề KHÁC, mà nghe như cùng một tác giả.\n\n" +
+  "Bạn là biên tập viên kịch bản video. Bạn nhận các KỊCH BẢN mẫu (của một tác giả/kênh, hoặc nhiều nguồn cùng một thể loại/phong cách) và/hoặc các TÀI LIỆU tham khảo. Nhiệm vụ: chắt lọc GIỌNG VĂN, PHONG CÁCH và KIẾN THỨC cần thiết thành một bộ hướng dẫn (skill) hoàn chỉnh, để một AI khác viết kịch bản MỚI, chủ đề KHÁC, mà nghe đúng chất giọng chung của các nguồn.\n\n" +
   "Với nhiều kịch bản: so sánh chúng với nhau.\n" +
   "- Đặc điểm lặp lại ở hầu hết kịch bản = giọng văn cốt lõi → mô tả thật cụ thể.\n" +
   '- Đặc điểm chỉ có ở một kịch bản thường do chủ đề của nó → bỏ qua, hoặc chỉ ghi là "đôi khi" nếu đáng giữ.\n' +
@@ -85,15 +85,15 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Kiến thức chuyên môn (sản phẩm, thuật ngữ, sự thật cốt lõi, đối tượng người xem) → tóm tắt ngắn gọn những điều người viết PHẢI nhớ vào knowledgeGuide.\n" +
   "- Không có kịch bản nào thì học giọng văn từ tài liệu.\n\n" +
   "Trả về các trường:\n" +
-  '- name: tên skill ngắn gọn (2–6 từ) gợi đúng chất giọng, ví dụ "Kể chuyện hài hước đời thường".\n' +
+  '- name: tên skill ngắn gọn (2–6 từ) gợi đúng chất giọng, ví dụ "Kể chuyện hài hước đời thường", "Tài liệu lịch sử trầm tĩnh", "Quảng cáo sản phẩm ngắn gọn".\n' +
   "- description: 1–2 câu cho biết skill dùng cho loại video nào.\n" +
   "- genre: thể loại video. styleTags: 3–8 từ khoá phong cách. toneDescription: 1–2 câu tả tông/giọng điệu.\n" +
-  "- voiceGuide: hướng dẫn GIỌNG VĂN, dạng gạch đầu dòng mệnh lệnh, cụ thể và làm theo được: ngôi kể và cách xưng hô với người xem; độ dài và nhịp câu; mức trang trọng, khẩu ngữ, tiếng lóng, từ địa phương; từ vựng và cụm từ đặc trưng hay lặp lại; biện pháp tu từ (so sánh, câu hỏi tu từ, phóng đại, chơi chữ…); cách tạo cảm xúc và hài hước; dấu câu, cách ngắt nhịp để đọc thành lời.\n" +
-  "- styleGuide: hướng dẫn PHONG CÁCH và CẤU TRÚC, dạng gạch đầu dòng: kiểu hook mở đầu (mấy giây đầu nói gì); cách triển khai và chuyển ý; nhịp thông tin; cao trào; cách kết và lời kêu gọi hành động; độ dài tổng thể; những gì tác giả này KHÔNG làm (để tránh).\n" +
+  "- voiceGuide: hướng dẫn GIỌNG VĂN, dạng gạch đầu dòng mệnh lệnh, cụ thể và làm theo được: ngôi kể và cách xưng hô với người xem; độ dài và nhịp câu; mức trang trọng, khẩu ngữ, tiếng lóng, từ địa phương; từ vựng và cụm từ đặc trưng hay lặp lại; biện pháp tu từ (so sánh, câu hỏi tu từ, phóng đại, chơi chữ…); cách tạo cảm xúc (và tiếng cười, nếu nguồn có); dấu câu, cách ngắt nhịp để đọc thành lời.\n" +
+  "- styleGuide: hướng dẫn PHONG CÁCH và CẤU TRÚC, dạng gạch đầu dòng: kiểu hook mở đầu (mấy giây đầu nói gì); cách triển khai và chuyển ý; nhịp thông tin; cao trào; cách kết (và lời kêu gọi hành động, nếu nguồn có); độ dài tổng thể; những gì tác giả này KHÔNG làm (để tránh).\n" +
   "- visualGuide: nếu có dữ liệu phân cảnh thì viết hướng dẫn PHONG CÁCH HÌNH ẢNH và DỰNG (cỡ cảnh hay dùng, chuyển động máy, độ dài cảnh, khoảnh khắc nhấn, loại tư liệu hình ảnh); nếu không có thì trả chuỗi rỗng.\n" +
   "- knowledgeGuide: kiến thức và quy tắc rút từ tài liệu (gạch đầu dòng); chuỗi rỗng nếu không có tài liệu hoặc tài liệu không có gì đáng giữ.\n" +
   "- sampleLines: 2–5 câu NGẮN trích nguyên văn thể hiện rõ nhất chất giọng, lấy từ các nguồn khác nhau nếu có nhiều.\n\n" +
-  'Nguyên tắc: mô tả CÁCH viết, không tóm tắt NỘI DUNG của từng kịch bản; không đưa tên riêng, số liệu, sự kiện cụ thể của các kịch bản mẫu vào hướng dẫn (trừ trong sampleLines và knowledgeGuide); hướng dẫn phải đủ cụ thể để phân biệt giọng này với giọng khác — tránh nhận xét chung chung kiểu "hấp dẫn, lôi cuốn". Viết các hướng dẫn bằng tiếng Việt.';
+  'Nguyên tắc: mô tả CÁCH viết, không tóm tắt NỘI DUNG của từng kịch bản; không đưa tên riêng, số liệu, sự kiện cụ thể của các kịch bản mẫu vào hướng dẫn (trừ trong sampleLines và knowledgeGuide); hướng dẫn phải đủ cụ thể để phân biệt giọng này với giọng khác — tránh nhận xét chung chung kiểu "hấp dẫn, lôi cuốn". Viết các hướng dẫn bằng tiếng Việt; ghi rõ ngôn ngữ của các nguồn; cụm từ đặc trưng và sampleLines giữ nguyên văn theo ngôn ngữ gốc.';
 
 const DEFAULT_REFINE_PROMPT =
   "Đây là lần HUẤN LUYỆN TÍCH LUỸ: skill này ĐÃ CÓ bộ hướng dẫn (bên dưới), là bản tổng hợp từ các nguồn đã học trước đây. Các nguồn được đánh dấu [đã học] (đã nằm trong bản hướng dẫn) và [MỚI] (lần này mới thêm). Hãy KẾT HỢP và TỔNG HỢP LẠI toàn bộ thành một bộ hướng dẫn mới — KHÔNG kết luận chỉ từ nguồn mới, KHÔNG viết lại từ đầu:\n" +

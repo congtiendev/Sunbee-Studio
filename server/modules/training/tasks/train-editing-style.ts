@@ -42,7 +42,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Nhịp cắt nhanh/chậm thay đổi theo cao trào hay thông tin.\n" +
   "- Kiểu chuyển cảnh (cắt cứng, mờ dần, match cut...).\n" +
   "- Khi nào đặt khoảnh khắc nhấn (hero moment) và cách nhấn nó bằng dựng hình (cỡ cảnh, độ dài, nhịp).\n\n" +
-  "Không mô tả nội dung/chủ đề của từng video. Trả về đúng JSON theo schema, không thêm giải thích.";
+  "Quy tắc phụ thuộc khung hình (dọc/ngang) thì ghi rõ điều kiện khung (vd. \"với khung dọc 9:16…\"). Không mô tả nội dung/chủ đề của từng video. Trả về đúng JSON theo schema, không thêm giải thích.";
 
 const NO_FRAMES_NOTICE =
   "\n\n(Không video nào có khung hình thực tế đính kèm — mọi nhãn cỡ cảnh/chuyển động máy dưới đây chỉ là suy đoán từ chữ kịch bản của một bước phân tích khác, không phải quan sát thật. Hãy viết editingGuide thận trọng, và nếu có tài liệu hướng dẫn dựng kèm theo thì ưu tiên nó.)";

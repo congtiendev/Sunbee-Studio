@@ -28,12 +28,17 @@ function rowToProfile(row: VoiceProfileRow): VoiceProfile {
 export function listVoiceProfiles(userId: string): VoiceProfile[] {
   return (
     getDb()
-      .prepare("SELECT * FROM voice_profiles WHERE user_id = ? ORDER BY created_at DESC")
+      .prepare(
+        "SELECT * FROM voice_profiles WHERE user_id = ? ORDER BY created_at DESC",
+      )
       .all(userId) as VoiceProfileRow[]
   ).map(rowToProfile);
 }
 
-export function getVoiceProfile(userId: string, id: string): VoiceProfile | null {
+export function getVoiceProfile(
+  userId: string,
+  id: string,
+): VoiceProfile | null {
   const row = getDb()
     .prepare("SELECT * FROM voice_profiles WHERE user_id = ? AND id = ?")
     .get(userId, id) as VoiceProfileRow | undefined;
@@ -41,7 +46,10 @@ export function getVoiceProfile(userId: string, id: string): VoiceProfile | null
 }
 
 /** Whether `presetId` is already installed for this user (install is idempotent). */
-export function getVoiceProfileByPreset(userId: string, presetId: string): VoiceProfile | null {
+export function getVoiceProfileByPreset(
+  userId: string,
+  presetId: string,
+): VoiceProfile | null {
   const row = getDb()
     .prepare("SELECT * FROM voice_profiles WHERE user_id = ? AND preset_id = ?")
     .get(userId, presetId) as VoiceProfileRow | undefined;
@@ -98,11 +106,59 @@ export function createPresetVoiceProfile(
 }
 
 /** Deletes the row; returns the sample's file id to also delete (only sample-based profiles have one), or `undefined` if the row didn't exist. */
-export function deleteVoiceProfile(userId: string, id: string): string | null | undefined {
+export function deleteVoiceProfile(
+  userId: string,
+  id: string,
+): string | null | undefined {
   const row = getDb()
-    .prepare("SELECT sample_file_id FROM voice_profiles WHERE user_id = ? AND id = ?")
+    .prepare(
+      "SELECT sample_file_id FROM voice_profiles WHERE user_id = ? AND id = ?",
+    )
     .get(userId, id) as { sample_file_id: string | null } | undefined;
   if (!row) return undefined;
-  getDb().prepare("DELETE FROM voice_profiles WHERE user_id = ? AND id = ?").run(userId, id);
+  getDb()
+    .prepare("DELETE FROM voice_profiles WHERE user_id = ? AND id = ?")
+    .run(userId, id);
+  getDb()
+    .prepare("DELETE FROM voice_favorites WHERE user_id = ? AND voice_key = ?")
+    .run(userId, `profile:${id}`);
   return row.sample_file_id;
+}
+
+/** Renames a voice; returns the updated voice, or `null` if it isn't this user's. */
+export function renameVoiceProfile(userId: string, id: string, name: string): VoiceProfile | null {
+  const result = getDb().prepare("UPDATE voice_profiles SET name = ? WHERE user_id = ? AND id = ?").run(name, userId, id);
+  return result.changes > 0 ? getVoiceProfile(userId, id) : null;
+}
+
+/** The key a voice's star is kept under: a voice installed from the catalog shares its catalog entry's star. */
+export function favoriteKeyOf(profile: Pick<VoiceProfile, "id" | "presetId">): string {
+  return profile.presetId ? `preset:${profile.presetId}` : `profile:${profile.id}`;
+}
+
+export function favoriteVoiceKeys(userId: string): Set<string> {
+  const rows = getDb()
+    .prepare("SELECT voice_key FROM voice_favorites WHERE user_id = ?")
+    .all(userId) as { voice_key: string }[];
+  return new Set(rows.map((row) => row.voice_key));
+}
+
+export function setVoiceFavorite(userId: string, key: string, favorite: boolean): void {
+  if (favorite) {
+    getDb()
+      .prepare("INSERT OR IGNORE INTO voice_favorites (user_id, voice_key, created_at) VALUES (?, ?, ?)")
+      .run(userId, key, new Date().toISOString());
+  } else {
+    getDb().prepare("DELETE FROM voice_favorites WHERE user_id = ? AND voice_key = ?").run(userId, key);
+  }
+}
+
+/** The user's voices for the screen: starred first, the rest keep their order (newest first). */
+export function listVoiceProfilesWithFavorites(userId: string): VoiceProfile[] {
+  const stars = favoriteVoiceKeys(userId);
+  const profiles = listVoiceProfiles(userId).map((profile) => ({
+    ...profile,
+    favorite: stars.has(favoriteKeyOf(profile)),
+  }));
+  return [...profiles.filter((p) => p.favorite), ...profiles.filter((p) => !p.favorite)];
 }

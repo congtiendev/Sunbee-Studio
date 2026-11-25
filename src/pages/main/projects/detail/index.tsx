@@ -5,17 +5,22 @@ import { PageMeta } from "@/components/shared/page-meta";
 import { SkeletonSection } from "@/components/shared/skeleton-blocks";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardTitle } from "@/components/ui/card";
 import { useTranslations } from "@/i18n";
 import { FolderIcon, PlusIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
-import { pathParams, paths, studioUrl } from "@/lib/paths";
+import { pathParams, paths } from "@/lib/paths";
+import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
+import { matches } from "@/pages/main/projects/cover-style";
+import { AddTile, CoverTile } from "@/pages/main/projects/cover-tile";
+import ItemActionsMenu from "@/pages/main/projects/item-actions-menu";
+import NewVideoDialog from "@/pages/main/projects/new-video-dialog";
+import SearchField from "@/pages/main/projects/search-field";
+import VideoRow from "@/pages/main/projects/video-row";
 import type { Category, Project, VideoSummary } from "@shared/types";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import CategorySection from "@/pages/main/projects/detail/category-section";
-import ItemActionsMenu from "@/pages/main/projects/item-actions-menu";
-import NewVideoDialog from "@/pages/main/projects/new-video-dialog";
+
+const ALL = "all";
 
 interface ProjectData {
   project: Project;
@@ -30,10 +35,10 @@ type DialogState =
   | { kind: "createCategory" }
   | { kind: "renameCategory"; category: Category }
   | { kind: "deleteCategory"; category: Category }
-  | { kind: "createVideo"; category: Category }
   | { kind: "renameVideo"; video: VideoSummary }
   | { kind: "deleteVideo"; video: VideoSummary }
-  | { kind: "newVideo" }
+  /** The New video dialog, with this category picked when opened from it (it asks for format and genre too). */
+  | { kind: "newVideo"; categoryId?: string }
   | null;
 
 interface NameDialogConfig {
@@ -50,7 +55,10 @@ interface ConfirmDialogConfig {
   onConfirm: () => Promise<void>;
 }
 
-/** A project's page (`?id=<projectId>`): its categories and their videos. */
+/**
+ * A project's page (`?id=<projectId>`), laid out like the sound library: a round search, chips
+ * per category, the categories as gradient tiles, and its videos as a list.
+ */
 export default function ProjectDetailPage() {
   const [searchParams] = useSearchParams();
   const projectId = searchParams.get(pathParams.projectId);
@@ -66,6 +74,8 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
   const [data, setData] = useState<ProjectData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState(ALL);
 
   useEffect(() => {
     if (!projectId) return;
@@ -167,18 +177,6 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
           },
         };
       }
-      case "createVideo": {
-        const { category } = dialog;
-        return {
-          title: t("video.createTitle"),
-          placeholder: t("video.namePlaceholder"),
-          submitLabel: t("newVideo.submit"),
-          onSubmit: async (name) => {
-            const video = await apiClient.videos.create(category.id, name);
-            void navigate(studioUrl(video.id));
-          },
-        };
-      }
       case "renameVideo": {
         const { video } = dialog;
         return {
@@ -225,6 +223,7 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
               categories: categories.filter((c) => c.id !== category.id),
               videos: videos.filter((v) => v.categoryId !== category.id),
             });
+            if (filter === category.id) setFilter(ALL);
           },
         };
       }
@@ -276,41 +275,111 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
         }
       />
 
-      {categories.length === 0 ? (
-        <Card className="items-center gap-3 py-12 text-center">
-          <FolderIcon className="size-10 text-gray-400 dark:text-gray-600" />
-          <CardTitle>{t("detail.emptyTitle")}</CardTitle>
-          <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">
-            {t("detail.emptyDescription")}
-          </p>
-          <Button
-            type="button"
-            onClick={() => setDialog({ kind: "createCategory" })}
-          >
-            <PlusIcon className="size-4" />
-            {t("detail.addCategory")}
-          </Button>
-        </Card>
-      ) : (
-        <div className="space-y-5">
-          {categories.map((category) => (
-            <CategorySection
-              key={category.id}
-              category={category}
-              videos={videos.filter((v) => v.categoryId === category.id)}
-              onAddVideo={() => setDialog({ kind: "createVideo", category })}
-              onRename={() => setDialog({ kind: "renameCategory", category })}
-              onDelete={() => setDialog({ kind: "deleteCategory", category })}
-              onRenameVideo={(video) =>
-                setDialog({ kind: "renameVideo", video })
-              }
-              onDeleteVideo={(video) =>
-                setDialog({ kind: "deleteVideo", video })
-              }
-            />
-          ))}
-        </div>
-      )}
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
+          {t("stats", { categories: categories.length, videos: videos.length })}
+        </p>
+
+        {categories.length === 0 ? (
+          <div className="flex flex-col items-center gap-3 py-12 text-center">
+            <FolderIcon className="size-10 text-gray-400 dark:text-gray-600" />
+            <p className="font-medium text-gray-800 dark:text-white/90">{t("detail.emptyTitle")}</p>
+            <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">{t("detail.emptyDescription")}</p>
+            <Button type="button" className="rounded-full" onClick={() => setDialog({ kind: "createCategory" })}>
+              <PlusIcon className="size-4" />
+              {t("detail.addCategory")}
+            </Button>
+          </div>
+        ) : (
+          (() => {
+            const selected = categories.find((c) => c.id === filter) ?? null;
+            const countOf = (id: string) => videos.filter((v) => v.categoryId === id).length;
+            const searching = query.trim() !== "";
+            const shown = videos.filter(
+              (v) => (!selected || v.categoryId === selected.id) && matches(query, `${v.name} ${v.categoryName}`),
+            );
+            const listTitle = searching ? t("results") : selected ? selected.name : t("detail.allVideos");
+            return (
+              <div className="flex flex-col gap-5">
+                <SearchField
+                  value={query}
+                  onChange={setQuery}
+                  placeholder={t("detail.searchPlaceholder")}
+                  clearLabel={t("clearSearch")}
+                />
+                <CategoryChips
+                  value={selected ? selected.id : ALL}
+                  onChange={setFilter}
+                  items={[
+                    { value: ALL, label: t("detail.all"), count: videos.length },
+                    ...categories.map((c) => ({ value: c.id, label: c.name, count: countOf(c.id) })),
+                  ]}
+                />
+
+                {!selected && !searching && (
+                  <section>
+                    <h3 className="mb-3 text-sm font-semibold text-gray-800 dark:text-white/90">{t("detail.categories")}</h3>
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                      {categories.map((category) => (
+                        <CoverTile
+                          key={category.id}
+                          id={category.id}
+                          name={category.name}
+                          detail={t("detail.videoCount", { count: countOf(category.id) })}
+                          Icon={FolderIcon}
+                          onClick={() => setFilter(category.id)}
+                          onRename={() => setDialog({ kind: "renameCategory", category })}
+                          onDelete={() => setDialog({ kind: "deleteCategory", category })}
+                        />
+                      ))}
+                      <AddTile label={t("detail.addCategory")} onClick={() => setDialog({ kind: "createCategory" })} />
+                    </div>
+                  </section>
+                )}
+
+                <section>
+                  <div className="mb-1 flex items-center justify-between gap-2 px-2">
+                    <div className="flex min-w-0 items-baseline gap-2">
+                      <h3 className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">{listTitle}</h3>
+                      <span className="shrink-0 text-xs text-gray-400 dark:text-gray-500">{t("detail.videoCount", { count: shown.length })}</span>
+                    </div>
+                    {selected && (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={() => setDialog({ kind: "newVideo", categoryId: selected.id })}>
+                          <PlusIcon className="size-4" />
+                          {t("detail.addVideo")}
+                        </Button>
+                        <ItemActionsMenu
+                          label={selected.name}
+                          onRename={() => setDialog({ kind: "renameCategory", category: selected })}
+                          onDelete={() => setDialog({ kind: "deleteCategory", category: selected })}
+                          className="size-9 rounded-full"
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {shown.length === 0 ? (
+                    <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                      {searching ? t("detail.noMatch", { query: query.trim() }) : t("detail.emptyCategory")}
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-x-4 lg:grid-cols-2 2xl:grid-cols-3">
+                      {shown.map((video) => (
+                        <VideoRow
+                          key={video.id}
+                          video={video}
+                          onRename={() => setDialog({ kind: "renameVideo", video })}
+                          onDelete={() => setDialog({ kind: "deleteVideo", video })}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              </div>
+            );
+          })()
+        )}
+      </div>
 
       <NameDialog
         open={nameDialog !== null}
@@ -334,6 +403,7 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
         open={dialog?.kind === "newVideo"}
         onOpenChange={closeDialog}
         defaultProjectId={project.id}
+        defaultCategoryId={dialog?.kind === "newVideo" ? dialog.categoryId : undefined}
       />
     </div>
   );

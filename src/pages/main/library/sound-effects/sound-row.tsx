@@ -1,5 +1,6 @@
+import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
-import { PlayIcon } from "@/icons";
+import { PlayIcon, type IconProps } from "@/icons";
 import { categoryStyle } from "@/pages/main/library/sound-effects/category-style";
 import { PauseIcon } from "@/pages/main/library/sound-effects/icons";
 import {
@@ -8,7 +9,7 @@ import {
   type PreviewTrack,
 } from "@/pages/main/library/sound-effects/preview-player";
 import { cn } from "@/utils";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 
 interface SoundRowProps {
   /** The sound; its id must be unique across the page (the shared player tracks what's playing by it). */
@@ -17,14 +18,30 @@ interface SoundRowProps {
   queue?: PreviewTrack[];
   /** Right-hand action (save / delete). */
   action?: ReactNode;
+  /** What tapping the row does instead of toggling the track (e.g. make the audio first, then play it). */
+  onActivate?: () => void;
+  /** The audio is being made: a spinner on the cover. */
+  busy?: boolean;
+  /** Cover art of its own (a voice), instead of the sound category's. */
+  cover?: { gradient: string; Icon: ComponentType<IconProps> };
 }
 
 /** "Now playing" bars on the cover tile. */
 function Equalizer() {
   return (
     <span className="flex h-4 items-end gap-[3px]" aria-hidden>
-      {["[animation-delay:-0.45s]", "[animation-delay:-0.15s]", "[animation-delay:-0.7s]"].map((delay) => (
-        <span key={delay} className={cn("h-4 w-[3px] origin-bottom animate-equalizer rounded-full bg-white", delay)} />
+      {[
+        "[animation-delay:-0.45s]",
+        "[animation-delay:-0.15s]",
+        "[animation-delay:-0.7s]",
+      ].map((delay) => (
+        <span
+          key={delay}
+          className={cn(
+            "h-4 w-[3px] origin-bottom animate-equalizer rounded-full bg-white",
+            delay,
+          )}
+        />
       ))}
     </span>
   );
@@ -38,7 +55,8 @@ function PreviewProgress() {
   useEffect(() => {
     let frame = 0;
     const tick = () => {
-      if (barRef.current) barRef.current.style.transform = `scaleX(${player.progress()})`;
+      if (barRef.current)
+        barRef.current.style.transform = `scaleX(${player.progress()})`;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -56,12 +74,19 @@ function PreviewProgress() {
 }
 
 /** One sound in a story-picker style list: tap the row to preview, action on the right. */
-export function SoundRow({ track, queue, action }: SoundRowProps) {
+export function SoundRow({
+  track,
+  queue,
+  action,
+  onActivate,
+  busy,
+  cover,
+}: SoundRowProps) {
   const t = useTranslations("soundEffects.row");
   const player = usePreviewPlayer();
   const state = usePreviewState(track.id);
   const { title, subtitle } = track;
-  const { gradient, Icon } = categoryStyle(track.categoryId);
+  const { gradient, Icon } = cover ?? categoryStyle(track.categoryId);
   const active = state !== "idle";
 
   return (
@@ -73,7 +98,9 @@ export function SoundRow({ track, queue, action }: SoundRowProps) {
     >
       <button
         type="button"
-        onClick={() => player.toggle(track, queue)}
+        onClick={() =>
+          onActivate ? onActivate() : player.toggle(track, queue)
+        }
         aria-label={`${state === "playing" ? t("pause") : t("play")}: ${title}`}
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-lg text-start outline-hidden focus-visible:ring-3 focus-visible:ring-brand-500/30"
       >
@@ -83,7 +110,9 @@ export function SoundRow({ track, queue, action }: SoundRowProps) {
             gradient,
           )}
         >
-          {state === "playing" ? (
+          {busy ? (
+            <Spinner className="size-5" />
+          ) : state === "playing" ? (
             <>
               <span className="transition-opacity group-hover:opacity-0">
                 <Equalizer />
@@ -109,7 +138,9 @@ export function SoundRow({ track, queue, action }: SoundRowProps) {
           >
             {title}
           </span>
-          <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">{subtitle}</span>
+          <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+            {subtitle}
+          </span>
         </span>
       </button>
       {action}
@@ -142,7 +173,8 @@ export function RowActionButton({
       onClick={onClick}
       className={cn(
         "flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 disabled:cursor-default disabled:opacity-60 dark:text-gray-500 dark:hover:bg-white/[0.06] dark:hover:text-gray-200",
-        active && "text-brand-500 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300",
+        active &&
+          "text-brand-500 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300",
       )}
     >
       {children}

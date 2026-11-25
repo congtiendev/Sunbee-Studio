@@ -1,10 +1,12 @@
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { NameDialog } from "@/components/shared/name-dialog";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageMeta } from "@/components/shared/page-meta";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/contexts";
 import { useTranslations } from "@/i18n";
 import { InfoCircleIcon, SearchIcon, XIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
@@ -13,6 +15,7 @@ import { NowPlayingBar } from "@/pages/main/library/sound-effects/now-playing-ba
 import { PacksSection } from "@/pages/main/library/sound-effects/presets-section";
 import { PreviewPlayer, PreviewPlayerContext } from "@/pages/main/library/sound-effects/preview-player";
 import { SavedTab } from "@/pages/main/library/sound-effects/saved-tab";
+import { UploadSoundsDialog } from "@/pages/main/library/sound-effects/upload-sounds-dialog";
 import type { LibraryAsset, SystemSound, SystemSoundLibrary } from "@shared/types";
 import { useEffect, useMemo, useState } from "react";
 
@@ -59,6 +62,12 @@ export default function SoundEffectsPage() {
   const [query, setQuery] = useState("");
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const [deleteTarget, setDeleteTarget] = useState<LibraryAsset | null>(null);
+  // The shared system library is changed by an admin only: rename, delete, upload.
+  const { user } = useAuth();
+  const canEdit = user?.role === "admin";
+  const [renameSound, setRenameSound] = useState<SystemSound | null>(null);
+  const [deleteSound, setDeleteSound] = useState<SystemSound | null>(null);
+  const [upload, setUpload] = useState<{ category?: string } | null>(null);
 
   useEffect(() => {
     Promise.all([apiClient.assets.systemSounds.list(), apiClient.assets.library.list({ type: "audio" })])
@@ -111,6 +120,13 @@ export default function SoundEffectsPage() {
       const asset = await apiClient.assets.systemSounds.save(sound.id);
       setAssets((prev) => [asset, ...prev.filter((a) => a.id !== asset.id)]);
     });
+
+  /** The list again after the library changed (order and category counts move). */
+  const reloadLibrary = () =>
+    apiClient.assets.systemSounds
+      .list()
+      .then(setLibrary)
+      .catch((err) => setError(errorMessage(err)));
 
   const changeTab = (value: TabKey) => {
     player.stop();
@@ -178,6 +194,10 @@ export default function SoundEffectsPage() {
                     savedIds={savedIds}
                     pendingIds={pending}
                     onToggleSave={toggleSave}
+                    canEdit={canEdit}
+                    onRename={setRenameSound}
+                    onDelete={setDeleteSound}
+                    onUpload={(category) => setUpload({ category })}
                   />
                   {library.license && library.sounds.length > 0 && (
                     <p className="mt-6 flex items-start gap-2 text-xs text-gray-400 dark:text-gray-500">
@@ -214,6 +234,41 @@ export default function SoundEffectsPage() {
         </div>
         <NowPlayingBar />
       </div>
+
+      <NameDialog
+        open={renameSound !== null}
+        onOpenChange={(open) => !open && setRenameSound(null)}
+        title={t("renameTitle")}
+        initialValue={renameSound?.name}
+        submitLabel={t("renameSubmit")}
+        onSubmit={async (name) => {
+          if (!renameSound) return;
+          await apiClient.assets.systemSounds.rename(renameSound.id, name);
+          await reloadLibrary();
+        }}
+      />
+
+      <ConfirmDialog
+        open={deleteSound !== null}
+        onOpenChange={(open) => !open && setDeleteSound(null)}
+        title={t("deleteSystemTitle")}
+        description={t("deleteSystemDescription", { name: deleteSound?.name ?? "" })}
+        confirmLabel={t("deleteButton")}
+        onConfirm={async () => {
+          if (!deleteSound) return;
+          player.stop();
+          await apiClient.assets.systemSounds.remove(deleteSound.id);
+          await reloadLibrary();
+        }}
+      />
+
+      <UploadSoundsDialog
+        open={upload !== null}
+        onOpenChange={(open) => !open && setUpload(null)}
+        categories={library?.categories ?? []}
+        initialCategory={upload?.category}
+        onUploaded={() => void reloadLibrary()}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

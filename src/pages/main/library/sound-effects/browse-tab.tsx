@@ -1,5 +1,7 @@
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
+import { PencilIcon, TrashBinIcon, UploadIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
 import {
@@ -25,10 +27,16 @@ interface BrowseTabProps {
   savedIds: Set<string>;
   pendingIds: Set<string>;
   onToggleSave: (sound: SystemSound) => void;
+  /** An admin changes the shared library: rename, delete and upload. */
+  canEdit?: boolean;
+  onRename?: (sound: SystemSound) => void;
+  onDelete?: (sound: SystemSound) => void;
+  /** Opens the upload dialog, for this category when one is picked. */
+  onUpload?: (categoryId?: string) => void;
 }
 
 /** "Explore" tab: the whole system library — pick a category or search, tap to preview, bookmark to save. */
-export function BrowseTab({ library, query, savedIds, pendingIds, onToggleSave }: BrowseTabProps) {
+export function BrowseTab({ library, query, savedIds, pendingIds, onToggleSave, canEdit, onRename, onDelete, onUpload }: BrowseTabProps) {
   const t = useTranslations("soundEffects");
   const [category, setCategory] = useState(ALL);
 
@@ -63,7 +71,7 @@ export function BrowseTab({ library, query, savedIds, pendingIds, onToggleSave }
   );
   const queue = useMemo(() => entries.map((entry) => entry.track), [entries]);
 
-  if (library.sounds.length === 0) {
+  if (library.sounds.length === 0 && !(canEdit && library.categories.length > 0)) {
     return <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">{t("browse.unavailable")}</p>;
   }
 
@@ -114,8 +122,14 @@ export function BrowseTab({ library, query, savedIds, pendingIds, onToggleSave }
       <section>
         <div className="mb-1 flex items-baseline justify-between gap-2 px-2">
           <h3 className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">{listTitle}</h3>
-          <span className="shrink-0 text-xs text-gray-400 dark:text-gray-500">
+          <span className="flex shrink-0 items-center gap-3 text-xs text-gray-400 dark:text-gray-500">
             {t("packs.soundCount", { count: results.length })}
+            {canEdit && onUpload && (
+              <Button type="button" size="xs" variant="outline" onClick={() => onUpload(category === ALL ? undefined : category)}>
+                <UploadIcon className="size-4" />
+                {t("upload.button")}
+              </Button>
+            )}
           </span>
         </div>
         {results.length === 0 ? (
@@ -133,20 +147,32 @@ export function BrowseTab({ library, query, savedIds, pendingIds, onToggleSave }
                   track={track}
                   queue={queue}
                   action={
-                    <RowActionButton
-                      label={saved ? t("row.unsave") : t("row.save")}
-                      active={saved}
-                      disabled={pending}
-                      onClick={() => onToggleSave(sound)}
-                    >
-                      {pending ? (
-                        <Spinner />
-                      ) : saved ? (
-                        <BookmarkFilledIcon className="size-5" />
-                      ) : (
-                        <BookmarkIcon className="size-5" />
+                    <>
+                      {canEdit && onRename && (
+                        <RowActionButton label={t("row.rename")} onClick={() => onRename(sound)}>
+                          <PencilIcon className="size-4" />
+                        </RowActionButton>
                       )}
-                    </RowActionButton>
+                      {canEdit && onDelete && (
+                        <RowActionButton label={t("row.delete")} onClick={() => onDelete(sound)}>
+                          <TrashBinIcon className="size-4" />
+                        </RowActionButton>
+                      )}
+                      <RowActionButton
+                        label={saved ? t("row.unsave") : t("row.save")}
+                        active={saved}
+                        disabled={pending}
+                        onClick={() => onToggleSave(sound)}
+                      >
+                        {pending ? (
+                          <Spinner />
+                        ) : saved ? (
+                          <BookmarkFilledIcon className="size-5" />
+                        ) : (
+                          <BookmarkIcon className="size-5" />
+                        )}
+                      </RowActionButton>
+                    </>
                   }
                 />
               );

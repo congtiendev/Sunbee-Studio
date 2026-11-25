@@ -30,6 +30,7 @@ import type { SkillType } from "@shared/types";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import GuidePreview from "./guide-preview";
+import PromptLessonsCard from "./prompt-lessons-card";
 import SourcePicker from "./source-picker";
 import {
   useTraining,
@@ -112,6 +113,8 @@ export default function TrainingPage() {
           </Card>
         </div>
       )}
+
+      <PromptLessonsCard />
     </div>
   );
 }

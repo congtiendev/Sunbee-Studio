@@ -1,99 +1,87 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import { requireAuth } from "../../middleware/require-auth.js";
-import type { VoicePreviewRequest } from "../../../shared/types.js";
-import { installPreset, listPresets, previewPreset } from "../../services/voice/presets.js";
-import { createLocalVoiceEngine, separateVocals } from "../../services/voice/providers/local-engine.js";
+import type {
+  NarrationRequest,
+  VoicePreviewRequest,
+} from "../../../shared/types.js";
+import {
+  installPreset,
+  listPresets,
+  presetExists,
+  previewPreset,
+} from "../../services/voice/presets.js";
+import { createLocalVoiceEngine } from "../../services/voice/providers/local-engine.js";
 import { deleteFile, getFileForUser, saveFile } from "../../services/storage/files.js";
-import { createVoiceProfile, deleteVoiceProfile, getVoiceProfile, listVoiceProfiles } from "./repo.js";
+import {
+  createVoiceProfile,
+  deleteVoiceProfile,
+  favoriteKeyOf,
+  getVoiceProfile,
+  listVoiceProfilesWithFavorites,
+  renameVoiceProfile,
+  setVoiceFavorite,
+} from "./repo.js";
+import { canAccessVideo } from "../../services/db/videos-repo.js";
+import { generateNarration, listVoiceoverLines } from "./narration.js";
 
-/** Voice library: voices cloned from a reference sample or picked from the built-in catalog, for lồng tiếng. */
+/** Voice library: voices picked from the built-in catalog, for lồng tiếng. */
 const router = Router();
-
-const MAX_SAMPLE_BYTES = 20 * 1024 * 1024;
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SAMPLE_BYTES } });
-
-const MAX_SONG_BYTES = 30 * 1024 * 1024;
-const uploadSong = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SONG_BYTES } });
-
-/** Songs longer than this are rejected before wasting CPU on separation. */
-const MAX_SONG_DURATION_SEC = 10 * 60;
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** ffprobe is expected on PATH, same convention as `server/modules/script/media`. */
-function probeDurationSec(filePath: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    const child = spawn("ffprobe", [
-      "-v",
-      "error",
-      "-show_entries",
-      "format=duration",
-      "-of",
-      "default=noprint_wrappers=1:nokey=1",
-      filePath,
-    ]);
-    let out = "";
-    child.stdout.on("data", (chunk: Buffer) => (out += chunk.toString()));
-    child.stderr.resume(); // drain so "-v error" output can't block the pipe
-    child.on("error", () => resolve(null));
-    child.on("exit", (code) => {
-      const seconds = Number(out.trim());
-      resolve(code === 0 && Number.isFinite(seconds) ? seconds : null);
-    });
-  });
-}
-
 router.get("/profiles", requireAuth, (req, res) => {
-  res.json(listVoiceProfiles(req.user!.id));
+  res.json(listVoiceProfilesWithFavorites(req.user!.id));
 });
 
+/** A reference recording is a few seconds to a minute of speech: small files only. */
+const MAX_SAMPLE_BYTES = 20 * 1024 * 1024;
+const SAMPLE_EXTENSIONS = /\.(wav|mp3|m4a|ogg|flac|aac)$/i;
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SAMPLE_BYTES } });
+
+/** The name a person typed, trimmed; throws a readable error when it's empty or too long. */
+function cleanName(value: unknown): string {
+  const name = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  if (!name) throw new Error("Tên giọng không được để trống.");
+  if (name.length > 80) throw new Error("Tên giọng quá dài (tối đa 80 ký tự).");
+  return name;
+}
+
+/** Multer decodes multipart file names as Latin-1; the browser sent UTF-8. */
+function decodeFilename(name: string): string {
+  return Buffer.from(name, "latin1").toString("utf8");
+}
+
+/** POST /profiles (multipart: name, file) — a voice cloned from the user's own recording. */
 router.post(
   "/profiles",
   requireAuth,
   (req, res, next) => {
-    upload.single("sample")(req, res, (err: unknown) => {
-      if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-        res.status(400).json({
-          error: `File quá lớn. Giới hạn ${MAX_SAMPLE_BYTES / 1024 / 1024}MB.`,
-        });
-        return;
-      }
+    upload.single("file")(req, res, (err: unknown) => {
       if (err) {
-        res.status(400).json({ error: errorMessage(err) });
+        res.status(400).json({
+          error: err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE" ? `File quá lớn. Giới hạn ${MAX_SAMPLE_BYTES / 1024 / 1024}MB.` : errorMessage(err),
+        });
         return;
       }
       next();
     });
   },
   async (req, res) => {
-    const name = (req.body as { name?: string }).name?.trim();
-    if (!name) {
-      res.status(400).json({ error: "Vui lòng nhập tên giọng nói." });
-      return;
-    }
     if (!req.file) {
-      res.status(400).json({ error: "Chưa chọn file mẫu giọng nói." });
+      res.status(400).json({ error: "Chưa chọn file ghi âm mẫu." });
       return;
     }
-    if (!req.file.mimetype.startsWith("audio/")) {
-      res.status(400).json({ error: "Chỉ nhận file âm thanh." });
+    const filename = decodeFilename(req.file.originalname);
+    if (!SAMPLE_EXTENSIONS.test(filename)) {
+      res.status(400).json({ error: "Chỉ nhận file âm thanh: wav, mp3, m4a, ogg, flac, aac." });
       return;
     }
     try {
-      const stored = await saveFile(
-        req.user!.id,
-        "voice-sample",
-        req.file.buffer,
-        req.file.originalname,
-        req.file.mimetype,
-      );
+      const name = cleanName((req.body as { name?: unknown }).name ?? filename.replace(/\.[^.]+$/, ""));
+      const stored = await saveFile(req.user!.id, "voice-sample", req.file.buffer, filename, req.file.mimetype);
       res.json(createVoiceProfile(req.user!.id, name, stored.id));
     } catch (err) {
       res.status(400).json({ error: errorMessage(err) });
@@ -101,13 +89,52 @@ router.post(
   },
 );
 
+/** PATCH /profiles/:id { name } — renames a voice. */
+router.patch("/profiles/:id", requireAuth, (req, res) => {
+  try {
+    const profile = renameVoiceProfile(req.user!.id, req.params.id as string, cleanName((req.body as { name?: unknown }).name));
+    if (!profile) {
+      res.status(404).json({ error: "Không tìm thấy giọng nói này." });
+      return;
+    }
+    res.json(profile);
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** PUT /profiles/:id/favorite { favorite } — stars or unstars one of the user's voices. */
+router.put("/profiles/:id/favorite", requireAuth, (req, res) => {
+  const profile = getVoiceProfile(req.user!.id, req.params.id as string);
+  if (!profile) {
+    res.status(404).json({ error: "Không tìm thấy giọng nói này." });
+    return;
+  }
+  const favorite = (req.body as { favorite?: unknown }).favorite === true;
+  setVoiceFavorite(req.user!.id, favoriteKeyOf(profile), favorite);
+  res.json({ ...profile, favorite });
+});
+
+/** PUT /presets/:id/favorite { favorite } — stars or unstars a catalog voice, installed or not. */
+router.put("/presets/:id/favorite", requireAuth, async (req, res) => {
+  const presetId = req.params.id as string;
+  if (!(await presetExists(presetId))) {
+    res.status(404).json({ error: "Không tìm thấy giọng này trong catalog." });
+    return;
+  }
+  const favorite = (req.body as { favorite?: unknown }).favorite === true;
+  setVoiceFavorite(req.user!.id, `preset:${presetId}`, favorite);
+  res.json({ id: presetId, favorite });
+});
+
 router.delete("/profiles/:id", requireAuth, async (req, res) => {
   const fileId = deleteVoiceProfile(req.user!.id, req.params.id as string);
   if (fileId === undefined) {
     res.status(404).json({ error: "Không tìm thấy giọng nói này." });
     return;
   }
-  if (fileId) await deleteFile(req.user!.id, req.user!.role === "admin", fileId);
+  if (fileId)
+    await deleteFile(req.user!.id, req.user!.role === "admin", fileId);
   res.json({ ok: true });
 });
 
@@ -123,9 +150,14 @@ router.post("/profiles/:id/preview", requireAuth, async (req, res) => {
     return;
   }
   try {
+    // A catalog voice that ships as a reference sample (presets/manifest.json) reads from it.
     let sampleAudioPath: string | undefined;
     if (profile.sampleFileId) {
-      const sample = getFileForUser(req.user!.id, req.user!.role === "admin", profile.sampleFileId);
+      const sample = getFileForUser(
+        req.user!.id,
+        req.user!.role === "admin",
+        profile.sampleFileId,
+      );
       if (!sample) throw new Error("Không tìm thấy file mẫu giọng nói.");
       sampleAudioPath = sample.absolutePath;
     }
@@ -167,7 +199,9 @@ router.post("/presets/:id/preview", requireAuth, async (req, res) => {
   try {
     const wav = await previewPreset(req.params.id as string, text.trim());
     if (!wav) {
-      res.status(404).json({ error: "Không tìm thấy giọng này trong catalog." });
+      res
+        .status(404)
+        .json({ error: "Không tìm thấy giọng này trong catalog." });
       return;
     }
     res.setHeader("Content-Type", "audio/wav");
@@ -177,54 +211,30 @@ router.post("/presets/:id/preview", requireAuth, async (req, res) => {
   }
 });
 
-/** Isolates the vocal track from an uploaded song; returns it as a playable WAV, not persisted. */
-router.post(
-  "/separate-vocals",
-  requireAuth,
-  (req, res, next) => {
-    uploadSong.single("song")(req, res, (err: unknown) => {
-      if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
-        res.status(400).json({
-          error: `File quá lớn. Giới hạn ${MAX_SONG_BYTES / 1024 / 1024}MB.`,
-        });
-        return;
-      }
-      if (err) {
-        res.status(400).json({ error: errorMessage(err) });
-        return;
-      }
-      next();
-    });
-  },
-  async (req, res) => {
-    if (!req.file) {
-      res.status(400).json({ error: "Chưa chọn file bài hát." });
-      return;
-    }
-    if (!req.file.mimetype.startsWith("audio/")) {
-      res.status(400).json({ error: "Chỉ nhận file âm thanh." });
-      return;
-    }
-    const dir = await mkdtemp(join(tmpdir(), "sunbee-voice-"));
-    try {
-      const songPath = join(dir, req.file.originalname || "song");
-      await writeFile(songPath, req.file.buffer);
-      const durationSec = await probeDurationSec(songPath);
-      if (durationSec !== null && durationSec > MAX_SONG_DURATION_SEC) {
-        res.status(400).json({
-          error: `Bài hát quá dài. Giới hạn ${Math.round(MAX_SONG_DURATION_SEC / 60)} phút.`,
-        });
-        return;
-      }
-      const wav = await separateVocals(songPath);
-      res.setHeader("Content-Type", "audio/wav");
-      res.send(wav);
-    } catch (err) {
-      res.status(502).json({ error: errorMessage(err) });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
+// ---------- a video's narration, read aloud scene by scene ----------
+
+router.get("/videos/:videoId/narration", requireAuth, (req, res) => {
+  const videoId = req.params.videoId as string;
+  if (!canAccessVideo(req.user!.id, req.user!.role === "admin", videoId)) {
+    res.status(404).json({ error: "Không tìm thấy video." });
+    return;
+  }
+  res.json([...listVoiceoverLines(videoId).values()]);
+});
+
+/** Generates (or keeps, when unchanged) each scene's narration audio in the chosen voice. */
+router.post("/videos/:videoId/narration", requireAuth, async (req, res) => {
+  try {
+    res.json(
+      await generateNarration(
+        req.user!,
+        req.params.videoId as string,
+        req.body as NarrationRequest,
+      ),
+    );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
 
 export default router;

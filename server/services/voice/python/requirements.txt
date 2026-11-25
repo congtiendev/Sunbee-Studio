@@ -7,8 +7,3 @@ pydantic>=2.9
 # CPU install is torch-free (ONNX Runtime) — no GPU needed, no heavy torch pin.
 vieneu
 
-# Add for vocal separation once needed (see separation.py):
-#   demucs
-# demucs pulls in torch; if that ever conflicts with vieneu's own pins,
-# split this into a second venv/sidecar (copy engine-process.ts's pattern)
-# rather than fighting the resolver. Don't do this preemptively.

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import multer from "multer";
 import { requireAuth } from "../../middleware/require-auth.js";
-import type { SkillTrainingRequest } from "../../../shared/types.js";
+import type { PromptLessonLearnRequest, SkillTrainingRequest } from "../../../shared/types.js";
 import { createTrainingImage } from "../../services/db/training-images-repo.js";
 import { saveFile } from "../../services/storage/files.js";
 import {
@@ -10,6 +10,8 @@ import {
   runSkillTraining,
 } from "./service.js";
 import { listTrainingSources } from "./sources/index.js";
+import { learnFromCase, restoreLessons, saveLessons } from "./prompt-lessons.js";
+import { listPromptLessonVersions } from "./prompt-lessons-repo.js";
 
 const router = Router();
 
@@ -97,5 +99,40 @@ router.post(
     }
   },
 );
+
+// ---------- lessons for the image-prompt writer ----------
+
+/** Every version of the lessons, newest (= current) first. */
+router.get("/prompt-lessons", requireAuth, (req, res) => {
+  res.json(listPromptLessonVersions(req.user!.id));
+});
+
+/** Learn from one wrong prompt/image (saved) or hand-fixed prompt (proposed only). */
+router.post("/prompt-lessons/learn", requireAuth, async (req, res) => {
+  try {
+    res.json(await learnFromCase(req.user!, req.body as PromptLessonLearnRequest));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** Saves a proposal the user accepted. */
+router.post("/prompt-lessons", requireAuth, (req, res) => {
+  try {
+    res.json(
+      saveLessons(req.user!, req.body as { lessons: unknown; summary: unknown; source: unknown }),
+    );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+router.post("/prompt-lessons/:versionId/restore", requireAuth, (req, res) => {
+  try {
+    res.json(restoreLessons(req.user!, req.params.versionId as string));
+  } catch (err) {
+    res.status(404).json({ error: errorMessage(err) });
+  }
+});
 
 export default router;

@@ -67,5 +67,7 @@ export function snapshotOf(skill: StyleTemplate): SkillSnapshot {
     editingStyle: skill.editingStyle ?? "",
     pacing: skill.pacing,
     resourceInventory: skill.resourceInventory,
+    ...(skill.videoGenre ? { videoGenre: skill.videoGenre } : {}),
+    ...(skill.videoFormat ? { videoFormat: skill.videoFormat } : {}),
   };
 }

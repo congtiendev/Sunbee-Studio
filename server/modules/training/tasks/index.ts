@@ -1,4 +1,5 @@
 import { digestSourceTask } from "./digest-source.js";
+import { learnPromptLessonTask } from "./learn-prompt-lesson.js";
 import { trainEditingStyleTask } from "./train-editing-style.js";
 import { trainGraphicsStyleTask } from "./train-graphics-style.js";
 import { trainSkillTask } from "./train-skill.js";
@@ -9,6 +10,13 @@ export const trainingTasks = [
   trainEditingStyleTask,
   trainGraphicsStyleTask,
   digestSourceTask,
+  learnPromptLessonTask,
 ];
 
-export { digestSourceTask, trainEditingStyleTask, trainGraphicsStyleTask, trainSkillTask };
+export {
+  digestSourceTask,
+  learnPromptLessonTask,
+  trainEditingStyleTask,
+  trainGraphicsStyleTask,
+  trainSkillTask,
+};

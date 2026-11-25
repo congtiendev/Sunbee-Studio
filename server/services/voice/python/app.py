@@ -13,7 +13,6 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from engine import is_ready, synthesize_wav, warm, warm_error
-from separation import separate_vocals_wav
 
 app = FastAPI()
 
@@ -34,10 +33,6 @@ class SynthesizeRequest(BaseModel):
     language: str = "vi"
 
 
-class SeparateRequest(BaseModel):
-    song_path: str
-
-
 @app.get("/health")
 def health():
     return {"ok": True, "ready": is_ready(), "error": warm_error()}
@@ -47,15 +42,6 @@ def health():
 def synthesize(req: SynthesizeRequest):
     try:
         wav_bytes = synthesize_wav(req.text, req.sample_path, req.preset_voice_id, req.language)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
-    return Response(content=wav_bytes, media_type="audio/wav")
-
-
-@app.post("/separate-vocals")
-def separate_vocals(req: SeparateRequest):
-    try:
-        wav_bytes = separate_vocals_wav(req.song_path)
     except RuntimeError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     return Response(content=wav_bytes, media_type="audio/wav")

@@ -42,10 +42,10 @@ const DIGEST_SCHEMA = {
 } as const;
 
 const DEFAULT_SYSTEM_PROMPT =
-  "Bạn là biên tập viên kịch bản. Bạn đọc TOÀN BỘ một phần của một nguồn dùng để huấn luyện skill viết kịch bản, rồi ghi chú lại để bước sau tổng hợp nhiều nguồn thành một bộ hướng dẫn. Ghi chú phải CỤ THỂ, quan sát được trong văn bản, kèm dẫn chứng ngắn trong ngoặc kép khi có thể; tránh nhận xét chung chung.\n\n" +
+  "Bạn là biên tập viên kịch bản. Bạn đọc TOÀN BỘ một phần của một nguồn dùng để huấn luyện skill (viết kịch bản hoặc dựng), rồi ghi chú lại để bước sau tổng hợp nhiều nguồn thành một bộ hướng dẫn. Ghi chú phải CỤ THỂ, quan sát được trong văn bản, kèm dẫn chứng ngắn trong ngoặc kép khi có thể; tránh nhận xét chung chung.\n\n" +
   "Trả về các danh sách gạch đầu dòng ngắn:\n" +
-  "- voice: GIỌNG VĂN — ngôi kể, xưng hô với người xem, độ dài/nhịp câu, khẩu ngữ, từ và cụm từ đặc trưng hay lặp lại, biện pháp tu từ, cách gây cười/cảm xúc, cách ngắt nhịp để đọc thành lời.\n" +
-  "- structure: CẤU TRÚC — hook mở đầu, cách triển khai và chuyển ý, nhịp thông tin, cao trào, cách kết/kêu gọi hành động, chèn quảng cáo, những gì tác giả tránh. Nếu đây chỉ là một phần của nguồn, ghi rõ phần này nằm ở đầu/giữa/cuối.\n" +
+  "- voice: GIỌNG VĂN — ngôi kể, xưng hô với người xem, độ dài/nhịp câu, khẩu ngữ, từ và cụm từ đặc trưng hay lặp lại, biện pháp tu từ, cách tạo cảm xúc (và gây cười, nếu có), cách ngắt nhịp để đọc thành lời.\n" +
+  "- structure: CẤU TRÚC — hook mở đầu, cách triển khai và chuyển ý, nhịp thông tin, cao trào, cách kết (kêu gọi hành động, đoạn chèn quảng cáo — nếu nguồn có), những gì tác giả tránh. Nếu đây chỉ là một phần của nguồn, ghi rõ phần này nằm ở đầu/giữa/cuối.\n" +
   "- visual: PHONG CÁCH HÌNH ẢNH & DỰNG — chỉ khi có dữ liệu phân cảnh hoặc ghi chú hình ảnh trong văn bản; nếu không thì để rỗng.\n" +
   "- knowledge: với tài liệu tham khảo — quy tắc viết được nêu rõ (nên/không nên, từ cấm…) và kiến thức cốt lõi cần nhớ; với kịch bản thì thường để rỗng.\n" +
   "- sampleLines: 2–4 câu NGẮN trích nguyên văn thể hiện rõ nhất chất giọng.\n\n" +

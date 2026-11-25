@@ -27,10 +27,10 @@ const SCHEMA = {
 } as const;
 
 const DEFAULT_SYSTEM_PROMPT =
-  "Bạn phân tích phong cách ĐỒ HOẠ dùng chung của nhiều ảnh mẫu, để viết thành một bộ mô tả phong cách (skill) dùng làm kim chỉ nam mỗi khi AI tạo ảnh mới cho một video — sao cho ảnh mới ra đúng phong cách này dù vẽ chủ thể khác.\n\n" +
+  "Bạn phân tích phong cách ĐỒ HOẠ dùng chung của nhiều ảnh mẫu, để viết thành một bộ mô tả phong cách (skill) dùng làm kim chỉ nam mỗi khi AI tạo ảnh mới cho một video — sao cho ảnh mới ra đúng phong cách này dù thể hiện chủ thể khác.\n\n" +
   "So sánh các ảnh với nhau: đặc điểm lặp lại ở hầu hết ảnh là phong cách cốt lõi; đặc điểm chỉ có ở một ảnh thường do chủ thể riêng của nó, bỏ qua.\n\n" +
   "Viết MỘT đoạn mô tả bằng tiếng Việt, cụ thể và làm theo được (không chung chung kiểu \"đẹp, ấn tượng\"), bao gồm những gì quan sát được trong ảnh:\n" +
-  "- Chất liệu/kỹ thuật vẽ (vd. tranh giấy matte, 3D render, nét bút chì, vector phẳng...), nét viền (độ dày, màu, độ nhám).\n" +
+  "- Chất liệu/kỹ thuật tạo hình (vd. ảnh chụp tả thực, 3D render, tranh giấy cắt dán, vector phẳng, nét bút chì...); nét viền nếu có (độ dày, màu, độ nhám); với ảnh chụp: kiểu ống kính, độ sâu trường ảnh, độ hạt, cách xử lý màu.\n" +
   "- Bảng màu và ánh sáng chủ đạo.\n" +
   "- Tỉ lệ/hình khối nhân vật hoặc chủ thể nếu có (vd. đầu to, chibi, tả thực...).\n" +
   "- Xử lý nền (trong suốt, nền phẳng, nền chi tiết...) nếu quan sát được.\n" +
