@@ -41,6 +41,8 @@ export interface Entrance {
 /** 5 and 7 frames at 30 fps: the house range of an entrance (`SKILL.md` §9). */
 export const ENTRANCE_MIN_MS = 167;
 export const ENTRANCE_MAX_MS = 233;
+/** The shortest a pop plays (an alert's 167 ms is too short to read as a movement). */
+const POP_MIN_MS = 200;
 
 /** What an element is, for how it comes on. */
 type Kind = "person" | "hero" | "small" | "print" | "text";
@@ -87,7 +89,9 @@ const BY_FEEL: Record<Exclude<Feel, "neutral">, Record<Tone, Entrance>> = {
   reveal: { playful: E("pop", 233), calm: E("settle", 233), serious: E("fade", 233), premium: E("rise", 233), fast: E("pop", 200) },
   alert: { playful: E("pop", 167), calm: E("fade", 167), serious: E("fade", 200), premium: E("settle", 167), fast: E("pop", 167) },
   joke: { playful: E("pop", 200), calm: E("settle", 200), serious: E("fade", 233), premium: E("rise", 200), fast: E("pop", 167) },
-  info: { playful: E("fade", 233), calm: E("fade", 233), serious: E("fade", 233), premium: E("fade", 200), fast: E("fade", 167) },
+  // (An illustration that only faded up read as "no entrance at all" over a presenter — V4 27/11/2026, user: "item cần
+  // hiện khớp theo lời đọc kèm hiệu ứng xuất hiện". It pops like the other things it stands beside; words still settle.)
+  info: { playful: E("pop", 233), calm: E("settle", 233), serious: E("fade", 233), premium: E("rise", 200), fast: E("pop", 167) },
 };
 
 /**
@@ -97,5 +101,7 @@ const BY_FEEL: Record<Exclude<Feel, "neutral">, Record<Tone, Entrance>> = {
 export function entranceOf(tone: Tone, role: ElementRole | undefined, isText: boolean, feel: Feel = "neutral"): Entrance {
   const kind: Kind = isText ? "text" : (role ? KIND[role] : undefined) ?? "small";
   const chosen = feel !== "neutral" && kind !== "person" ? BY_FEEL[feel][tone] : TABLE[tone][kind];
-  return isText && chosen.animation === "pop" ? { animation: "settle", durationMs: chosen.durationMs } : chosen;
+  if (isText && chosen.animation === "pop") return { animation: "settle", durationMs: chosen.durationMs };
+  // A pop lasts at least 200 ms: shorter, its size change is over in a few frames and isn't seen.
+  return chosen.animation === "pop" ? { animation: "pop", durationMs: Math.max(chosen.durationMs, POP_MIN_MS) } : chosen;
 }

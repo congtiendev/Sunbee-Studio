@@ -170,3 +170,19 @@ void test("detail shots keep their real size: the camera move shrinks with the s
   const detail = cameraKnots("zoom", 3000, 1, cameraGainFor("extremeCloseUp")).at(-1)!.s;
   assert.ok(detail - 1 < (full - 1) * 0.5);
 });
+
+void test("two dissolves in a row lift their pictures to different layers, never onto one another", async () => {
+  const { crossfadeEndingAt, CROSSFADE_LIFT } = await import("./layout.js");
+  const clip = (id: string, layer: number, startMs: number, durationMs: number) =>
+    ({ id, mediaId: "m", role: "cutout", startMs, durationMs, layer, fit: "contain", transform: { ...IDENTITY_TRANSFORM } }) as never;
+  // Shot A (0–3 s), a one-shot scene B (3–6 s) that dissolves out too, then C: B is lifted first, then A's tail needs a layer.
+  const a = clip("a", 1, 0, 3000);
+  const b = clip("b", 1, 3000, 3000);
+  const c = clip("c", 1, 6000, 3000);
+  const all = [a, b, c];
+  crossfadeEndingAt(all, 6000, 300);
+  crossfadeEndingAt(all, 3000, 300);
+  const layerOf = (x: unknown) => (x as { layer: number }).layer;
+  assert.equal(layerOf(b), 1 + CROSSFADE_LIFT);
+  assert.equal(layerOf(a), 1 + 2 * CROSSFADE_LIFT);
+});

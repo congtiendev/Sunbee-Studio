@@ -20,6 +20,9 @@ The app (`image-tools/eraser.ts`) runs it with one JSON object on stdin and read
       sprite frames), with a clean soft edge.
   {"cmd": "grid", "image": ..., "grid": [...], "frame": 0, "overlay": "<png>"}
       One frame on white with a 0.1 coordinate grid, for the AI to box the parts to erase.
+  {"cmd": "locate", "scene": ..., "image": ..., "grid": [...], "frame": 0, "box": [l, t, w, h]}
+      Where the picture's frame is in a shot's scene thumbnail (one whole picture of the shot, drawn first): matched by
+      its outline at sizes around the AI's box, mirrored too. Returns {found, score, flipped, box}.
 
 Not offered, on purpose (V4 s12/1, 25/11/2026): a straight cut (it took the mic foot and the hand with the desk strip —
 user: "cần cắt theo phần tử"), and painting over a thing in front of the subject (what was behind it was never drawn,
@@ -306,7 +309,25 @@ def propose_ids(f, centres, part):
     picked = {i for i, n in zip(ids.tolist(), sizes.tolist()) if f.object_cluster[i] in near and share.get(i, 0) >= INSIDE * n}
     if seed:
         picked.add(seed)
+    if part.get("strip"):
+        # A desk strip / desk edge is a long, thin band: anything else is not it (V4 s13/2, 26/11/2026: the desk was
+        # already gone, the AI's point fell on the hoodie and half the hoodie was erased as "the desk edge").
+        picked = {i for i in picked if is_strip(f.objects == i)}
     return sorted(picked)
+
+
+STRIP_RATIO = 3.0  # a band at least this many times wider than tall
+STRIP_HEIGHT = 0.2  # of the frame: and no taller than this
+
+
+def is_strip(region):
+    """Whether an object is a long, thin band (a desk top, a desk's front edge, a shelf), by its bounds."""
+    ys, xs = np.nonzero(region)
+    if len(ys) == 0:
+        return False
+    h, w = region.shape
+    bh, bw = ys.max() - ys.min() + 1, xs.max() - xs.min() + 1
+    return bw >= STRIP_RATIO * bh and bh <= STRIP_HEIGHT * h
 
 
 def same_parts(f, ref, ref_ids, centres):
@@ -359,7 +380,7 @@ def mixed_with_line(lab, colours, line_colour):
     return out
 
 
-def erase_mask(f, centres, ids):
+def erase_mask(f, centres, ids, strip=False):
     """The picked objects, their own lines (a line that also borders what stays is its edge now, and stays whole), and
     the scraps of their colours around them (a shade line under a desk, a bit shut in under a mic foot's outline, the
     anti-aliased mix of wood and line along an edge)."""
@@ -402,7 +423,11 @@ def erase_mask(f, centres, ids):
     # desk), grown along the stroke from where it touches.
     held = cv2.dilate(kept.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
     held &= f.strokes
-    for _ in range(2 * f.width):
+    if strip:
+        # A desk strip: its top line is also the person's bottom edge — kept only where the person is (its thickness),
+        # not followed along the stroke past the body (V4 s13/2: a thin ledge stuck out on both sides of the hoodie).
+        held = f.strokes & (cv2.dilate(kept.astype(np.uint8), f.disc) > 0)
+    for _ in range(0 if strip else 2 * f.width):
         held = (cv2.dilate(held.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & f.strokes
     near_kept = (cv2.dilate(kept.astype(np.uint8), f.disc) > 0) | held
     near_part = cv2.dilate(part.astype(np.uint8), f.disc) > 0
@@ -626,7 +651,15 @@ def sam_mask(predictor, shape, parts):
         px, py = min(w - 1, int(x * w)), min(h - 1, int(y * h))
         order = sorted(range(len(masks)), key=lambda i: -scores[i])
         holding = [i for i in order if masks[i][max(0, py - 3) : py + 4, max(0, px - 3) : px + 4].any()]
-        mask = masks[(holding or order)[0]]
+        pick = (holding or order)[0]
+        # Not an answer far bigger than the thing the AI boxed (V4 s12/1, 26/11/2026: the mic's best-scoring answer was
+        # "mic + the whole desk top", and LaMa painted the desk, the books, the keyboard and the chair legs over).
+        if part.get("box") and holding:
+            box_area = max(1.0, part["box"][2] * w * part["box"][3] * h)
+            fitting = [i for i in holding if masks[i].sum() <= 2.5 * box_area]
+            if fitting:
+                pick = fitting[0]
+        mask = masks[pick]
         # Only the pieces touching the point's piece (a mic's head, stand and base touch; a chair beside it doesn't).
         n, comp = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
         if n > 2:
@@ -687,11 +720,34 @@ def complete_mask(img, mask):
     return cv2.dilate(mask.astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))) > 0
 
 
+def within_boxes(mask, parts, shape):
+    """The mask kept near what the AI boxed (each box grown by a quarter of its size, at least 3% of the frame): what
+    completing the mask follows beyond — a desk's edge taken for a cable, the keyboard's and the mouse's outlines, the
+    chair's legs (V4 s12/1, 26/11/2026) — is left alone. Without boxes (the user's own clicks) the mask stays as it is."""
+    boxes = [p["box"] for p in parts if p.get("box")]
+    if not boxes:
+        return mask
+    h, w = shape
+    zone = np.zeros((h, w), bool)
+    for l, t, bw, bh in boxes:
+        mx = max(0.25 * bw, 0.03)
+        my = max(0.25 * bh, 0.03)
+        x0, y0 = max(0, int((l - mx) * w)), max(0, int((t - my) * h))
+        x1, y1 = min(w, int((l + bw + mx) * w) + 1), min(h, int((t + bh + my) * h) + 1)
+        zone[y0:y1, x0:x1] = True
+    return mask & zone
+
+
+def thing_mask(img, parts):
+    """What goes from a whole picture: SAM's outline of the parts, completed (cable, shadow, rim), near the AI's boxes."""
+    return within_boxes(complete_mask(img, sam_mask(sam_predictor(img), img.shape[:2], parts)), parts, img.shape[:2])
+
+
 def cmd_sam(req):
     """The mask SAM gives for the parts (points the user clicked, or the AI's boxes and points), completed — written
     as a picture for the editor to light (white = what goes)."""
     img = load(req["image"])
-    mask = complete_mask(img, sam_mask(sam_predictor(img), img.shape[:2], req["parts"]))
+    mask = thing_mask(img, req["parts"])
     cv2.imwrite(req["out"], (mask * 255).astype(np.uint8))
     return {"share": round(float(mask.mean()), 4)}
 
@@ -705,7 +761,7 @@ def cmd_whole(req):
 def cmd_fill(req):
     """Removes the parts from a whole picture (a background, a photo): SAM finds them, LaMa paints what is behind."""
     img = load(req["image"])
-    mask = complete_mask(img, sam_mask(sam_predictor(img), img.shape[:2], req["parts"]))
+    mask = thing_mask(img, req["parts"])
     out = img.copy()
 
     class Whole:
@@ -775,6 +831,8 @@ def cmd_erase(req):
     ref_ids = [i for i in req["ids"] if i in ref.object_cluster]
     out = img.copy()
     report = [0.0] * len(boxes)
+    # Every picked object a long thin band: a desk strip (its top line is the person's bottom edge).
+    strip = bool(ref_ids) and all(is_strip(ref.objects == i) for i in ref_ids)
     # A picture with no transparency (a background) is painted over, never made see-through.
     opaque = bool((img[:, :, 3] > 250).mean() > 0.99)
     # Frame by frame from the picked one, each matched against its NEIGHBOUR already done (a sprite changes a little
@@ -801,7 +859,7 @@ def cmd_erase(req):
             mask = fill_mask(f, ids, req.get("boxes"))
             fill(f, mask)
         else:
-            mask = erase_mask(f, centres, ids)
+            mask = erase_mask(f, centres, ids, strip=strip)
             clear(cell, mask)
         report[index] = round(float(mask.sum()) / mask.size, 4)
     cv2.imwrite(req["out"], out)
@@ -862,7 +920,60 @@ def cmd_grid(req):
     return {"frames": len(boxes), "width": int(bw), "height": int(bh)}
 
 
+LOCATE_WIDTH = 640  # the scene thumbnail's width while searching (px)
+LOCATE_SCALES = [0.7 + 0.05 * i for i in range(14)]  # sizes tried, around the AI's box (0.7–1.35 of its width)
+
+
+def cmd_locate(req):
+    """Where a layer's picture is in the shot's SCENE THUMBNAIL (one whole picture of the shot drawn before its layers,
+    28/11/2026): its frame (a sprite sheet: frame `frame`) matched against the thumbnail by its own outline (the alpha is
+    the mask), at sizes around the AI's box and in a window around it, mirrored too. Returns the best box (0–1 of the
+    thumbnail), its score (correlation, 0–1) and whether the mirrored picture matched better."""
+    scene = load(req["scene"])
+    h0, w0 = scene.shape[:2]
+    s = LOCATE_WIDTH / w0
+    scene = cv2.resize(scene, (LOCATE_WIDTH, max(1, round(h0 * s))), interpolation=cv2.INTER_AREA)
+    sh, sw = scene.shape[:2]
+    base = cv2.cvtColor(scene[:, :, :3], cv2.COLOR_BGR2GRAY)
+    img = load(req["image"])
+    y0, y1, x0, x1 = frames(img, req.get("grid"))[req.get("frame", 0)]
+    cell = img[y0:y1, x0:x1]
+    l, t, bw, bh = req["box"]
+    pad = req.get("pad", 0.15)
+    best = None
+    for flipped in (False, True):
+        tpl_full = cv2.flip(cell, 1) if flipped else cell
+        for k in LOCATE_SCALES:
+            tw = max(8, round(bw * sw * k))
+            th = max(8, round(tw * tpl_full.shape[0] / max(1, tpl_full.shape[1])))
+            if tw >= sw or th >= sh:
+                continue
+            tpl = cv2.resize(tpl_full, (tw, th), interpolation=cv2.INTER_AREA)
+            mask = (tpl[:, :, 3] > 127).astype(np.uint8) * 255
+            if mask.sum() < 255 * 30:
+                continue
+            gray = cv2.cvtColor(tpl[:, :, :3], cv2.COLOR_BGR2GRAY)
+            # The window: the AI's box grown by `pad` of the frame on each side, never smaller than the template.
+            wx0 = max(0, round((l - pad) * sw))
+            wy0 = max(0, round((t - pad) * sh))
+            wx1 = min(sw, max(wx0 + tw + 1, round((l + bw + pad) * sw)))
+            wy1 = min(sh, max(wy0 + th + 1, round((t + bh + pad) * sh)))
+            window = base[wy0:wy1, wx0:wx1]
+            if window.shape[0] < th or window.shape[1] < tw:
+                continue
+            res = cv2.matchTemplate(window, gray, cv2.TM_CCOEFF_NORMED, mask=mask)
+            res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
+            _, score, _, (mx, my) = cv2.minMaxLoc(res)
+            if best is None or score > best[0]:
+                best = (float(score), flipped, (wx0 + mx) / sw, (wy0 + my) / sh, tw / sw, th / sh)
+    if best is None:
+        return {"found": False}
+    score, flipped, bl, bt, bwid, bhei = best
+    return {"found": True, "score": score, "flipped": flipped, "box": [bl, bt, bwid, bhei]}
+
+
 COMMANDS = {
+    "locate": cmd_locate,
     "regions": cmd_regions,
     "propose": cmd_propose,
     "erase": cmd_erase,

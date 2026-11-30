@@ -39,7 +39,7 @@ Phạm vi: chuyển động **bên trong một shot** — hình, chữ, icon, đ
 
 **② Vai trò** → kiểu vào (bảng §3): hero, icon phụ, chữ nhấn, phụ đề, đồ hoạ giao diện, nền, máy quay.
 
-**③ Tính chất video/đoạn:** êm–cao cấp (vào trượt + mờ, chậm dần, không nảy — kiểu Apple, V4) · vui–tinh nghịch (nảy nhẹ) · gấp (nhanh, có làm mờ chuyển động) · nghiêm túc (chỉ mờ dần). **Luật nhà Sunbee thắng:** vào 94/96→100% + mờ 5–7 frame, không nảy quá 103%, không xoay/bay/rung liên tục; không dùng CÙNG một kiểu pop cho hồ sơ, cảnh báo, câu đùa và kết luận.
+**③ Tính chất video/đoạn:** êm–cao cấp (vào trượt + mờ, chậm dần, không nảy — kiểu Apple, V4) · vui–tinh nghịch (nảy nhẹ) · gấp (nhanh, có làm mờ chuyển động) · nghiêm túc (chỉ mờ dần). **Luật nhà Sunbee thắng:** chữ vào 96→100% + mờ 5–7 frame, không nảy; hình minh hoạ pop 65→107→100% trong 200–233 ms (27/11/2026: 94→103% không thấy trong bản xuất), không xoay/bay/rung liên tục; không dùng CÙNG một kiểu pop cho hồ sơ, cảnh báo, câu đùa và kết luận.
 
 **④ Khi nào:** theo LỜI — hiện khi lời chạm đúng danh từ/ý (không sớm hơn); chữ nhấn hiện 2–4 frame TRƯỚC từ khoá để đọc kịp; so le theo từng từ được nói (V4).
 
@@ -85,7 +85,7 @@ Frame ở 30 fps (1 frame ≈ 33 ms). (*) = thường chỉ dùng ngoài phong c
 | **Đường đi tự do** (V2) | vật đi theo đường cong phức tạp | đặt keyframe đầu → **giữ phím cách + kéo** vật theo đường → CapCut ghi rất nhiều keyframe | — |
 | **Đường bay vật thể** (`transitions.md` V3) | bóng bay lên, lá rơi, chim bay qua | keyframe: dưới → lên → góc, thu nhỏ, biến mất | cung đường, không đường thẳng |
 | **Biến hình** (V4) | hình này thành hình kia (vuông→tròn) | keyframe biến đổi + **bo góc**; vài giây sau: bo góc tối đa; chỉnh đồ thị cho mượt | ~1–2 s, easing vào–ra |
-| **Làm tối nền cho chữ nổi** (V1) | thêm chữ/icon lên cảnh rối | nhân đôi lớp chính; lớp trên **tách nền tự động** (giữ người sáng); lớp giữa hình chữ nhật đen phủ khung, clip ghép, độ mờ ~**50%**, mặt nạ ngang mờ viền (tối dần); hiệu ứng vào **fade in** | đen 50% |
+| **Làm tối nền cho chữ nổi** (V1) — ĐÃ LÀM 27/11/2026 cho hình minh hoạ trên cảnh có người: keyframe độ sáng nền 0 → −0,3 trong 233 ms khi hình đầu tiên vào, về 0 ở cú cắt (người là lớp riêng nên vẫn sáng; `VIS_DIM_BEHIND_ITEMS`). CHỈ cho hình minh hoạ mà lời đọc đang nói tới (hình chính, ảnh thật, chân dung); KHÔNG cho biểu cảm (?, !, mồ hôi), bong bóng thoại/nghĩ, dấu đè lên vật (X, khoanh, mũi tên), dấu nhỏ cạnh chữ. Cảnh diễn (nhân vật đang sống trong nơi chốn, không người dẫn) chỉ tối nền khi hiện ảnh thật/chân dung làm bằng chứng (28/11/2026: "?" trên đầu người dẫn và bong bóng thoại ở quán cà phê làm tối cả cảnh — "vô lí quá") | thêm chữ/icon lên cảnh rối | nhân đôi lớp chính; lớp trên **tách nền tự động** (giữ người sáng); lớp giữa hình chữ nhật đen phủ khung, clip ghép, độ mờ ~**50%**, mặt nạ ngang mờ viền (tối dần); hiệu ứng vào **fade in** | đen 50% |
 | **Bóng đổ** (V1) | logo/vật lẫn vào nền | mặt nạ ôm vật → nhân đôi → lớp dưới scale **105%**, đường cong (curves) kéo xuống đen, mờ viền, lệch nhẹ | 105% |
 | **Thẻ giao diện bật** (V3)(*) | số dư, hồ sơ, thông báo quanh người nói | lớp nền (chữ rỗng + nền màu → clip ghép → mặt nạ chữ nhật bo tròn), lớp chiều sâu (mặt nạ tách mờ viền), điểm sáng (mặt nạ tròn mờ), viền, ảnh đại diện, mũi tên; glow | gom thành 1 clip ghép trước khi animate |
 | **Khung hoài niệm** (V2) | hồi tưởng | mặt nạ tròn mờ viền + hiệu ứng phim cũ; (`transitions.md`: đen trắng → màu) | — |
@@ -148,6 +148,9 @@ Quy tắc: một trọng tâm chuyển động mỗi lúc; không mô tả hiệ
 
 ---
 
+- **Chủ thể của shot có mặt từ cú cắt** (27/11/2026, người dùng: "item cần xuất hiện luôn vì đó là item chính chứ không phải item minh họa cho câu nói"): shot không có người — vật đặt sẵn trong cảnh (trên bàn, trong tay) và hình chính chiếm ≥ 10% khung đứng sẵn từ khung đầu, không chờ từ khoá; chỉ hình minh hoạ cho lời (dấu X gạch, icon ý) mới vào theo lời (`MOT_SUBJECT_ON_CUT`).
+- **Có hình minh hoạ thì nền tối đi** ("cảnh này có item sao không làm nền tối focus"): mọi hình minh hoạ hiện trên cảnh có người — kể cả hình đặt cạnh một vật ("nổi cạnh màn hình") và hình mang sang từ shot trước — kéo theo lớp phủ đen 0,4 trên nền; chỉ vật đặt trong cảnh không kéo theo.
+
 ## 8. Tự kiểm
 
 - [ ] Mọi keyframe vào/ra/di chuyển có easing.
@@ -168,7 +171,7 @@ Quy tắc: một trọng tâm chuyển động mỗi lúc; không mô tả hiệ
 - **Nội suy chữ** (`text-motion.ts:valueAt`) tuyến tính, bỏ qua easing — lệch với bản xuất.
 - **Bộ đếm số** (đã làm 22/11, `countUp` trong `text-motion.ts`): AI (`editPlan.textMotion`, trường `counter`) chọn chữ có con số lớn là kết quả; số chạy 0 → giá trị thật, **3 frame một bước**, ~2 s, đường cubic-out (nhanh rồi chậm), giữ số thật đến hết chữ. Bước xem lại (`text-direction-review.ts`) bỏ bộ đếm nếu chữ không có số ≥ 10, là dòng danh sách hoặc đang gõ. Làm bằng nhiều clip chữ nối nhau (không cần làm mờ chuyển động).
 - **Người bước vào / rời khung** (đã làm 22/11, theo `shot-design` §8; `walking.ts`, `layout.ts`): ở shot toàn hoặc trung, người có tag `enters` (hoặc lời mô tả "bước vào", "đi vào"…) đi từ ngoài mép vào ~0,9 s, hiện rõ suốt đường, chậm dần khi tới chỗ; người "rời khung", "đi ra khỏi phòng" đi ra khỏi mép ở ~0,9 s cuối shot, nhanh dần. Đây là chuyển động đi lại, không phải kiểu vào của phần tử (5–7 frame) nên không theo bảng §4. Clip được đánh dấu `walking` để kiểm tra khung (`GEO_OFF_FRAME`) không báo tràn.
-- **Chưa có:** làm mờ chuyển động (CapCut chỉ làm được trên clip ghép — bản nháp không tạo được), thanh tiến trình (timeline chưa có scale ngang riêng: cần thêm ScaleX/ScaleY vào mô hình và bản xuất), khoanh vùng (cần AI chỉ vùng trên ảnh), biến hình, làm tối nền cho chữ, chữ từng từ so le theo lời ở mức từng lớp.
+- **Chưa có:** làm mờ chuyển động (CapCut chỉ làm được trên clip ghép — bản nháp không tạo được), thanh tiến trình (timeline chưa có scale ngang riêng: cần thêm ScaleX/ScaleY vào mô hình và bản xuất), khoanh vùng (cần AI chỉ vùng trên ảnh), biến hình, chữ từng từ so le theo lời ở mức từng lớp.
 - **Ranh giới với `transitions.md`:** đẩy/zoom máy **trong** một shot thuộc skill này; cách shot **nối** shot trước (kể cả đẩy máy để che jump cut) thuộc `chuyen-canh`. Hiệu ứng vào/ra của phần tử thuộc skill này.
 - **Cần làm** (theo `SKILL.md`, hỏi người dùng trước): thêm easing cubic out/back out (timeline + xuất CapCut + nội suy chữ); trường "vào–ở–ra + từ khoá + đường đi + dữ liệu đồ hoạ" cho phần tử ở bước dựng cảnh; kiểu vào theo vai trò; công thức bộ đếm/tiến trình/khoanh vùng trong builder; kiểm tra tự động (tuyến tính, nhiều trọng tâm, thiếu so le).
 

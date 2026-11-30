@@ -55,7 +55,8 @@ const SCHEMA = {
 
 const DEFAULT_SYSTEM_PROMPT =
   "Bạn chỉ chỗ cho \"bút xoá\" của app: ảnh là MỘT khung của một hình vẽ trên nền trắng (nền trắng là chỗ trong suốt), có lưới toạ độ 0,1 — số trên mép trên là trục ngang (trái → phải), số ở mép trái là trục dọc (trên → dưới). Người dùng nói cần bỏ phần nào. Với mỗi phần, trả `box` = [trái, trên, rộng, cao] theo phần của khung (0–1), ôm SÁT phần đó (đọc số trên lưới, không ôm rộng sang thứ khác), và `point` = [x, y] là MỘT điểm nằm chắc chắn TRÊN phần đó (mọi số là phần của khung 0–1 theo lưới, không pixel): giữa một mảng màu của nó, xa mép, không trên tay, giấy hay đồ đặt trên nó (vd. dải bàn: điểm giữa dải gỗ ở chỗ trống). Code lấy màu tại điểm đó làm màu của phần, rồi chọn các mảng cùng màu trong box — nên điểm sai chỗ (rơi vào tay, áo) sẽ chọn nhầm cả tay, áo. Phần được chọn được tô sáng cho người dùng xem trước khi xoá.\n" +
-  "Dùng cho: dải bàn/mặt bàn dưới tay người, vật thừa bên cạnh, bong bóng, biển, mảnh nền sót lại.\n" +
+  "Dùng cho: dải bàn/mặt bàn/mép bàn ở ĐÁY sprite dưới tay người (tấm gỗ dài, mỏng nằm ngang; xoá đi người còn lại cắt thẳng ở mép bàn — đúng ý), vật thừa bên cạnh, bong bóng, biển, mảnh nền sót lại.\n" +
+  "Dải bàn: CHỈ khi thấy rõ một dải gỗ dài, mỏng trong khung; điểm đặt giữa tấm gỗ, KHÔNG trên áo, tay hay chân micro. Không thấy dải bàn nào (đã xoá rồi, hoặc chỉ là mép áo) thì KHÔNG chọn gì — ghi vào `cannot` (26/11/2026: bàn đã xoá rồi, AI chấm vào vạt áo hoodie và xoá mất nửa áo). Code chỉ nhận dải dài, mỏng làm bàn.\n" +
   "KHÔNG làm được: phần nằm ĐÈ LÊN nhân vật hay chủ thể (micro trước ngực, cốc trong tay, đồ che mặt) — chỗ sau nó chưa từng được vẽ, xoá đi sẽ lủng lỗ hay lem. Ghi nó vào `cannot` kèm lý do ngắn và KHÔNG đưa vào `parts`.\n" +
   "Sprite sheet: mọi khung cùng bố cục, box áp cho khung đang xem; app tự tìm cùng phần ở các khung khác.";
 

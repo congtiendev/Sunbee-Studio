@@ -2,12 +2,17 @@ import { randomUUID } from "node:crypto";
 import type {
   ThreadsAutoSettings,
   ThreadsComment,
+  ThreadsMedia,
   ThreadsCounts,
   ThreadsPost,
   ThreadsPostPage,
   ThreadsPostSort,
   ThreadsTopic,
   ThreadsTopicInput,
+} from "../../../shared/threads-video.js";
+import {
+  doubtfulCounts,
+  THREADS_MIN_LIKES,
 } from "../../../shared/threads-video.js";
 import { getDb } from "../../services/db/client.js";
 import type { PagePost } from "./extract.js";
@@ -48,6 +53,8 @@ interface PostRow {
   saved: number;
   saved_at: string | null;
   topic_tag: string | null;
+  avatar_url: string | null;
+  media_json: string | null;
 }
 
 const parseList = (json: string): string[] => {
@@ -212,6 +219,14 @@ export function touchTopicCrawled(userId: string, id: string): void {
 }
 
 const rowToPost = (row: PostRow): ThreadsPost => {
+  let media: ThreadsMedia[] = [];
+  if (row.media_json) {
+    try {
+      media = JSON.parse(row.media_json) as ThreadsMedia[];
+    } catch {
+      media = [];
+    }
+  }
   let comments: ThreadsComment[] | undefined;
   if (row.comments_json) {
     try {
@@ -239,6 +254,8 @@ const rowToPost = (row: PostRow): ThreadsPost => {
     ...(row.saved ? { saved: true } : {}),
     ...(row.saved_at ? { savedAt: row.saved_at } : {}),
     ...(row.topic_tag ? { topicTag: row.topic_tag } : {}),
+    ...(row.avatar_url ? { avatarUrl: row.avatar_url } : {}),
+    ...(media.length ? { media } : {}),
     ...(row.comments_crawled_at
       ? { commentsCrawledAt: row.comments_crawled_at }
       : {}),
@@ -274,13 +291,13 @@ export function savePosts(
   );
   const insert = db.prepare(
     `INSERT INTO threads_posts
-       (id, user_id, topic_id, code, url, username, text, posted_at, likes, replies, reposts, shares, source, rank, image_urls_json, crawled_at, topic_tag)
-     VALUES (@id, @user_id, @topic_id, @code, @url, @username, @text, @posted_at, @likes, @replies, @reposts, @shares, @source, @rank, @image_urls_json, @crawled_at, @topic_tag)`,
+       (id, user_id, topic_id, code, url, username, text, posted_at, likes, replies, reposts, shares, source, rank, image_urls_json, crawled_at, topic_tag, avatar_url, media_json)
+     VALUES (@id, @user_id, @topic_id, @code, @url, @username, @text, @posted_at, @likes, @replies, @reposts, @shares, @source, @rank, @image_urls_json, @crawled_at, @topic_tag, @avatar_url, @media_json)`,
   );
   const update = db.prepare(
     `UPDATE threads_posts SET text = @text, posted_at = @posted_at, likes = @likes, replies = @replies, reposts = @reposts,
        shares = @shares, source = @source, rank = @rank, image_urls_json = @image_urls_json, crawled_at = @crawled_at,
-       topic_tag = COALESCE(@topic_tag, topic_tag)
+       topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json
      WHERE id = @id`,
   );
   let added = 0;
@@ -306,6 +323,8 @@ export function savePosts(
         image_urls_json: JSON.stringify(p.imageUrls),
         crawled_at: now,
         topic_tag: p.topicTag || null,
+        avatar_url: p.avatarUrl || null,
+        media_json: JSON.stringify(p.media),
       };
       if (existing) update.run(row);
       else {
@@ -393,8 +412,13 @@ export function countsOf(userId: string): ThreadsCounts {
               COALESCE(SUM(CASE WHEN topic_id = '' THEN 1 ELSE 0 END), 0) AS unsorted
        FROM threads_posts WHERE user_id = ?`,
     )
-    .get(userId) as ThreadsCounts;
-  return { total: row.total, saved: row.saved, unsorted: row.unsorted };
+    .get(userId) as Omit<ThreadsCounts, "built">;
+  const { built } = getDb()
+    .prepare(
+      "SELECT COUNT(*) AS built FROM threads_videos WHERE user_id = ? AND result_json IS NOT NULL",
+    )
+    .get(userId) as { built: number };
+  return { total: row.total, saved: row.saved, unsorted: row.unsorted, built };
 }
 
 export function getPost(userId: string, id: string): ThreadsPost | null {
@@ -427,6 +451,102 @@ export function saveComments(
       "UPDATE threads_posts SET comments_json = ?, comments_crawled_at = ? WHERE user_id = ? AND id = ?",
     )
     .run(JSON.stringify(comments), new Date().toISOString(), userId, id);
+}
+
+/**
+ * Brings a kept post up to date with what the page shows now: its words, numbers, pictures and the author's picture.
+ * Where it was found, its topic and its "saved" mark stay.
+ */
+export function updatePostFromPage(
+  userId: string,
+  id: string,
+  p: PagePost,
+): void {
+  getDb()
+    .prepare(
+      `UPDATE threads_posts SET text = @text, posted_at = COALESCE(@posted_at, posted_at), likes = @likes, replies = @replies,
+         reposts = @reposts, shares = @shares, image_urls_json = @image_urls_json, crawled_at = @crawled_at,
+         topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json
+       WHERE user_id = @user_id AND id = @id`,
+    )
+    .run({
+      id,
+      user_id: userId,
+      text: p.text,
+      posted_at: p.datetime || null,
+      likes: p.likes,
+      replies: p.replies,
+      reposts: p.reposts,
+      shares: p.shares,
+      image_urls_json: JSON.stringify(p.imageUrls),
+      crawled_at: new Date().toISOString(),
+      topic_tag: p.topicTag || null,
+      avatar_url: p.avatarUrl || null,
+      media_json: JSON.stringify(p.media),
+    });
+}
+
+/** Keeps the author's profile picture of a post (read again together with its comments). */
+export function setPostAvatar(
+  userId: string,
+  id: string,
+  avatarUrl: string,
+): void {
+  getDb()
+    .prepare(
+      "UPDATE threads_posts SET avatar_url = ? WHERE user_id = ? AND id = ?",
+    )
+    .run(avatarUrl, userId, id);
+}
+
+/** The posts no video was made from yet, the least recently read first. */
+export function postIdsWithoutVideo(userId: string): string[] {
+  return (
+    getDb()
+      .prepare(
+        `SELECT p.id FROM threads_posts p
+         WHERE p.user_id = ?
+           AND NOT EXISTS (SELECT 1 FROM threads_videos v WHERE v.post_id = p.id AND v.user_id = p.user_id)
+         ORDER BY p.crawled_at ASC`,
+      )
+      .all(userId) as { id: string }[]
+  ).map((r) => r.id);
+}
+
+/**
+ * Drops the posts that have fewer hearts than the bar (`THREADS_MIN_LIKES`): kept from before the bar, or let in by a
+ * misread count and read again since. A saved post, or one a video was made from, stays. Returns how many went.
+ */
+/** The user's posts read since `since` whose counts can't be right (`doubtfulCounts`), to read again. */
+export function postsWithDoubtfulCounts(
+  userId: string,
+  since: string,
+): string[] {
+  return (
+    getDb()
+      .prepare(
+        "SELECT id, likes, replies, reposts, shares FROM threads_posts WHERE user_id = ? AND crawled_at >= ?",
+      )
+      .all(userId, since) as {
+      id: string;
+      likes: number;
+      replies: number;
+      reposts: number;
+      shares: number;
+    }[]
+  )
+    .filter((r) => doubtfulCounts(r))
+    .map((r) => r.id);
+}
+
+export function dropPostsUnderBar(userId: string): number {
+  return getDb()
+    .prepare(
+      `DELETE FROM threads_posts
+       WHERE user_id = ? AND likes < ? AND saved = 0
+         AND NOT EXISTS (SELECT 1 FROM threads_videos v WHERE v.post_id = threads_posts.id AND v.user_id = threads_posts.user_id)`,
+    )
+    .run(userId, THREADS_MIN_LIKES).changes;
 }
 
 export function deletePost(userId: string, id: string): boolean {

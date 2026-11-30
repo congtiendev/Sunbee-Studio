@@ -50,7 +50,9 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
   return (
     <div className="space-y-4">
       <Field>
-        <FieldLabel>{t("fromDocument.documentsLabel", { max: MAX_SOURCE_DOCUMENTS })}</FieldLabel>
+        <FieldLabel>
+          {t("fromDocument.documentsLabel", { max: MAX_SOURCE_DOCUMENTS })}
+        </FieldLabel>
         <DocumentPicker
           documents={documents}
           loading={loading}
@@ -90,7 +92,9 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
             step={5}
             value={step.targetDurationSec ?? ""}
             onChange={(e) =>
-              step.setTargetDurationSec(e.target.value ? Math.max(5, Number(e.target.value)) : null)
+              step.setTargetDurationSec(
+                e.target.value ? Math.max(5, Number(e.target.value)) : null,
+              )
             }
           />
         </Field>
@@ -98,11 +102,17 @@ export default function DocumentPanel({ step }: ScriptSourcePanelProps) {
           <FieldLabel>{t("scriptLanguageLabel")}</FieldLabel>
           <Select
             value={step.scriptLanguage}
-            onValueChange={(value) => step.setScriptLanguage(value as ScriptLanguage)}
+            onValueChange={(value) =>
+              step.setScriptLanguage(value as ScriptLanguage)
+            }
           >
             <SelectTrigger>
               <SelectValue>
-                {() => (step.scriptLanguage === "vi" ? t("scriptLanguageVi") : t("scriptLanguageEn"))}
+                {() =>
+                  step.scriptLanguage === "vi"
+                    ? t("scriptLanguageVi")
+                    : t("scriptLanguageEn")
+                }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>

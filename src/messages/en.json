@@ -24,8 +24,7 @@
     "groups": {
       "production": "Production",
       "library": "Library",
-      "system": "System",
-      "dev": "Template demos"
+      "system": "System"
     },
     "badges": {
       "new": "new",
@@ -33,7 +32,6 @@
     },
     "items": {
       "dashboard": "Dashboard",
-      "templateDemos": "Demo Pages",
       "analytics": "Analytics",
       "marketing": "Marketing",
       "crm": "CRM",
@@ -148,6 +146,7 @@
       "skills": "Skills",
       "training": "AI training",
       "imageTools": "Image tools",
+      "swarmTest": "Cursor swarm test",
       "voices": "Voices",
       "soundEffects": "Sound Effects",
       "threadsVideo": "Threads → Video"
@@ -155,15 +154,7 @@
   },
   "header": {
     "searchPlaceholder": "Search or type command...",
-    "toggleSidebar": "Toggle Sidebar",
-    "notifications": {
-      "title": "Notification",
-      "requestsPermission": "requests permission to change",
-      "project": "Project",
-      "minAgo": "{count} min ago",
-      "hrAgo": "{count} hr ago",
-      "viewAll": "View All Notifications"
-    }
+    "toggleSidebar": "Toggle Sidebar"
   },
   "userDropdown": {
     "editProfile": "Edit profile",
@@ -1098,6 +1089,30 @@
       "addButton": "Add",
       "renameButton": "Rename"
     },
+    "aiSource": {
+      "title": "AI source",
+      "description": "Who answers Sunbee's AI calls. The API is off by default so no credit is spent: Sunbee queues the work and Claude Desktop (through MCP) does it on your plan.",
+      "options": {
+        "desktop": {
+          "title": "Claude Desktop / Claude Code (no credit)",
+          "hint": "Every AI step waits in the queue for Claude Desktop or Claude Code to answer, on your plan."
+        },
+        "mixed": {
+          "title": "Mixed",
+          "hint": "Heavy steps (Sunbee sets Opus: scripts, scenes, edit plan, video review) go through the queue; light steps (Sonnet) call the API for speed. Spends little credit."
+        },
+        "api": {
+          "title": "API (costs credit)",
+          "hint": "Every step calls the API directly with the keys below."
+        }
+      },
+      "apiHint": "Every AI step calls the API with the keys below and is billed per token.",
+      "desktopHint": "Each AI step waits in the queue until Claude Desktop handles it. Connect Claude Desktop to Sunbee once in the MCP tab, then open a new chat and type the line below whenever Sunbee is waiting.",
+      "needMcp": "The MCP server is off, so Claude Desktop cannot connect. Turn it on in the MCP tab, or switch the API on above.",
+      "copy": "Copy",
+      "copied": "Copied!",
+      "queue": "Queue: {pending} waiting · {claimed} in progress · {done} done in 24 h"
+    },
     "mcp": {
       "title": "MCP Server",
       "description": "Let AI agents like Claude Code call into your Sunbee account (script analysis, style templates) over the Model Context Protocol.",
@@ -1194,6 +1209,17 @@
       "progress": "Step {current} of {total} · {done} done"
     },
     "script": {
+      "ws": {
+        "title": "Script",
+        "sources": "Source",
+        "results": "Analysis",
+        "aiSettings": "Analysis settings",
+        "tabCheck": "Check",
+        "tabScenes": "Scenes",
+        "tabResources": "Resources",
+        "noResult": "Not analysed yet. Press Analyze for the AI to split the script into scenes, characters and resources — they show here.",
+        "importHint": "Paste or type the script straight into the middle panel (press Edit)."
+      },
       "version": {
         "draft": "draft",
         "analyzed": "analyzed"
@@ -1434,6 +1460,8 @@
         "noPlace": "abstract (no ambience)",
         "voice": "Voice",
         "shot": "Shot {order}",
+        "reading": "Reading",
+        "slow": "slow",
         "silent": "no sound",
         "beds": {
           "tension": "tension bed",
@@ -1444,6 +1472,97 @@
         "hint": "Some scenes have no narration yet, or it doesn't match the script. The voiceover reads exactly this text — extract it from the script (scenes and picked images stay as they are).",
         "extract": "Extract narration",
         "extracting": "Extracting narration…"
+      },
+      "assembly": {
+        "trayTitle": "Paragraphs ({count})",
+        "hint": "Putting {count} paragraphs together into the script…",
+        "stepLabel": "Put the script together",
+        "stepNote": "{done}/{total} paragraphs on the page",
+        "skip": "Skip",
+        "written": "Script done",
+        "analyzed": "Analysis done"
+      },
+      "writingView": {
+        "docName": "Script",
+        "statusThinking": "AI is thinking",
+        "statusWriting": "AI is writing",
+        "statusMeasuring": "Measuring length",
+        "sourcesTitle": "Sources",
+        "sourcesWaiting": "Gathering what the AI will go by…",
+        "source": {
+          "idea": "Idea",
+          "brief": "Your brief",
+          "template": "Template video",
+          "skill": "Style skill",
+          "documents": "Documents",
+          "length": "Length",
+          "genre": "Genre"
+        },
+        "lengthValue": "At least {minutes} min",
+        "templateValue": "Template has {count} scenes",
+        "progressTitle": "Writing progress",
+        "stage": {
+          "read": "Read the sources",
+          "write": "Write draft {n}",
+          "rewrite": "Rewrite (draft {n})",
+          "measure": "Measure length"
+        },
+        "noteThinking": "Thinking, no text yet",
+        "noteWriting": "Writing",
+        "checkOk": "Draft {n}: {have} spoken characters — fits ({min}–{max})",
+        "checkShort": "Draft {n}: {have}/{min} spoken characters — {gap} under the minimum. The app has the AI write it again from scratch.",
+        "checkShortFinal": "Draft {n}: {have}/{min} spoken characters — still {gap} short, keeping it",
+        "checkLong": "Draft {n}: {have} spoken characters — {gap} over the {max} maximum. The app has the AI write it again from scratch.",
+        "checkLongFinal": "Draft {n}: {have} spoken characters — still {gap} over the {max} maximum, keeping it.",
+        "statsTitle": "Stats",
+        "chars": "Characters",
+        "paragraphs": "Paragraphs",
+        "duration": "Reading time",
+        "goalTitle": "Spoken text vs the goal",
+        "emptyText": "What the AI writes will appear here.",
+        "thinkingHint": "The AI is thinking before it writes — text appears as soon as it starts.",
+        "templateHint": "The AI is writing the script and the scenes together — with a style template, the text appears when done.",
+        "writingHint": "The AI is writing the script — usually 20–60 seconds.",
+        "measuringHint": "Measuring the draft against the target length.",
+        "rewriting": "Draft {n} missed the length — the AI is reading it again and writing draft {next}. Draft {n} is shown below.",
+        "askTitle": "The brief",
+        "checkLongTolerated": "Draft {n}: {have} spoken characters — {gap} over {max} but acceptable, kept (no extra rewrite).",
+        "checkNotBetter": "Draft {n}: {have} spoken characters — no nearer the target, keeping draft {keep} and stopping (another try is unlikely to help)."
+      },
+      "analysisView": {
+        "sceneChip": "Scene {n}",
+        "saved": "saved",
+        "passagesTitle": "Script passages",
+        "passagesWaiting": "Cutting the script into passages…",
+        "passage": "Passage {n}",
+        "passageWaiting": "waiting",
+        "passageWorking": "analysing",
+        "passageDone": "done",
+        "passageFigures": "{chars} characters · {scenes} scenes",
+        "boardTitle": "Scenes",
+        "scenesCount": "{count} scenes",
+        "scenesWaiting": "The first scene appears when the AI starts answering.",
+        "seconds": "{count} s",
+        "progressTitle": "Analysis progress",
+        "stage": {
+          "read": "Read the script",
+          "roster": "Find shared characters and objects",
+          "scenes": "Split into scenes",
+          "saving": "Save the result"
+        },
+        "readNote": "{chars} characters, cut into {count} passages",
+        "rosterNote": "{characters} characters, {objects} objects",
+        "scenesNote": "{done}/{total} passages done · {scenes} scenes",
+        "rosterTitle": "Characters and objects",
+        "character": "character",
+        "object": "object",
+        "statsTitle": "Stats",
+        "statScenes": "Scenes",
+        "statDuration": "Estimated length",
+        "statCharacters": "Characters",
+        "rosterHint": "The AI is reading the whole script to fix the shared characters and objects.",
+        "sceneHint": "The AI is splitting the script into scenes — each scene appears as it is written.",
+        "savingHint": "Saving the scenes and finishing the characters."
       }
     },
     "skills": {
@@ -1578,6 +1697,20 @@
       }
     },
     "assets": {
+      "ws": {
+        "progress": "{done}/{total} pictures",
+        "style": "Style",
+        "realPhotos": "Real photos",
+        "tools": "Tools",
+        "scenes": "Scenes",
+        "all": "All {count}",
+        "missing": "Missing {count}",
+        "picture": "Picked picture",
+        "sceneNeeds": "Still needed",
+        "source": "Source",
+        "pickHint": "Pick a picture to see and change it; double-click or 🔍 to search. ↑ ↓ change scene.",
+        "sceneDone": "This scene has all its pictures."
+      },
       "title": "Assets for each scene",
       "description": "Research and pick the media every scene needs — from your library, free stock sites, or AI web research. Picks are saved per video.",
       "badgeLegendLabel": "What the badges mean",
@@ -1673,6 +1806,34 @@
       "graphicsSkillNone": "None",
       "graphicsSkillHint": "Applied to every AI image generated in this step. A skill that needs a transparent background → use the OpenAI source (Cloudflare can't).",
       "pictureCheck": {
+        "ws": {
+          "wrong": "wrong",
+          "ok": "right",
+          "unchecked": "not checked",
+          "fromSaved": "Read from the last check — no AI call",
+          "runToCheck": "Press Check to look at the ones not checked",
+          "wrongTitle": "Pictures that differ from their words",
+          "applied": "Roster now follows the pictures",
+          "noReferences": "No reference picture locked yet. A check picks each character's clearest picture as theirs.",
+          "close": "Close"
+        },
+        "live": {
+          "title": "The AI is checking the pictures",
+          "scenes": "Each picture against its words ({done}/{total} scenes)",
+          "looks": "Each character's look",
+          "references": "Picking reference pictures",
+          "scene": "Scene {n}",
+          "wrong": "wrong",
+          "ok": "right",
+          "gathering": "Gathering the pictures to check…",
+          "nothingNew": "Every picture was already checked with these words — only the characters' looks are compared again.",
+          "finale": "Pictures checked",
+          "hintScenes": "The AI looks at each picture beside its description, the roster and the scene's story.",
+          "hintLooks": "The AI lays every picture of one character side by side to find a changed shirt, glasses or hair.",
+          "hintReferences": "Picking the clearest picture as the reference of characters that have none.",
+          "wrongChip": "Scene {n} · {count} wrong",
+          "lookChip": "{name} · {count} off"
+        },
         "openButton": "Check pictures against their words",
         "title": "Check pictures against their words",
         "description": "The AI looks at every picked picture beside its description, the character roster and the scene's story, then lays every picture of one character side by side to find a changed shirt or glasses, someone missing, or text in the wrong frame. Only pictures picked or re-described since are checked again; Build in step 3 checks too.",
@@ -1716,6 +1877,9 @@
         "pick": "Pick this picture to restore",
         "nowCaption": "Now",
         "backupCaption": "In the backup",
+        "remove": "Delete",
+        "removeTitle": "Delete this clip?",
+        "removeHint": "Deletes \"{name}\" from the library with its file. Videos using it lose their backdrop.",
         "none": "none",
         "where": "Scene {scene} · shot {shot}",
         "restore": "Restore {count} pictures",
@@ -1732,6 +1896,45 @@
         "cleanDescription": "Deletes {count} old full backups and keeps the newest 3. This cannot be undone."
       },
       "batchPrompt": {
+        "thumbnailBadge": "Scene thumbnail",
+        "thumbnailHint": "Drawn before the shot's other pictures — a reference only, never in the video",
+        "ws": {
+          "workflow": "Workflow",
+          "scenesTitle": "Scenes {from}–{to}",
+          "requests": "Pictures to make",
+          "images": "pictures",
+          "notPlanned": "{count} scenes have no shots yet. The AI splits each scene into shots and the pictures to draw, then writes each picture's prompt.",
+          "sceneShots": "{count} shots",
+          "sceneNoShots": "no shots yet",
+          "status": "{scenes} scenes · {prompts}/{total} prompts · {images}/{total} pictures",
+          "keepOpen": "Keep this open for the AI to run the next rounds."
+        },
+        "live": {
+          "logTitle": "Run log",
+          "lastRun": "Last run",
+          "logPlanning": "Plan shots of scenes {from}–{to}",
+          "logPlanned": "{shots} shots · {pictures} pictures to draw",
+          "logWriting": "Write prompts {keys}",
+          "logWritten": "{count} prompts done",
+          "runPlan": "Planning shots of scenes {from}–{to}",
+          "runWrite": "Writing prompts {keys}",
+          "runDone": "Run finished",
+          "pictures": "{count} pictures",
+          "runPlanned": "Shots planned",
+          "nextWrite": "Getting ready to write the new pictures' prompts…",
+          "importTitle": "Importing pictures {done}/{total}",
+          "importHint": "The agent sets each picture in its own box — meanwhile the app keys out the background, trims and saves it.",
+          "importFinale": "{count} pictures imported",
+          "planTitle": "Planning shots ({done}/{total} scenes)",
+          "planWaiting": "waiting",
+          "planWorking": "planning",
+          "planDone": "done",
+          "writing": "The AI is writing the prompt…",
+          "finale": "Prompts written",
+          "sceneChip": "Scene {n}",
+          "hintPlan": "The AI splits each scene into shots and the pictures to draw.",
+          "hintWrite": "The AI writes the prompts of {count} pictures at once."
+        },
         "openButton": "Generate via ChatGPT",
         "title": "Batch images via ChatGPT",
         "description": "Download a pack (prompts + style + reference images) for a scene range so ChatGPT makes the images one by one, then drop the images back here to assign them to their scenes.",
@@ -2003,14 +2206,37 @@
       "dropActive": "Drop to add",
       "dropHint": "Images · Videos · Audio",
       "uploadSubmit": "{count, plural, =0 {Upload} one {Upload # file} other {Upload # files}}",
-      "removeFile": "Remove file"
+      "removeFile": "Remove file",
+      "telegram": {
+        "button": "Import Telegram stickers",
+        "title": "Import Telegram stickers",
+        "description": "Paste a sticker pack's link: the whole pack comes into the library, tagged meme-ghep to use as memes in videos.",
+        "link": "Sticker pack link",
+        "linkHint": "In Telegram: right-click a sticker → View Sticker Set → Share → copy link.",
+        "token": "Bot token",
+        "tokenHint": "Message @BotFather → /newbot → copy the token. Needed once; the app keeps it (encrypted).",
+        "tokenKept": "Token kept",
+        "tokenKeptHint": "A token is kept. Leave empty to use it.",
+        "import": "Import the pack",
+        "importing": "Downloading…",
+        "close": "Close",
+        "done": "Pack \"{title}\": {added} added, {kept} already there, {skipped} animated skipped, {failed} failed."
+      },
+      "folders": {
+        "title": "Folders",
+        "background": "Backgrounds",
+        "music": "Music",
+        "meme": "Memes",
+        "audio": "Audio",
+        "other": "Other",
+        "project": "Project"
+      }
     },
     "workspace": {
       "noVideoTitle": "Pick a video to work on",
       "noVideoDescription": "Open a video from one of your projects, or create a new one.",
       "notFound": "This video doesn't exist or was deleted.",
-      "goToProjects": "Go to projects",
-      "switchVideo": "Other videos in this category"
+      "goToProjects": "Go to projects"
     },
     "editPlan": {
       "picks": {
@@ -2027,6 +2253,8 @@
         "scene": "Scene {n}",
         "shot": "Shot {n}",
         "frames": "Pictures of each shot in the scene",
+        "prevShot": "Previous shot",
+        "nextShot": "Next shot",
         "enlarge": "View larger",
         "prev": "Previous scene",
         "next": "Next scene",
@@ -2089,6 +2317,18 @@
           "image-prompt": "Rewrite the image prompt ({count})",
           "asset": "Redo / replace the picture ({count})",
           "builder": "The builder can't do this yet — report it ({count})"
+        },
+        "steps": {
+          "script": "Fix the script in step 1 ({count})",
+          "shots": "Plan the shots again in step 2 ({count})",
+          "picture": "Redraw / replace pictures in step 2 ({count})",
+          "edit": "Edit faults the builder could not fix ({count})"
+        },
+        "actions": {
+          "script": "Open the Script step",
+          "shots": "Plan scenes {scenes} again",
+          "picture": "Open the pictures to make again",
+          "pictureStep": "Open the Assets step"
         }
       },
       "stats": {
@@ -2256,6 +2496,12 @@
         "toScene": "To scene",
         "button": "Export to CapCut",
         "working": "Exporting… (can take a minute)",
+        "mp4Reviewing": "The AI is checking the MP4 (real text, transitions, sound)…",
+        "mp4Reviewed": "The AI checked the MP4: {found, plural, =0 {no new problems} one {# new problem in the box} other {# new problems in the box}} · {frames} frames · {lufs} LUFS · {silences, plural, =0 {no silences} one {# silence} other {# silences}}",
+        "mp4OpenIssues": "Open the box",
+        "mp4ReviewFailed": "Couldn't check the MP4: {error}",
+        "mp4": "MP4: {file}",
+        "mp4Missing": "No MP4 was made: {note}",
         "done": "Created project “{name}” ({duration}). Quit CapCut completely and reopen it to see it. When exporting the video in CapCut, pick 1080p (it may default to 480p)."
       },
       "table": {
@@ -2363,6 +2609,7 @@
         "buildMore": "Build the new scenes",
         "workingPercent": "Building… {percent}%",
         "exporting": "Writing the CapCut draft…",
+        "exportingMp4": "Exporting to CapCut and writing the MP4…",
         "exportingTitle": "Sending to CapCut",
         "working": "Building…",
         "builtAt": "Built {time}",
@@ -2392,12 +2639,23 @@
           "freshHint": "Asks the AI again about every scene in the range, even the ones already built and unchanged — use it when the result is wrong and the kept answers keep it so. Narration audio is not read again.",
           "capcut": "Send to CapCut right after building",
           "capcutHint": "Editing is done in CapCut: the build goes straight into a new CapCut draft (V<n>), with your earlier CapCut edits kept. Switch off for a test build.",
-          "restart": "Close and reopen CapCut",
-          "restartHint": "So the new draft is at the top of the CapCut list. CapCut is asked to close the normal way (never forced) and is not touched while an older draft has CapCut edits not pulled yet.",
+          "restart": "Open the new draft in CapCut",
+          "restartHint": "In the background: CapCut stays behind the window you're using. The project open in CapCut is closed (CapCut has saved it) so CapCut sees the new draft — no restart; nothing is touched while an older draft has CapCut edits not pulled yet.",
+          "mp4": "Also export an MP4 with CapCut",
+          "mp4AutoReview": "AI checks the MP4 after exporting",
+          "mp4AutoReviewHint": "Once exported, the AI looks at the real MP4 (text, transitions, sound) and writes problems to the box. Each check uses AI credit.",
+          "mp4Resolution": "MP4 quality",
+          "mp4Hint": "Opens the draft and presses Export in CapCut (with CapCut's last export settings), waits for the file, then closes the export dialog (no 9:16 copy). The file goes to CapCut/Videos and Sunbee's videos folder.",
           "cancel": "Cancel",
           "start": "Start building",
           "autoFix": "AI fixes on its own after the build",
           "autoFixHint": "On: the AI looks at the build and fixes everything it finds (up to 3 rounds); serious picture problems go to step 2 on their own. Off: each round lists what it found, and only what you confirm is fixed.",
+          "swarm": "Cursor swarm (decoration)",
+          "swarmHint": "A flock of named mouse cursors (like many people working together in Figma) flies in from both sides, circles the middle of the frame and scatters, for about 3.4 s at the start of the scenes picked below. No AI call, no credits; each cursor is a keyframed picture layer you can edit in CapCut.",
+          "swarmScenes": "Scenes with the cursor swarm",
+          "swarmPlaceholder": "e.g. 1, 12, 30-32",
+          "swarmScenesHint": "At the start of scene: {scenes}",
+          "swarmUnreadable": "No scene read yet — type scene numbers separated by commas (1, 12, 30-32).",
           "approveAll": "Approve all",
           "approveNone": "Unapprove all",
           "approveTitle": "Approve scenes",
@@ -2473,6 +2731,33 @@
         "frameStale": "Frame of the OLD picture: this scene's picture has changed and is waiting to be made again — this problem is out of date, press \"Resolved\"",
         "frameAlt": "The shot's frame when the AI saw the error",
         "resolve": "Mark done",
+        "skip": "Skip",
+        "surfaceEdits": {
+          "title": "Desk strip erased twice in {count, plural, one {# picture} other {# pictures}} — the second erase took the person",
+          "hint": "The first erase took the desk strip correctly; with no desk left, the second ate into the clothes and body. Put back the first erase (person whole, desk gone), then build again. The eraser now takes only a long thin band as a desk.",
+          "revertAll": "Put all {count} back",
+          "revert": "Put back the picture before the fix",
+          "before": "Before the fix",
+          "after": "In use"
+        },
+        "exportFix": {
+          "bar": "{count, plural, one {# problem} other {# problems}} from the exported video: the AI looks at each again on the latest build and fixes it (moves a picture or word, drops a shot, adds/moves/removes a sound), sends a wrong picture to step 2, or closes a misreading.",
+          "all": "AI fix {count, plural, one {# problem} other {# problems}}",
+          "one": "AI fix",
+          "running": "AI is looking at {count, plural, one {# problem} other {# problems}}…",
+          "report": "The AI fixed {fixed}/{total} problems",
+          "rebuild": "Build again to apply",
+          "rebuildHint": "The fixes are saved as edits of the video (kept on every build). Build again and export to CapCut to see them in the video.",
+          "close": "Close",
+          "result": {
+            "fixed": "Fixed",
+            "picture": "Needs a new picture",
+            "notThere": "Not there any more",
+            "rule": "Builder rule",
+            "failed": "Not fixed",
+            "noShot": "Skipped"
+          }
+        },
         "reopen": "Open again",
         "showDone": "Show resolved problems",
         "hideDone": "Hide resolved problems",
@@ -2489,7 +2774,20 @@
           "closeAll": "Close the old problems",
           "hint": "Noted from the old picture and shot plan of a scene that was planned again, so no longer accurate (shot numbers may differ too). Close them; if the new picture still has a problem after the next build, the AI will report it again."
         },
+        "kinds": {
+          "issues": "Problems the AI saw in the build",
+          "showAll": "Show all",
+          "filterHint": "Click a kind to see only that kind."
+        },
         "duplicates": {
+          "live": {
+            "scanning": "Looking at shot {done}/{total}",
+            "found": "{count} duplicates",
+            "cached": "looked before",
+            "clean": "no duplicate",
+            "finale": "{count} shots looked at",
+            "fixedFinale": "Duplicates taken out of {count} pictures"
+          },
           "title": "AI check for things shown twice",
           "hint": "The AI looks at each shot's background and the pictures laid over it, finds a thing shown twice for no reason (two mics, two phones…) and proposes which copy to erase. Erasing in the background paints the wall/desk behind back in. Nothing changes until you press Erase. Each pair of pictures is looked at once (later runs read the earlier answer).",
           "look": "AI check",
@@ -2506,6 +2804,32 @@
           "done": "Fixed {ok} pictures and used them in the video — build again to see them."
         },
         "batchFix": {
+          "autoGroup": "{count} pictures the AI can fix by finding and erasing what's drawn wrong (for {lines} lines — a background reused in several shots is fixed once, the new one replaces it everywhere)",
+          "autoRun": "AI fixes {count} pictures",
+          "autoThings": "what's drawn wrong",
+          "live": {
+            "title": "Batch fix — take out {things}",
+            "fixedCount": "fixed",
+            "skippedCount": "left for you",
+            "starting": "Getting ready…",
+            "reading": "Reading the picture and its frame grid…",
+            "looking": "The AI is looking for the {things} to take out…",
+            "found": "Found: {parts}",
+            "erasing": "The eraser takes it out in every frame…",
+            "share": "At most {share}% of a frame lost",
+            "limit": "limit {limit}%",
+            "saving": "Saving and picking the new picture for every slot that shows it…",
+            "fixed": "Fixed and picked",
+            "queue": "Pictures in this run ({done}/{total})",
+            "finale": "{count} pictures fixed",
+            "steps": {
+              "read": "Read",
+              "look": "AI looks",
+              "erase": "Erase",
+              "check": "Check",
+              "save": "Save"
+            }
+          },
           "group": "{count} pictures with a sprite carrying the {things} (the same fault)",
           "run": "Fix {count} pictures automatically",
           "title": "Fix {count} pictures automatically?",
@@ -2516,12 +2840,26 @@
           "stopping": "Stopping after this picture…",
           "done": "Fixed {fixed}/{total} pictures — build again to see them.",
           "skipped": {
+            "over": "skipped — the AI didn't erase: {detail}. If what's wrong lies over the character, erasing would leave a hole: make this picture again (Rewrite & download prompts).",
+            "notFixed": "skipped — after erasing, the AI looked again and the fault is still there ({detail}). Not saved; make this picture again (Rewrite & download prompts).",
             "none": "skipped, the AI couldn't pick what to erase {detail}",
+            "surface": "skipped — the AI meant to erase {detail} but no long thin desk band is there (already erased, or it is the clothes/person) — nothing erased.",
             "tooBig": "skipped, the erase is unusually big ({detail} of a frame) — look at it with \"Edit picture\"",
             "error": "skipped, error: {detail}"
           }
         },
         "toMake": {
+          "edited": "The picture in use is an edit: {note}",
+          "editedSurface": "The desk strip was erased TWICE ({note}) — the second erase took the person. Put back the picture before this fix (keeps the first desk erase), then build again.",
+          "autoFix": "AI fix",
+          "autoFixHint": "The AI reads the problem, picks exactly the part drawn too much or wrong and erases it in every frame, saved as a new picture. A problem erasing can't fix (wrong pose, wrong place, something missing) is left for you.",
+          "markDone": "Done",
+          "markSkip": "Skip",
+          "unmark": "Unmark",
+          "marked": {
+            "done": "Done",
+            "skipped": "Skipped"
+          },
           "title": "Pictures to make or check ({count})",
           "hint": "Read from the video's data (stored picture checks), no AI call. \"No image yet\", \"Doesn't match its words\" and \"Sent back by the review\" need a new picture; \"Worth a look\" is only a hint (a seated sprite laid on a furnished room's background).",
           "reason": {
@@ -2554,7 +2892,9 @@
           "replanHint": "Only for \"Worth a look\": AI plans the scene's shots and pictures again with the latest rules (people seated on the room's own sofa are drawn into the background). A picture whose description changes must be made again — press only if those scenes look wrong.",
           "pack": "Download the pack for scenes {list}",
           "review": "Rewrite & download prompts ({count} to make again)",
-          "replan": "Plan scenes {list} again"
+          "replan": "Plan scenes {list} again",
+          "replanOne": "AI plans scene {scene} again",
+          "replanOneHint": "Erasing can't fix this. AI plans this scene's shots and pictures again with the latest rules, opens step 2 in a new tab and writes the new prompt; you make that picture again."
         },
         "tabsLabel": "Kind of problem",
         "tabs": {
@@ -2567,6 +2907,38 @@
         }
       },
       "exportReview": {
+        "ws": {
+          "list": "Exported videos",
+          "scenes": "scenes {from}–{to}",
+          "deleteAsk": "Delete this file for good?",
+          "cancel": "Cancel",
+          "delete": "Delete",
+          "howItWorks": "The AI takes a few frames per shot, four to a sheet, reads each sheet beside what is said then, and the sound is measured (loudness, silences). Nothing in the video changes.",
+          "pickOne": "Pick a video on the left."
+        },
+        "live": {
+          "steps": {
+            "frames": "Cut frames",
+            "sound": "Measure sound",
+            "looking": "AI looks",
+            "saving": "Write problems"
+          },
+          "sheets": "Frames ({done}/{total} sheets)",
+          "sound": "Sound",
+          "target": "target {lufs} LUFS",
+          "silences": "{count} silences",
+          "found": "Problems found",
+          "calls": "{done}/{total} AI looks",
+          "foundChip": "{count} problems",
+          "result": "Looked at {frames} frames ({duration} s), wrote {found} problems to the box.",
+          "finale": "Video looked at",
+          "hint": {
+            "frames": "Cutting frames from the video, four to a sheet…",
+            "sound": "Measuring loudness and finding silences…",
+            "looking": "The AI reads each sheet beside what is said then…",
+            "saving": "Writing what was found to the box of problems…"
+          }
+        },
         "open": "AI reviews exported video",
         "title": "AI reviews the exported video",
         "description": "The AI reads frames of the video you exported from CapCut (a few per shot) and measures its sound. It changes nothing in the video: what it finds goes to the box \"Problems the AI could not fix\".",
@@ -2585,6 +2957,22 @@
         "start": "AI reads this video",
         "again": "Read again",
         "close": "Close"
+      },
+      "score": {
+        "title": "Build score",
+        "golden": "Golden frames matched {matching}/{total}",
+        "noGolden": "No golden frames yet",
+        "faults": "Open faults: script {script} · shots {shots} · pictures {picture} · edit {edit}",
+        "conflicts": "{count} shots where rules overrode each other",
+        "render": "CapCut render: {matching}/{total} shots match the plan",
+        "renderWorst": "furthest off {shots}",
+        "same": "Same as the last build",
+        "better": "{count} fewer faults than the last build",
+        "worse": "{count} more faults than the last build"
+      },
+      "handover": {
+        "title": "This build should not be handed over yet",
+        "anyway": "Export anyway"
       }
     }
   },
@@ -2782,6 +3170,218 @@
     "notGenreSkill": "Not tied to a genre",
     "byGenre": "by genre",
     "genreHint": "Picks the genre's own skills for writing and editing. Can be changed later; the format can't."
+  },
+  "agentEditor": {
+    "wsImport": "Import",
+    "wsEdit": "Edit",
+    "wsExport": "Export",
+    "project": "V4 · What if everyone's history were public",
+    "edited": "Edited",
+    "export": "Export",
+    "exported": "Draft V12 exported to CapCut",
+    "agents": "agents",
+    "binTab": "Bin: {name} scenes",
+    "effectsTab": "Effects",
+    "librariesTab": "Libraries",
+    "binPath": "{name} › Assets",
+    "binSelected": "1 of 13 items selected",
+    "sceneName": "Scene {n}.png",
+    "character1": "Tung_sprite.png",
+    "character2": "Linh_sprite.png",
+    "titleCard": "Title",
+    "sound1": "Whoosh.wav",
+    "sound2": "Pop meme.wav",
+    "music": "Upbeat bed.mp3",
+    "ambience": "Room tone.wav",
+    "sourceTab": "Source: (none)",
+    "programTab": "Program: {name} · Build",
+    "fit": "Fit",
+    "full": "Full",
+    "sideProgress": "AI progress",
+    "sideControls": "Effect Controls",
+    "progressTitle": "Build progress",
+    "done": "Done",
+    "stage": {
+      "voice": "Narrate scenes without voice",
+      "pictures": "Pictures timed to voice",
+      "labels": "AI labels the pictures",
+      "layers": "AI places the layers",
+      "motion": "Motion & transitions",
+      "sounds": "AI picks sound effects",
+      "music": "AI picks music",
+      "ambience": "AI picks ambience",
+      "levels": "Levels",
+      "text": "AI picks text effects",
+      "review": "AI looks at the frames",
+      "export": "CapCut draft"
+    },
+    "track": {
+      "subtitle": "Subtitles",
+      "text": "Text",
+      "layer": "Layers",
+      "video": "Video",
+      "voice": "Voice",
+      "sfx": "SFX",
+      "music": "Music",
+      "ambience": "Ambience"
+    },
+    "controls": {
+      "title": "Effect Controls",
+      "position": "Position",
+      "scale": "Scale",
+      "volume": "Volume",
+      "none": "(nothing selected)"
+    },
+    "timelineTab": "{name} · Build",
+    "buildDone": "Video built",
+    "edit": {
+      "inspector": "Clip controls",
+      "play": "Play (Space)",
+      "pause": "Pause (Space)",
+      "zoomIn": "Zoom in the timeline",
+      "zoomOut": "Zoom out the timeline",
+      "mp4AutoReview": "AI checks the MP4 after exporting",
+      "mp4AutoReviewHint": "Once exported, the AI looks at the real MP4 (text, transitions, sound) and writes problems to the box. Each check uses AI credit.",
+      "mp4Quality": "MP4 quality (CapCut exports at this resolution)",
+      "sceneClose": "Close the scene card",
+      "aiMenu": "AI",
+      "aiMenuTitle": "AI checks and fixes",
+      "exportCapcutHint": "Writes a new CapCut draft (V<n>) and opens it in CapCut to edit further — no video file.",
+      "exportMp4Hint": "Writes a CapCut draft, then has CapCut export it to an MP4 file (in the background; the export box closes itself).",
+      "mp4Recommended": "Best",
+      "mp4Hints": {
+        "480P": "Light, preview",
+        "720P": "Small, quick post",
+        "1080P": "Full HD",
+        "2K": "Sharper, heavy",
+        "4K": "Very heavy"
+      },
+      "exportMp4": "Export MP4",
+      "discard": "Discard",
+      "binHint": "Attached to the line at the playhead (scene {scene}, {time}).",
+      "binSelected": "Scene {n} / {total}",
+      "sourceCapcut": "CapCut V{version}",
+      "sourceBuild": "Build",
+      "sourceOutside": "This part isn't in the CapCut export; playing the build.",
+      "sourceToBuild": "Playing the CapCut export. Click to see Sunbee's build (unsaved edits included).",
+      "sourceToCapcut": "Playing Sunbee's build. Click to play the CapCut export.",
+      "sourceStale": "The export is older than the current build.",
+      "editedUnsaved": "Unsaved edits",
+      "pickHint": "Press Play or Space to watch and hear the video. Pick a clip on the timeline to change it: sound effects, music, on-screen text, subtitles. Saving builds the video again with them.",
+      "unsaved": "Unsaved edits ({count})",
+      "noEdits": "No edits yet.",
+      "scene": "Scene {n}",
+      "level": "Volume",
+      "words": "Words",
+      "kind": {
+        "sfx": "Sound effect",
+        "cue": "Music (a stretch)",
+        "bed": "Music under the whole video",
+        "subtitle": "Subtitle",
+        "text": "On-screen text",
+        "add": "Added sound",
+        "musicAdd": "Added music",
+        "picture": "Scene picture",
+        "layer": "Character / object",
+        "voice": "Narration",
+        "ambience": "Ambience"
+      },
+      "hint": {
+        "picture": "Backgrounds come from step 2. To change one, change it there and build again.",
+        "layer": "Characters and objects come from step 2; the builder places them. To change one, change it in step 2.",
+        "voice": "To change the narration voice, use the Voice button above.",
+        "ambience": "The builder picks the ambience for the scene's place."
+      }
+    },
+    "frameArranging": "Arranging scene {scene} · shot {shot}/{shots}",
+    "frameDone": "✓ Scene {scene} · shot {shot}/{shots} complete",
+    "picture": "Scene",
+    "character": "Character",
+    "voice": "Narration",
+    "title1": "Just imagine",
+    "title2": "Three seconds of silence",
+    "sub1": "Hello everyone.",
+    "sub2": "Before we start…",
+    "sub3": "This is made up.",
+    "sub4": "I read a few things online.",
+    "sub5": "And then…",
+    "tag1": "backdrop",
+    "tag2": "character",
+    "tag3": "prop",
+    "working": "working"
+  },
+  "swarmTest": {
+    "modeEditor": "Video editor",
+    "modeEditorHint": "The agent team builds a video in an editor in the order step 3's builder works: pictures per scene, labels, layers, voice, sounds, music, levels, text, then a play-through.",
+    "pickScenes": "Pick scene pictures (up to 6)…",
+    "parts": {
+      "backdrop": "Backdrop",
+      "title": "Title",
+      "body": "Body text",
+      "button": "Button",
+      "buttonText": "Button label",
+      "card": "Scene card",
+      "picture": "Scene picture",
+      "cardTitle": "Scene name",
+      "tile": "Tile",
+      "caption": "Subtitle"
+    },
+    "roles": {
+      "layout": "Layout",
+      "copy": "Copy",
+      "review": "Review"
+    },
+    "hud": {
+      "scanning": "Scanning page…",
+      "cursors": "cursors",
+      "layers": "layers"
+    },
+    "mode": "Kind",
+    "modeBuild": "Fake build",
+    "modeOrbit": "Orbit",
+    "modeBuildHint": "Like the extension: the cursors circle the middle, then share out the parts and build them — drag boxes (blue outline, corner handles, size badge), type lines, drop pictures, red guides — then fly off. The background picture picked below is built as the backdrop.",
+    "modeOrbitHint": "What step 3 uses now: fly in, circle the person, scatter.",
+    "names": "Show names",
+    "mock": {
+      "title": "Sunbee is building a scene",
+      "line1": "The cursors draw boxes, type words, drop pictures",
+      "line2": "like a whole team on one design.",
+      "button": "Start",
+      "card": "Scene 12 · 3.4 s",
+      "caption": "Hello everyone."
+    },
+    "title": "Cursor swarm test",
+    "intro": "Preview step 3's \"Cursor swarm\", played right in the browser: the same motion and the same cursors the build puts into CapCut. Move the sliders to try things; nothing is saved.",
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Replay",
+    "speed": "Speed",
+    "loop": "Loop",
+    "sameAsBuild": "With every slider at its default this is exactly what a build lays on the video (only the names and flight paths differ, since a build seeds them by video + scene).",
+    "ratio": "Frame",
+    "background": "Background",
+    "pickPicture": "Pick a background picture…",
+    "count": "Cursors",
+    "duration": "Duration",
+    "ring": "Ring size",
+    "spin": "Spin speed",
+    "size": "Cursor size",
+    "seed": "Flight path",
+    "shuffle": "New flight path",
+    "seedHint": "The same number gives the same paths and names.",
+    "reset": "Back to the build's defaults",
+    "summary": "Trying: {count} cursors · {duration} s · ring ×{ring} · spin ×{spin} · size ×{size}. To use these when building, send this line to Claude.",
+    "progress": {
+      "title": "Build progress",
+      "parts": "parts",
+      "working": "working",
+      "claimed": "Taken",
+      "drawing": "Drawing",
+      "typing": "Typing",
+      "filling": "Filling",
+      "review": "Checking",
+      "done": "Done"
+    }
   },
   "imageTools": {
     "title": "Image tools",
@@ -3050,7 +3650,8 @@
       "all": "All posts",
       "saved": "Saved",
       "unsorted": "Unsorted",
-      "autoBadge": "Auto"
+      "autoBadge": "Auto",
+      "built": "Built videos"
     },
     "posts": {
       "title": "Viral posts",
@@ -3060,7 +3661,7 @@
       "import": "Add a post from a link",
       "importPlaceholder": "https://www.threads.com/@name/post/code",
       "importing": "Reading the post…",
-      "likes": "Likes",
+      "likes": "Hearts",
       "replies": "Comments",
       "reposts": "Reposts",
       "shares": "Shares",
@@ -3089,7 +3690,23 @@
       "viewImage": "View larger",
       "imageOf": "Picture {n} in @{user}'s post",
       "viewDetail": "View details",
-      "backToPost": "Back to the post"
+      "backToPost": "Back to the post",
+      "makeVideo": "Make video",
+      "previousImage": "Previous picture",
+      "nextImage": "Next picture",
+      "commentsTitle": "Comments",
+      "commentsHint": "Comments are not read yet. Press the button to read them.",
+      "refreshOld": "Update old posts",
+      "refreshOldHint": "Reads every post no video was made from again: its numbers, pictures and comments as they are now.",
+      "refreshProgress": "Updating {done}/{total}",
+      "refreshDone": "Updated {count} posts ({failed} could not be read).",
+      "refreshNone": "Every post already has a video: nothing to update.",
+      "update": "Update",
+      "updateHint": "Read the post again from Threads: likes, comments and pictures as they are now. Last read: {time}",
+      "updating": "Updating…",
+      "openVideo": "Open the video on Threads",
+      "commentImage": "Picture in a comment by {user}",
+      "playVideo": "Play the video"
     },
     "auto": {
       "title": "Automatic refresh",
@@ -3102,6 +3719,469 @@
       "range": "Showing {from}–{to} of {total} posts",
       "previous": "Previous",
       "next": "Next"
+    },
+    "make": {
+      "pageTitle": "Make a video from a Threads post",
+      "pageDescription": "Capture the post's cards, pick a length, then build a vertical video with a voice-over.",
+      "notFound": "This post was not found.",
+      "backToList": "Back to the posts",
+      "source": {
+        "label": "Source post",
+        "open": "Open post"
+      },
+      "steps": {
+        "cards": "Cards",
+        "cardsHint": "Capture and pick cards",
+        "settings": "Settings",
+        "settingsHint": "Voice, memes, closing",
+        "build": "Build",
+        "buildHint": "Build, watch and export the video"
+      },
+      "nav": {
+        "back": "Back",
+        "next": "Continue",
+        "needCards": "Capture the cards and keep at least one to continue."
+      },
+      "cards": {
+        "emptyTitle": "Capture this post's cards",
+        "emptyBody": "The app opens Threads with the signed-in account and takes phone-sized screenshots in light mode. Each screenshot is a card shown in the video.",
+        "how1": "Reads the post's comments if they were never read.",
+        "how2": "Captures the post, the parts its author wrote next and the most liked comments.",
+        "how3": "Picks the cards that fit the video length you want.",
+        "capture": "Capture cards",
+        "retry": "Try again",
+        "recapture": "Capture again",
+        "recaptureTitle": "Capture the cards again?",
+        "recaptureDescription": "The current cards are replaced by new screenshots, enough to fill {n} s.",
+        "capturing": "Capturing cards",
+        "starting": "Starting…",
+        "progress": "{done} / {total} cards",
+        "keepOpen": "The Threads browser runs hidden while capturing. Keep the app open.",
+        "length": "Video length",
+        "lengthOption": "{n} s",
+        "estimate": "≈ {n} s",
+        "ofTarget": "of the {n} s wanted",
+        "fit": {
+          "fit": "Fits the length",
+          "over": "{n} s too long",
+          "under": "About {n} s of room left"
+        },
+        "totals": "{included} / {total} cards in the video · {chars} characters to read",
+        "listTitle": "Cards",
+        "autoPick": "Pick again for the length",
+        "kind": {
+          "post": "Post",
+          "author": "Author",
+          "comment": "Comment"
+        },
+        "chars": "{n} characters",
+        "readSeconds": "≈ {n} s to read",
+        "tooTall": "Tall card, will be shrunk",
+        "include": "Put the card in the video",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "showInPreview": "Show in the phone frame",
+        "cardImage": "Screenshot of @{user}'s post",
+        "save": {
+          "saving": "Saving…",
+          "saved": "Saved",
+          "error": "Could not save"
+        },
+        "preview": {
+          "empty": "No cards yet",
+          "shrunk": "This card is taller than the frame, so the video will shrink it to fit.",
+          "notInVideo": "This card is not in the video",
+          "cardOf": "Card {n} / {total}",
+          "previous": "Previous card",
+          "next": "Next card",
+          "seconds": "≈ {n} s to read",
+          "backgroundSample": "Sample background: {name}. The real background is picked in Settings.",
+          "backgroundNone": "No background video in the Media library yet. It is picked in Settings.",
+          "hint": "Click a card to pick it, drag to move it, drag an edge to change the width of every card. Arrow keys nudge it.",
+          "cardLabel": "@{user}'s card: drag to move",
+          "resize": "Drag to change the width of every card",
+          "outside": "The card goes past the frame"
+        },
+        "includedTitle": "In the video",
+        "includedMeta": "{n} cards · ≈ {seconds} s",
+        "includedEmpty": "No card is in the video yet. Add one from the list below.",
+        "othersTitle": "Other cards",
+        "othersMeta": "{n} cards left out",
+        "add": "Add",
+        "remove": "Remove",
+        "timeline": "The cards in the video over time",
+        "targetMark": "{n} s mark",
+        "live": {
+          "title": "Capturing cards",
+          "progressTitle": "Progress",
+          "steps": {
+            "comments": "Read the comments",
+            "capture": "Capture the cards",
+            "saving": "Save the cards"
+          },
+          "notes": {
+            "comments": "{n} comments",
+            "capture": "{done} / {total} cards"
+          },
+          "statsTitle": "Figures",
+          "stats": {
+            "cards": "Cards captured",
+            "comments": "Comments read",
+            "time": "Time"
+          },
+          "slotsTitle": "The post's cards",
+          "readingComments": "Reading the post's comments…",
+          "slot": {
+            "waiting": "Waiting",
+            "working": "Capturing…",
+            "missing": "Not found on the page"
+          },
+          "hint": {
+            "comments": "Reading the comments to find the author's next parts and the most liked ones.",
+            "capture": "The phone browser is capturing each card, in light mode.",
+            "saving": "Saving the cards and picking them for the length.",
+            "done": "Captured {n} cards."
+          },
+          "doNotLeave": "Keep the app open while capturing.",
+          "agent": {
+            "reader": "Reader",
+            "camera": "Camera",
+            "saver": "Saver",
+            "waiting": "waiting its turn",
+            "readerWait": "reading the comments",
+            "readerDetail": "{n} comments read",
+            "cameraWait": "finding the cards on the page",
+            "cameraDetail": "{done}/{total} cards taken",
+            "saverWait": "waiting for the first picture",
+            "saverDetail": "{n} pictures kept"
+          }
+        },
+        "secondsShort": "≈ {n} s",
+        "captureMore": "Capture more comments",
+        "needMore": "Every card is in the video and there is still room. Capture again to get more comments for {n} s.",
+        "timelineTitle": "Timeline",
+        "emptyBudget": "For {seconds} s the app captures enough cards to read about {chars} characters: the post, the author's next parts, then the most liked comments.",
+        "inspector": {
+          "title": "Card details",
+          "empty": "Pick a card from the list on the left.",
+          "words": "Words to read",
+          "chars": "Characters",
+          "duration": "Reading time",
+          "size": "Picture size",
+          "position": "Position",
+          "notInVideo": "Not in the video",
+          "seconds": "≈ {n} s",
+          "tooTall": "This card is taller than the frame, so the video will shrink it to fit.",
+          "add": "Put in the video",
+          "remove": "Remove from the video",
+          "recapture": "Recapture this card",
+          "recapturing": "Recapturing the card…",
+          "recaptureHint": "Take only this card's picture again (covered, blurred or broken). Other cards, its place, meme and sound stay.",
+          "earlier": "Move up",
+          "later": "Move down",
+          "open": "Open on Threads",
+          "layout": "Layout",
+          "width": "Width",
+          "widthNote": "The same for every card. Each card's height follows its words.",
+          "place": "Position",
+          "heightLabel": "Height",
+          "centre": "Centre across",
+          "resetPlace": "Default position",
+          "placeAll": "Use this position for every card",
+          "outside": "This card goes past the bottom of the frame. Drag it up or make cards narrower.",
+          "blurNames": "Blur the poster's name",
+          "blurRecapture": "Some cards were taken before the names' places were kept: press Capture again to blur them.",
+          "radius": "Corner radius",
+          "centerVertical": "Centre every card up and down",
+          "backdropTitle": "Background and music",
+          "memeTitle": "Meme",
+          "spoken": "Read as:"
+        },
+        "binTitle": "Cards",
+        "monitorTitle": "Preview",
+        "working": {
+          "voice": "Reading the voice {done}/{total}…",
+          "style": "The AI is choosing the genre, voice and music…",
+          "memes": "The AI is picking memes and sounds…",
+          "ready": "Putting the video together…"
+        },
+        "memesPicking": "AI is picking memes…",
+        "memesPicked": "{count, plural, one {# meme} other {# memes}}",
+        "player": {
+          "play": "Play the video",
+          "pause": "Pause",
+          "controls": "Show or hide the player bar",
+          "seek": "Seek",
+          "edit": "Edit cards",
+          "background": "Back",
+          "none": "None",
+          "blur": "Blur",
+          "music": "Music",
+          "noClips": "The library has no background video yet: upload a vertical one to the media library.",
+          "change": "Change",
+          "mute": "Mute",
+          "unmute": "Unmute",
+          "blurOff": "Off",
+          "musicVolume": "Music volume",
+          "voiceVolume": "Voice"
+        },
+        "picker": {
+          "none": "None",
+          "background": {
+            "title": "Pick a background",
+            "hint": "A vertical clip looping behind the cards for the whole video, blurred. From the library folder Backgrounds; hover to preview.",
+            "upload": "Upload a video",
+            "empty": "The Backgrounds folder has no clip yet. Upload a vertical video to use as a background.",
+            "online": "Online catalog ({count} clips) — only thumbnails are kept; click to download a clip into the backdrop folder and use it:",
+            "more": "Show more ({count})",
+            "download": "DOWNLOAD ON PICK",
+            "groups": {
+              "all": "All",
+              "abstract": "Abstract & colour",
+              "nature": "Nature",
+              "city": "City",
+              "mood": "Mood (rain, night…)",
+              "food": "Food & drink",
+              "pets": "Pets",
+              "travel": "Travel & roads",
+              "crafts": "Crafts & DIY",
+              "cleaning": "Cleaning",
+              "satisfying": "Satisfying",
+              "gaming": "Gaming",
+              "daily": "Everyday",
+              "other": "Other"
+            }
+          },
+          "music": {
+            "title": "Pick music",
+            "hint": "A soft track under the voice. From the library folder Music; press the round button to listen.",
+            "upload": "Upload music",
+            "listen": "Listen",
+            "empty": "The Music folder has no track yet. Upload one to use it."
+          }
+        },
+        "tabs": {
+          "card": "Card",
+          "video": "Video",
+          "build": "Build",
+          "buildNow": "Build video",
+          "needVoice": "Pick a voice in the Video tab first",
+          "backdrop": "Background and music"
+        },
+        "meme": {
+          "byAi": "Picked by the AI for its feeling",
+          "byYou": "Picked by you",
+          "off": "You took the meme off this card",
+          "picking": "The AI is picking…",
+          "none": "No meme",
+          "change": "Change meme",
+          "remove": "Remove meme",
+          "backToAi": "Let the AI pick",
+          "dialogTitle": "Pick a meme for this card",
+          "dialogHint": "The library's memes made to lay over a video. Click one to put it on the open card.",
+          "search": "Search by name, situation, feeling…"
+        },
+        "editor": {
+          "previous": "Previous card",
+          "next": "Next card",
+          "cardOf": "Card {n}/{total}",
+          "notInVideo": "Not in the video",
+          "zoomIn": "Zoom in",
+          "zoomOut": "Zoom out",
+          "zoomFit": "Fit",
+          "pop": "Pop as the card shows",
+          "tracks": {
+            "meme": "Memes",
+            "card": "Cards",
+            "voice": "Voice",
+            "sfx": "Effects",
+            "music": "Music"
+          },
+          "changeMeme": "click to change or remove, drag to another card to move",
+          "changeSound": "click to change or remove",
+          "moveCard": "click to open, drag to move (its meme and sound go with it)",
+          "music": "Music",
+          "reading": "Reading {done}/{total}",
+          "readVoiceHint": "Read the {n} parts with no voice yet in the chosen voice (runs locally, free). Pressing play reads them too. The build reuses these takes.",
+          "download": "Download the built video",
+          "preparingVoice": "Preparing the voice, it plays when ready (click again to stop waiting)",
+          "readVoice": "Read voice",
+          "changeVoice": "click to change the voice",
+          "addSound": "click to add or change a sound effect"
+        },
+        "sound": {
+          "dialogTitle": "The card's sound effect",
+          "dialogHint": "It sounds as the card's words end (with a silent meme, as the meme pops up). Press the round button to listen, the name to pick.",
+          "search": "Search by name, situation…",
+          "listen": "Listen",
+          "remove": "Remove sound",
+          "backToAi": "Let the AI pick"
+        },
+        "acts": {
+          "pickPicture": "picking a picture",
+          "dragPicture": "dragging",
+          "dropPicture": "dropping on the timeline",
+          "openSound": "opening a sound",
+          "volume": "setting volume",
+          "pickClip": "picking a clip",
+          "addEffect": "adding an effect",
+          "volumeLabel": "Volume",
+          "effects": {
+            "fade": "Fade in",
+            "slideUp": "Slide up",
+            "zoomIn": "Gentle zoom",
+            "shake": "Light shake"
+          }
+        },
+        "voicePick": {
+          "title": "Change this part's voice",
+          "hint": "Part: \"{words}\". Press the round button to hear a voice read it, press a name to use that voice.",
+          "auto": "Automatic (the app's choice)",
+          "listen": "Listen"
+        }
+      },
+      "settings": {
+        "voice": {
+          "title": "Voice",
+          "hint": "This voice reads the words of every card. A funny voice suits this kind of video.",
+          "none": "There is no voice yet.",
+          "open": "Add a voice",
+          "listen": "Listen",
+          "add": "Add",
+          "more": "More from the voice library ({count})"
+        },
+        "background": {
+          "title": "Background video",
+          "hint": "A vertical clip that plays the whole video, blurred so it does not compete with the cards. None picked = a plain dark backdrop.",
+          "none": "The library has no video yet.",
+          "open": "Upload a video",
+          "blur": "Blur"
+        },
+        "memes": {
+          "title": "Memes",
+          "hint": "The AI reads every card and puts a meme only where the moment calls for it (a punchline, a strong feeling: shock, speechless, scorn, a big laugh…), not by the clock. By default it picks from the whole Meme folder; pick some to narrow it.",
+          "none": "The library has no picture yet.",
+          "open": "Upload pictures",
+          "count": "{count} pictures",
+          "auto": "Auto by feeling",
+          "every": "About one meme every",
+          "allOf": "The AI picks from all {total} memes",
+          "someOf": "The AI uses only the {count}/{total} memes you picked",
+          "choose": "Choose memes",
+          "dialogTitle": "Memes the AI may use",
+          "dialogHint": "None picked = the AI picks from the whole Meme folder. Some picked = it uses only those. Change one card's meme in the Card column.",
+          "search": "Search by name, situation, feeling…",
+          "useAll": "Use all"
+        },
+        "music": {
+          "title": "Music",
+          "hint": "A track played softly under the voice (optional).",
+          "none": "The library has no music yet.",
+          "off": "No music"
+        },
+        "commenterVoices": {
+          "main": "Main voice (reads the post and its author):",
+          "pool": "Commenters take turns through {count} of {total} voices (click to turn on or off):",
+          "noOthers": "Your library has only one voice: add voices in Library → Voices so commenters get their own.",
+          "title": "Other voices for commenters",
+          "hint": "The post and its author's own parts keep the main voice; every commenter reads in another voice from your voice library (the same person always the same one), as if many people were telling it."
+        },
+        "authorBadge": {
+          "title": "Credit the author",
+          "hint": "A small rounded \"cre: @name\" badge of the post's author tucked into the bottom-right corner for the whole video, crediting them (shown even when names on the cards are blurred)."
+        },
+        "cardSound": {
+          "title": "Sound as cards show",
+          "hint": "A short pop each time a card comes on, softer as a thread's next answer shows. Quieter than the voice."
+        },
+        "outro": {
+          "title": "Closing",
+          "hint": "The last 3 seconds: a black screen with the channel name, to ask for a follow.",
+          "channel": "Channel",
+          "placeholder": "channel name"
+        },
+        "summary": {
+          "title": "The video will have",
+          "cards": "Cards",
+          "reading": "Reading time",
+          "voice": "Voice",
+          "notChosen": "Not chosen",
+          "background": "Background",
+          "plain": "Plain dark",
+          "memes": "Memes",
+          "outro": "Closing",
+          "off": "Off",
+          "needVoice": "Pick a voice to go on to Build."
+        },
+        "auto": {
+          "running": "The AI is reading the post to choose the genre, voice and music…",
+          "done": "The AI chose the genre, voice and music from the post: {reason} What you set by hand stays. Only comedy gets memes."
+        },
+        "genre": {
+          "title": "Kind of video",
+          "hint": "Like the genre in the Video Studio. Only a funny video gets memes."
+        }
+      },
+      "build": {
+        "title": "Build and export the video",
+        "intro": "The app reads each card aloud in the chosen voice, then puts the cards, backdrop, memes and sound together into a vertical 1080×1920 video. A thread's card grows as it is read.",
+        "start": "Build video",
+        "again": "Build again",
+        "running": "Building…",
+        "phases": {
+          "voice": "Reading each card aloud",
+          "compose": "Putting picture and sound together",
+          "saving": "Saving the video"
+        },
+        "summary": {
+          "title": "About to build",
+          "cards": "Cards",
+          "reading": "Reading time",
+          "memes": "Memes",
+          "size": "Picture"
+        },
+        "note": "What was read aloud is kept: building again only reads what is new or changed. A one-minute video usually builds in about a minute.",
+        "watch": "Watch video",
+        "runningAt": "Building {n}%"
+      },
+      "result": {
+        "title": "The finished video",
+        "none": "No video has been built yet.",
+        "goBuild": "Go to Build",
+        "length": "Length",
+        "size": "Picture",
+        "builtAt": "Built",
+        "download": "Download video",
+        "rebuild": "Build again"
+      },
+      "capcut": {
+        "start": "Export to CapCut",
+        "running": "Exporting…",
+        "hint": "Creates a CapCut project from this video (backdrop, cards, memes, voice, sound effects and music on their own tracks) to finish by hand in CapCut.",
+        "done": "Created the CapCut project {name} ({seconds} s) — open CapCut to see it (if CapCut is open, close and reopen it to see the new project).",
+        "failed": "Couldn't export to CapCut: {error}"
+      }
+    },
+    "player": {
+      "play": "Play",
+      "pause": "Pause",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "fullscreen": "Full screen",
+      "seek": "Seek"
+    },
+    "built": {
+      "title": "Built videos",
+      "empty": "No video has been built yet.",
+      "emptyHint": "Pick a Threads post, press Make video and build it: the video shows up here.",
+      "cards": "{count} cards",
+      "play": "Watch the video",
+      "download": "Download",
+      "rebuild": "Build again",
+      "open": "Open the post on Threads",
+      "delete": "Delete the video",
+      "deleteTitle": "Delete this video?",
+      "deleteDescription": "The video file is deleted. The post's cards and settings stay, so it can be built again."
     }
   },
   "voiceLibrary": {
@@ -3146,6 +4226,26 @@
     "noMatch": "No voice matches.",
     "row": {
       "builtIn": "Built-in voice"
+    },
+    "cuesHint": "Type [cười], [thở dài] or [hắng giọng] in the line to hear a real laugh, sigh or throat-clear.",
+    "moods": {
+      "button": "Voices by mood",
+      "title": "Voices by mood — {name}",
+      "description": "When a line is happy, sad, tense…, read it with a voice recorded in that mood. Left unset, this voice reads it, only livelier or calmer.",
+      "self": "This voice",
+      "listen": "Listen",
+      "save": "Save",
+      "sampleLine": "Oh my, I really can't believe it!",
+      "hint": "How: record 5–10 seconds read in that mood (yours, or someone who agreed), add it as a new voice with Add voice, then pick it here.",
+      "count": "{count, plural, one {# mood} other {# moods}}",
+      "names": {
+        "neutral": "Plain",
+        "excited": "Excited, happy",
+        "calm": "Calm, storytelling",
+        "sad": "Sad, low",
+        "tense": "Tense",
+        "angry": "Annoyed"
+      }
     }
   },
   "soundEffects": {

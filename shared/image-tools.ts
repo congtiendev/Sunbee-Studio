@@ -80,6 +80,25 @@ export interface ImageToolsDuplicatesRequest {
   fromScene?: number;
   toScene?: number;
 }
+/**
+ * GET /api/image-tools/duplicates/live — the duplicates look under way for a video, shot by shot as the server goes
+ * (`active: false` when nothing runs). A shot read back from an earlier look is `cached` (no AI call).
+ */
+export interface ImageToolsDuplicatesLive {
+  active: boolean;
+  shots: {
+    sceneIndex: number;
+    shotOrder: number;
+    state: "waiting" | "working" | "done";
+    cached?: boolean;
+    backgroundUrl: string;
+    layerUrls: string[];
+    /** What was found shown twice in it ("micro"). */
+    found: string[];
+  }[];
+  elapsedMs: number;
+}
+
 export interface ImageToolsDuplicatesResponse {
   duplicates: ImageToolsDuplicate[];
   /** Shots looked at (each pair of pictures once, results kept for the same pictures). */
@@ -170,4 +189,26 @@ export interface ImageToolsSaveResponse {
   url: string;
   /** Video pictures it is now picked for. */
   picked: number;
+}
+
+/**
+ * A part named as a surface — a desk, its edge, the floor, a wall, a seat. Never erased by the AI on its own: in a sprite
+ * it lies in front of the person (what was behind was never drawn — V4 26/11/2026: seven narrator sprites with their desk
+ * strip erased, the hoodie torn), and a desk edge carried by a sprite is set flush on the background's by the builder.
+ */
+const SURFACE_PART =
+  /^(?:(?:dải|mẩu|mảnh|phần|mảng|cạnh|viền)\s+)*(?:mặt bàn|mép bàn|bàn(?!\s+(?:tay|chân|phím|chải))|sàn|nền nhà|tường|ghế|sofa|giường|kệ)(?:\s|$|,)/i;
+export const isSurfacePart = (part: string): boolean => SURFACE_PART.test(part.trim());
+
+/** A picked picture that is an AI edit which took out a surface (GET /api/image-tools/surface-edits). */
+export interface ImageToolsSurfaceEdit {
+  assetId: string;
+  sceneIndex: number;
+  shotOrder?: number;
+  /** The edit picked now. */
+  url: string;
+  /** The picture it was made from (put back by POST /api/image-tools/revert). */
+  sourceUrl: string;
+  /** What the edit says it took out. */
+  note: string;
 }

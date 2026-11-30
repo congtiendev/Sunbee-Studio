@@ -60,6 +60,8 @@ export type EditOp =
   | { kind: "shot.drop"; sceneIndex: number; shotOrder: number }
   /** Applied while building: this picture's box on screen in this shot (shares of the frame) — it wins over the layout. */
   | { kind: "layer.box"; sceneIndex: number; shotOrder: number; assetId: string; box: { left: number; top: number; width: number; height: number } }
+  /** Applied while building: this picture mirrored left↔right in this shot (a person sitting with their back to the table). */
+  | { kind: "layer.flip"; sceneIndex: number; shotOrder: number; assetId: string; flip: boolean }
   /**
    * Applied while building: this picture (one item of a shot, not the shot) is left out — wherever it was planned.
    * For a detail made again and again and still wrong (user 24/11/2026: "chi tiết nào sửa nhiều lần không được thì
@@ -68,7 +70,7 @@ export type EditOp =
   | { kind: "layer.drop"; sceneIndex: number; assetId: string };
 
 /** Operations the builder itself applies (before the timeline exists); `applyEdits` leaves them. */
-export const BUILD_TIME_OPS = new Set<string>(["shot.drop", "layer.box", "layer.drop"]);
+export const BUILD_TIME_OPS = new Set<string>(["shot.drop", "layer.box", "layer.flip", "layer.drop"]);
 
 /** The pictures left out by `layer.drop` edits (asset ids). */
 export function droppedLayerIds(ops: readonly EditOp[]): Set<string> {

@@ -48,7 +48,7 @@ export function getSystemSoundLibrary(): SystemSoundLibrary {
   // List sounds in the categories' own order (whooshes first, music last), then by name.
   const order = new Map(catalog.categories.map((c, index) => [c.id, index]));
   const sounds = catalog.sounds
-    .map(({ id, name, category, duration, tags }) => ({ id, name, category, duration, tags }))
+    .map(({ id, name, category, duration, tags, use }) => ({ id, name, category, duration, tags, ...(use ? { use } : {}) }))
     .sort(
       (a, b) =>
         (order.get(a.category) ?? Infinity) - (order.get(b.category) ?? Infinity) ||

@@ -162,7 +162,7 @@ export const planEditTask = defineTask<PlanEditInput, PlanEditOutput>({
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.visualStyle ? [`Phong cách hình của video: ${input.visualStyle.slice(0, 8000)}`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing — đọc kỹ rồi áp dụng cho từng shot; khi các mục lệch nhau thì LUẬT NHÀ (SKILL.md §9) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL DỰNG capcut-editing — đọc kỹ rồi áp dụng cho từng shot; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(input.outline ? [`TOÀN VIDEO (mỗi dòng một cảnh; để biết các cảnh được hỏi nằm ở đâu, chương nào, nhịp ra sao):\n${input.outline}`, ""] : []),
       ...(input.editingStyle ? [`PHONG CÁCH DỰNG CỦA VIDEO (ưu tiên khi chọn chuyển cảnh, nhịp, âm):\n${input.editingStyle.slice(0, 12000)}`, ""] : []),

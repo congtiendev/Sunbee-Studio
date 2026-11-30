@@ -28,7 +28,9 @@ export default function SaveStatus({ step }: { step: ScriptStepState }) {
     return (
       <span className="text-xs text-gray-500 dark:text-gray-400">
         {step.lastSavedAt
-          ? t("saveStatus.saved", { time: step.lastSavedAt.toLocaleTimeString() })
+          ? t("saveStatus.saved", {
+              time: step.lastSavedAt.toLocaleTimeString(),
+            })
           : null}
       </span>
     );
@@ -41,7 +43,9 @@ export default function SaveStatus({ step }: { step: ScriptStepState }) {
   return (
     // Saving itself is the studio's Save button (or Ctrl/⌘+S); this only shows the state.
     <span className="text-xs text-amber-600 dark:text-amber-400">
-      {minutes > 0 ? t("saveStatus.unsavedMinutes", { minutes }) : t("saveStatus.unsavedJustNow")}
+      {minutes > 0
+        ? t("saveStatus.unsavedMinutes", { minutes })
+        : t("saveStatus.unsavedJustNow")}
     </span>
   );
 }

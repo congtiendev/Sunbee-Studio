@@ -20,7 +20,7 @@ import {
   ALL_STUDIO_STEPS,
   type PromptGroup,
 } from "@/pages/main/studio/steps/registry";
-import { BrainIcon, BrushIcon, ThreadsIcon, type IconProps } from "@/icons";
+import { BrainIcon, BrushIcon, MicrophoneIcon, ThreadsIcon, type IconProps } from "@/icons";
 import type {
   LocalizedText,
   PromptScope,
@@ -45,6 +45,7 @@ interface PromptTab {
 const FEATURE_PROMPT_TABS: PromptTab[] = [
   { key: "training", icon: BrainIcon, labelKey: "sidebar.items.training" },
   { key: "image-tools", icon: BrushIcon, labelKey: "sidebar.items.imageTools" },
+  { key: "voiceover", icon: MicrophoneIcon, labelKey: "sidebar.items.voices" },
   {
     key: "threads-video",
     icon: ThreadsIcon,

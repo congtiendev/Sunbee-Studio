@@ -65,6 +65,11 @@ export interface ElementTagOut {
   onFace: boolean;
   feel: (typeof FEELS)[number];
   sound: string;
+  /**
+   * The words of the scene's narration, verbatim, at which this element should come on (an icon of a heart → "tình
+   * yêu"); "" for what is there from the cut (people, backdrops, a thing set in the place that the voice doesn't name).
+   */
+  cue: string;
 }
 
 export interface ShotTagOut {
@@ -103,6 +108,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "- enters: nhân vật/vật đi/chạy/bay VÀO khung trong shot. emerges: vật bung/bắn/văng RA từ một chủ thể khác. relational: vị trí GẮN CHẶT với một vật cụ thể khác, lệch đi là sai nghĩa (cầm trên tay, đặt trên mặt bàn, nằm trong màn hình, mũi tên chỉ vào đúng một hình, khoanh quanh một chi tiết) — đứng cạnh/bên trái/bên phải/phía trên người dẫn, hay theo hướng tay chỉ, KHÔNG tính (bộ dựng tự xếp). depth: shot cố ý dàn tiền cảnh–hậu cảnh/xa–gần. bubble: BẤT KỲ bong bóng thoại/suy nghĩ/bình luận/chat nào có đuôi nhọn hoặc chuỗi chấm tròn chỉ về phía một người (dù là của nhân vật hay của người khác). readable: hình có chữ/màn hình/giao diện/tài liệu người xem cần ĐỌC. jitter: hình minh hoạ sự HỖN LOẠN, dồn dập, réo gọi (điện thoại reo liên tục, tin nhắn/bình luận ào tới, chuông báo, đồng hồ báo thức) — bộ dựng cho nó rung lắc nhẹ liên tục; hình bình thường là false. spins: vật mà NGHĨA của nó là đang quay tròn liên tục (vòng loading/đang tải, bánh xe đang lăn, quạt, đồng hồ cát xoay, vòng xoáy) — bộ dựng cho nó xoay đều quanh tâm suốt lúc hiện; mọi hình khác false (không xoay người, chữ, icon tĩnh). onFace: true CHỈ cho một HÌNH RỜI (không phải người) mà nội dung là dấu biểu cảm để DÁN LÊN MẶT một nhân vật khác trong shot — hai vệt má hồng/đỏ mặt, giọt mồ hôi, gân giận, nước mắt, các nét ngượng toả ra quanh đầu — kể cả khi kế hoạch gọi nó là nét trang trí của chữ (role của nó là expressive); bộ dựng dán nó lên mặt nhân vật. Mọi người/nhân vật/sprite người dẫn luôn false (mồ hôi vẽ sẵn trên mặt họ không tính); mọi hình khác false. Ví dụ: hình rời 'vài nét gạch nhấn ngắn và hai vệt má hồng' → role expressive, onFace true (dù vị trí ghi \"quanh chữ CHUYỆN ẤY\": má hồng là của mặt người đang ngượng, không phải của chữ); 'dấu ? to' → expressive, onFace false (đặt trên đầu).\n" +
   "- feel: ý nghĩa của phần tử lúc nó XUẤT HIỆN, để bộ dựng cho nó vào đúng kiểu (người, nền: neutral): reveal = thứ LỘ RA làm điểm rơi của câu (con số bất thường, cái tên, kết quả, bằng chứng); alert = thông báo, cảnh báo, hồ sơ nhạy cảm, điều đáng lo; joke = hình hay chữ gây cười, phản ứng hài; info = đồ hoạ giao diện, hồ sơ, thông tin trung tính để đọc; neutral = còn lại.\n" +
   "- sound: nghĩa âm thanh hợp nhất khi nó XUẤT HIỆN (khoá trong danh sách), hoặc \"none\" nếu im lặng là đúng (nhân vật, chữ, nền thường là none).\n" +
+  "- cue: CHỮ GỌI nó ra — với mọi hình minh hoạ, icon, chữ, biểu cảm, dấu (hero, symbol, expressive, text, connector…): chép ĐÚNG NGUYÊN VĂN 1–5 chữ liền nhau của \"lời đọc cảnh\" (giữ dấu, không sửa, không tóm tắt) ở chỗ người xem cần thấy nó — chữ gọi tên nó hoặc ý nó minh hoạ, dù mô tả gọi khác (icon trái tim → \"tình yêu\"; nhẫn cưới → \"hôn nhân\"; dấu X gạch một vật → chữ nói vật đó bị bỏ). Nhiều hình của một danh sách thì mỗi hình chữ của MỤC đó, theo thứ tự lời đọc. Để \"\" cho: người, nhân vật, nền, và đồ vật ĐẶT SẴN trong cảnh mà lời không nhắc (cốc trên bàn, điện thoại trong tay) — những thứ có mặt từ cú cắt. Hình minh hoạ mà lời không gọi tên thì chọn chữ của ý shot đang minh hoạ, không để \"\" (luật V25 26/11/2026: item hiện khớp lời đọc, có hiệu ứng vào).\n" +
   "Mỗi shot (shots): reaction = shot mà nét mặt/phản ứng của nhân vật là nội dung chính — nét mặt làm việc; action = có biến cố mạnh xảy ra trên hình (ngã, đập, sốc, nổ…); pushIn = máy đẩy vào/zoom vào chủ thể; diagram = có sơ đồ/biểu đồ/đồ thị cần theo dõi; backdropFocus = trên ẢNH NỀN của shot, vật chính mà cảnh nói tới nằm ở đâu theo chiều ngang (vật chính giữa nền → center, cửa bên trái → left); nhân vật sẽ đứng tránh ra hai bên, không che nó; nền trơn/không có vật chính → none; comedy = nếu là nhịp hài sau câu chốt thì khoá nghĩa meme hợp nhất (awkward, fail, gag, confused, shock, nervous, …), không thì \"none\".\n" +
   "Trả về đúng JSON theo schema, đủ mọi id.";
 
@@ -145,8 +151,9 @@ export const tagElementsTask = defineTask<TagElementsInput, TagElementsOutput>({
               onFace: { type: "boolean" },
               feel: { type: "string", enum: FEELS },
               sound: { type: "string", enum: soundKeys },
+              cue: { type: "string" },
             },
-            required: ["id", "role", "facing", "framing", "motion", "enters", "emerges", "relational", "depth", "bubble", "readable", "jitter", "spins", "onFace", "feel", "sound"],
+            required: ["id", "role", "facing", "framing", "motion", "enters", "emerges", "relational", "depth", "bubble", "readable", "jitter", "spins", "onFace", "feel", "sound", "cue"],
             additionalProperties: false,
           },
         },

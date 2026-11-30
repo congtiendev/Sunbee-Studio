@@ -13,7 +13,7 @@ type Caller = { id: string; role: string };
 type Scene = ScriptAnalysisRecord["scenes"][number];
 
 /** Bump when what's cached changes. */
-const TAGS_VERSION = 6;
+const TAGS_VERSION = 7;
 /** Scenes tagged per AI call (a long video is read in parts). */
 const SCENES_PER_CALL = 10;
 
@@ -47,7 +47,8 @@ export function tagInputsOf(scene: Scene): { elements: ElementInput[]; shots: Sh
       subject: shot.subject,
       purpose: shot.purpose,
       technique: shot.technique ?? "",
-      narration: (scene.narration ?? "").slice(0, 400),
+      // Whole: each picture's `cue` is copied from it word for word.
+      narration: scene.narration ?? "",
     });
     for (const sticker of shot.stickers ?? []) {
       elements.push({
@@ -79,7 +80,8 @@ export function tagInputsOf(scene: Scene): { elements: ElementInput[]; shots: Sh
 export function tagKeys(characters: string[], prompt: string) {
   const promptHash = hashOf(prompt);
   return {
-    element: (e: ElementInput) => `e:${hashOf([TAGS_VERSION, characters, e, promptHash])}`,
+    // An element's `cue` is words of its scene's narration: new words, new tag.
+    element: (e: ElementInput, said = "") => `e:${hashOf([TAGS_VERSION, characters, e, said, promptHash])}`,
     shot: (s: ShotInput) => `s:${hashOf([TAGS_VERSION, characters, s, promptHash])}`,
   };
 }
@@ -123,10 +125,13 @@ export async function elementTagsFor(
   const failures: string[] = [];
   let asked = 0;
   for (let from = 0; from < scenes.length; from += SCENES_PER_CALL) {
-    const part = scenes.slice(from, from + SCENES_PER_CALL).map(tagInputsOf);
+    const partScenes = scenes.slice(from, from + SCENES_PER_CALL);
+    const part = partScenes.map(tagInputsOf);
     const inputs = part.flatMap((p) => p.elements);
+    const saidOf = new Map(partScenes.map((s) => [String(s.index), s.narration ?? ""]));
+    const elementKey = (e: ElementInput) => keys.element(e, saidOf.get(e.shot.split("/")[0]!) ?? "");
     const shotInputs = part.flatMap((p) => p.shots);
-    const newElements = inputs.filter((e) => isFreshBuild() || !(keys.element(e) in items));
+    const newElements = inputs.filter((e) => isFreshBuild() || !(elementKey(e) in items));
     const newShots = shotInputs.filter((s) => isFreshBuild() || !(keys.shot(s) in items));
     if (newElements.length + newShots.length > 0) {
       // The whole part goes to the AI (context), but only what's new is taken from its answer.
@@ -144,7 +149,7 @@ export async function elementTagsFor(
           }
           for (const e of newElements) {
             const tag = gotElements.get(e.id);
-            if (tag) items[keys.element(e)] = tag;
+            if (tag) items[elementKey(e)] = tag;
           }
           for (const sh of newShots) {
             const tag = gotShots.get(sh.id);
@@ -161,7 +166,7 @@ export async function elementTagsFor(
       if (last) failures.push(last);
     }
     for (const e of inputs) {
-      const tag = items[keys.element(e)] as Omit<ElementTagOut, "id"> | undefined;
+      const tag = items[elementKey(e)] as Omit<ElementTagOut, "id"> | undefined;
       if (tag) elements.set(e.id, { ...tag, sound: meaningOf(tag.sound) });
     }
     for (const sh of shotInputs) {

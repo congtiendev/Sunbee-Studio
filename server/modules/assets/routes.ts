@@ -1,3 +1,5 @@
+import { folderKeys, libraryFolders } from "./folders.js";
+import { TELEGRAM_BOT_KEY, importStickerPack } from "./telegram-stickers.js";
 import {
   Router,
   type NextFunction,
@@ -85,6 +87,7 @@ import {
   restorePicksFromBackup,
 } from "./pick-restore.js";
 import { applyRosterLook, checkPictures, storedPictureChecks } from "./picture-check.js";
+import { liveCheckOf } from "./picture-check-live.js";
 import { findRealBackground } from "./real-background-finder.js";
 import { findRealItem } from "./real-item-finder.js";
 import { imagePromptTask } from "./tasks/image-prompt.js";
@@ -299,6 +302,7 @@ router.post("/image-prompts", requireAuth, async (req, res) => {
               }
             : {}),
           styleFromSkill: true,
+          ...(item.thumbnail === true ? { thumbnail: true } : {}),
           provider,
           model: body.model,
           effort: body.effort,
@@ -517,6 +521,16 @@ router.get("/picture-check", requireAuth, (req, res) => {
   }
 });
 
+/** GET /api/assets/picture-check/live?videoId= — the picture check under way, as it goes (polled by the page). */
+router.get("/picture-check/live", requireAuth, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  if (!videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), videoId)) {
+    res.status(404).json({ error: "Không tìm thấy video." });
+    return;
+  }
+  res.json(liveCheckOf(videoId));
+});
+
 /** POST /api/assets/picture-check/roster — puts the look the pictures draw into the roster (the user agreed). */
 router.post("/picture-check/roster", requireAuth, (req, res) => {
   const body = req.body as Partial<PictureCheckRosterRequest>;
@@ -649,17 +663,29 @@ router.post("/backups/restore", requireAuth, (req, res) => {
 
 router.get("/library", requireAuth, (req, res) => {
   const type = req.query.type as string | undefined;
-  res.json(
-    searchLibrary(req.user!.id, isAdmin(req.user!), {
-      query: (req.query.q as string | undefined) ?? "",
-      mediaType:
-        type === "image" || type === "video" || type === "audio"
-          ? type
-          : undefined,
-      category: (req.query.category as string | undefined) || undefined,
-      limit: 500,
-    }),
-  );
+  const folder = (req.query.folder as string | undefined) || undefined;
+  const found = searchLibrary(req.user!.id, isAdmin(req.user!), {
+    query: (req.query.q as string | undefined) ?? "",
+    mediaType:
+      type === "image" || type === "video" || type === "audio"
+        ? type
+        : undefined,
+    category: (req.query.category as string | undefined) || undefined,
+    // A folder is picked from the whole library, then cut to the page's size.
+    limit: folder ? 5000 : 500,
+  });
+  if (!folder) {
+    res.json(found);
+    return;
+  }
+  const keys = folderKeys(req.user!.id, found);
+  res.json(found.filter((a) => keys.get(a.id) === folder).slice(0, 500));
+});
+
+/** GET /library/folders — the library's folders (memes, one per project, audio, the rest) with how much each holds. */
+router.get("/library/folders", requireAuth, (req, res) => {
+  const all = searchLibrary(req.user!.id, isAdmin(req.user!), { query: "", limit: 5000 });
+  res.json(libraryFolders(req.user!.id, all));
 });
 
 router.post(
@@ -717,6 +743,29 @@ router.post(
     }
   },
 );
+
+/**
+ * POST /library/telegram { link, token? } — brings a Telegram sticker pack into the library (tagged `meme-ghep`). The
+ * token is kept (encrypted) once it works; later imports need only the link. GET tells whether a token is kept.
+ */
+router.post("/library/telegram", requireAuth, async (req, res) => {
+  const body = req.body as { link?: unknown; token?: unknown };
+  try {
+    res.json(
+      await importStickerPack(
+        req.user!.id,
+        typeof body.link === "string" ? body.link : "",
+        typeof body.token === "string" ? body.token : undefined,
+      ),
+    );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+router.get("/library/telegram", requireAuth, (req, res) => {
+  res.json({ hasToken: Boolean(getSettings(req.user!.id).researchApiKeys?.[TELEGRAM_BOT_KEY]) });
+});
 
 /**
  * Saves a picture the user found themselves (e.g. on Google Images) into

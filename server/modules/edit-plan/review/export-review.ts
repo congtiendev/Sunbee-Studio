@@ -12,7 +12,7 @@ import {
   taskContextFor,
 } from "../../../services/ai/task.js";
 import { loadPlanSetup, type Caller } from "../plan-setup.js";
-import { BUILD_RULES_VERSION } from "../build-inputs.js";
+import { approvedScenesOf, BUILD_RULES_VERSION } from "../build-inputs.js";
 import { loadSavedPlan } from "../saved-plans.js";
 import {
   reviewExportTask,
@@ -20,8 +20,10 @@ import {
   type ExportTile,
 } from "../tasks/review-export.js";
 import { findExport, exportSlug } from "./export-files.js";
+import { beginLiveExportLook, type LiveExportLook } from "./export-review-live.js";
 import {
   audioFacts,
+  HOT_PEAK_DB,
   probeDuration,
   TILES_PER_SHEET,
   writeFrame,
@@ -29,6 +31,7 @@ import {
 } from "./export-media.js";
 import { rulesAt } from "./fix-check.js";
 import {
+  issuesHandledByUser,
   resolveExportIssuesExcept,
   upsertIssue,
   type NewIssue,
@@ -39,7 +42,9 @@ import { reviewId } from "./review-store.js";
 import {
   clockLabel,
   exportSampleTimes,
+  movingWindows,
   secOfLabel,
+  settledMs,
   shotAt,
 } from "./sampling.js";
 
@@ -75,9 +80,11 @@ export async function reviewExport(
       "AI đang xem một video đã xuất của video này — đợi xong rồi bấm lại.",
     );
   running.add(videoId);
+  const live = beginLiveExportLook(videoId, fileName);
   try {
-    return await look(caller, videoId, fileName);
+    return await look(caller, videoId, fileName, live);
   } finally {
+    live.finish();
     running.delete(videoId);
   }
 }
@@ -89,6 +96,7 @@ async function look(
   caller: Caller,
   videoId: string,
   fileName: string,
+  live: LiveExportLook,
 ): Promise<Omit<EditReviewExportResponse, "box">> {
   const ctx = taskContextFor(caller.id);
   if (!hasProviderKey(ctx, "claude"))
@@ -115,9 +123,26 @@ async function look(
     sceneIndex: g.sceneIndex,
     shotOrder: g.shotOrder,
   }));
-  const times = exportSampleTimes(shots, durationSec);
+  // Each frame at a moment when nothing is mid-animation (a word half typed or a picture half in reads as a fault).
+  const moving = movingWindows(plan.timeline);
+  // Approved scenes (unchanged since) are not looked at again (user 26/11/2026: "cảnh nào đã duyệt thì không quét lại
+  // lỗi") — no frames of theirs go to the AI, and no silence of theirs is raised.
+  const approved = approvedScenesOf(caller, videoId);
+  const times = exportSampleTimes(
+    shots.filter((s) => !approved.has(s.sceneIndex)),
+    durationSec,
+  ).map((t) => {
+    const shot = shots.find((s) => s.id === t.shot);
+    return shot
+      ? { ...t, sec: Math.round(settledMs(moving, t.sec * 1000, shot.startMs, shot.endMs) / 100) / 10 }
+      : t;
+  });
   if (times.length === 0)
-    throw new Error("Bản dựng đã lưu không có shot nào để đối chiếu.");
+    throw new Error(
+      approved.size > 0
+        ? "Mọi cảnh của bản dựng đã duyệt — không còn cảnh nào để AI xem."
+        : "Bản dựng đã lưu không có shot nào để đối chiếu.",
+    );
   const said = (sec: number) =>
     plan.timeline.subtitles
       .filter(
@@ -134,6 +159,7 @@ async function look(
     videoId.replace(/[^\w-]/g, ""),
   );
   await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  live.frames(Math.ceil(times.length / TILES_PER_SHEET));
   const sheets: { image: string; tiles: ExportTile[] }[] = [];
   for (let from = 0; from < times.length; from += TILES_PER_SHEET) {
     const chunk = times.slice(from, from + TILES_PER_SHEET);
@@ -148,17 +174,27 @@ async function look(
         chunk.map((t, i) => ({ sec: t.sec, caption: tiles[i]!.label })),
         out,
       )
-    )
+    ) {
       sheets.push({ image: await dataUrl(out), tiles });
+      live.sheet(from / TILES_PER_SHEET, tiles.map((tile) => tile.label));
+    }
   }
   if (sheets.length === 0)
     throw new Error("Không tách được khung hình nào từ video (ffmpeg).");
+  live.sound();
   const audio = await audioFacts(file.path, durationSec);
+  live.measured(audio.loudnessLufs, audio.silences.length);
+  live.calls(SHEETS_PER_CALL);
 
   const { video } = loadPlanSetup(caller, videoId);
+  // What the user already marked done or skipped: the AI is told not to raise it again (user 26/11/2026).
+  const handled = issuesHandledByUser(videoId)
+    .filter((h) => h.sceneIndex === undefined || !approved.has(h.sceneIndex))
+    .map((h) => `${h.sceneIndex !== undefined ? `s${h.sceneIndex}/${h.shotOrder ?? 1}` : "cả video"}: ${h.problem}`);
   const findings: ExportFinding[] = [];
   const observations = [];
   for (let i = 0; i < sheets.length; i += SHEETS_PER_CALL) {
+    live.callStarted(i / SHEETS_PER_CALL);
     const out = await runTask(
       reviewExportTask,
       {
@@ -168,13 +204,16 @@ async function look(
           : undefined,
         durationSec,
         audio,
+        ...(handled.length ? { handled } : {}),
         provider: "claude",
       },
       ctx,
     );
     findings.push(...out.findings);
     observations.push(...out.observations);
+    live.callDone(i / SHEETS_PER_CALL, out.findings.length);
   }
+  live.saving();
 
   // What was seen: the AI's findings, and the errors the code reads from its observations when no finding says so.
   const seen: { at: number; problem: string }[] = findings.map((f) => ({
@@ -230,6 +269,8 @@ async function look(
       q.fromSec > durationSec - TAIL_SEC
     )
       continue;
+    const quietShot = shotAt(shots, q.fromSec + 0.1);
+    if (quietShot && approved.has(quietShot.sceneIndex)) continue;
     add(
       q.fromSec + 0.1,
       `Im lặng ${(q.toSec - q.fromSec).toFixed(1)} s (${at(q.fromSec)}–${q.toSec.toFixed(1)}): không lời, không âm.`,
@@ -247,6 +288,32 @@ async function look(
       `Máy đo âm thanh của ${file.name}.`,
       "export|audio-loudness",
     );
+  }
+
+  // RULE (V37 review, 28/11/2026: true peak −0.04 dBTP, the loudest at 02:38.87, though the plan's own mix check passed):
+  // the exported file itself is measured — each spot above the house ceiling is a problem with the sounds playing there
+  // (CapCut's render can run hotter than the plan's mix).
+  if (audio.truePeakDb !== undefined && audio.truePeakDb > HOT_PEAK_DB && audio.hot?.length) {
+    const spots: { atSec: number; peakDb: number }[] = [];
+    for (const h of [...audio.hot].sort((a, b) => a.atSec - b.atSec)) {
+      const last = spots.at(-1);
+      if (last && h.atSec - last.atSec < 1) last.peakDb = Math.max(last.peakDb, h.peakDb);
+      else spots.push({ ...h });
+    }
+    const nameOf = (mediaId: string) =>
+      (plan.timeline.media.find((m) => m.id === mediaId)?.path ?? mediaId).split(/[\\/]/).at(-1)!.replace(/\.[^.]+$/, "");
+    for (const spot of spots.sort((a, b) => b.peakDb - a.peakDb).slice(0, 4)) {
+      const ms = spot.atSec * 1000;
+      const playing = plan.timeline.audio
+        .filter((c) => c.role !== "voice" && c.startMs <= ms + 100 && ms - 100 <= c.startMs + c.durationMs)
+        .map((c) => `${c.role} “${nameOf(c.mediaId)}”`);
+      add(
+        spot.atSec,
+        `Âm sát trần ${spot.peakDb.toFixed(1)} dBFS ở ${at(spot.atSec)} (true peak cả video ${audio.truePeakDb.toFixed(1)} dBTP, trần ${HOT_PEAK_DB} dBTP)${playing.length ? ` — đang phát: ${playing.join(", ")}; hạ âm đó` : ""}.`,
+        `Máy đo âm thanh của ${file.name}.`,
+        `export|audio-peak|${Math.round(spot.atSec)}`,
+      );
+    }
   }
 
   // Each problem with the frame where it is seen; the latest export's problems replace the earlier ones'.

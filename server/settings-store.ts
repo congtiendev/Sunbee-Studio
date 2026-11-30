@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dataDir } from "./env.js";
 import { decryptLocal, encryptLocal } from "./services/crypto/local-key.js";
-import type { AppSettings, UiPreferences } from "../shared/types.js";
+import type { AiSource, AppSettings, UiPreferences } from "../shared/types.js";
 
 interface RawAnthropicKey {
   id: string;
@@ -15,6 +15,7 @@ interface RawUserSettings extends UiPreferences {
   openaiApiKey?: string; // encrypted
   mcpToken?: string; // encrypted
   mcpEnabled?: string;
+  aiSource?: AiSource;
   anthropicApiKeys?: RawAnthropicKey[];
   activeAnthropicApiKeyId?: string;
   /** Legacy single-key field, migrated into `anthropicApiKeys` on first read/write. */
@@ -69,6 +70,7 @@ export function getSettings(userId: string): AppSettings {
   if (raw.openaiApiKey) result.openaiApiKey = decryptLocal(raw.openaiApiKey);
   if (raw.mcpToken) result.mcpToken = decryptLocal(raw.mcpToken);
   if (raw.mcpEnabled !== undefined) result.mcpEnabled = raw.mcpEnabled === "true";
+  if (raw.aiSource === "api" || raw.aiSource === "desktop" || raw.aiSource === "mixed") result.aiSource = raw.aiSource;
 
   for (const key of UI_PREFERENCE_KEYS) {
     if (raw[key] !== undefined) (result[key] as unknown) = raw[key];
@@ -104,6 +106,7 @@ export function setSettings(userId: string, patch: Partial<AppSettings>): AppSet
   if (patch.openaiApiKey !== undefined) raw.openaiApiKey = encryptLocal(patch.openaiApiKey);
   if (patch.mcpToken !== undefined) raw.mcpToken = encryptLocal(patch.mcpToken);
   if (patch.mcpEnabled !== undefined) raw.mcpEnabled = String(patch.mcpEnabled);
+  if (patch.aiSource === "api" || patch.aiSource === "desktop" || patch.aiSource === "mixed") raw.aiSource = patch.aiSource;
 
   for (const key of UI_PREFERENCE_KEYS) {
     if (patch[key] !== undefined) (raw[key] as unknown) = patch[key];

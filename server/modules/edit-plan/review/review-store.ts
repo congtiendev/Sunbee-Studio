@@ -109,6 +109,8 @@ export function ideaKey(op: EditOp | null): string {
       return `drop|${op.sceneIndex}|${op.shotOrder}`;
     case "layer.box":
       return `box|${op.sceneIndex}|${op.shotOrder}|${op.assetId}`;
+    case "layer.flip":
+      return `flip|${op.sceneIndex}|${op.shotOrder}|${op.assetId}`;
     case "sfx.remove":
       return `remove|${file(op.target.path)}|${op.target.anchor.cueId}`;
     case "sfx.move":

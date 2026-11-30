@@ -139,6 +139,8 @@ Quy tắc:
 - Loại nào cần ảnh khớp thì **ghi vào mô tả ảnh của CẢ HAI shot** (dáng, cỡ, vị trí trong khung, hướng nhìn/chuyển động). Không có ảnh khớp = không làm được ở edit.
 - Đổi cỡ cảnh tiến dần; giữ phía đứng/hướng nhìn của nhân vật qua cú cắt.
 - Không hoà hình giữa hai shot có người dẫn ở cùng vị trí; muốn nối thì đẩy máy hoặc cắt.
+- **Đổi góc trong cùng nơi chốn hoặc cùng cuộc nói chuyện thì CẮT THẲNG, không hoà hình** (28/11/2026, đánh giá V37: cận mặt ông bố còn trong suốt trên toàn cảnh ở 00:05, hai người dẫn khác cỡ chồng nhau ở 01:03, cận mặt chàng trai đè lên toàn cảnh quán ở 02:28). Hoà hình chỉ khi đổi THỜI GIAN (sau đó, 10 phút sau, tối đó), hồi tưởng, giấc mơ, hoặc sang NƠI KHÁC. Cùng nơi = cùng cảnh, hoặc hai nền có chung tên bộ (`sets`) hay cùng tên nơi chốn. Bộ dựng tự đổi thành cắt thẳng (`TRANS_CUT_SAME_PLACE`), kể cả khi kế hoạch dựng ghi dissolve/morph; nối mềm 300 ms (`TRANS_SOFT_JOIN`) cũng không áp cho cùng nơi.
+- **Câu chốt → phản ứng:** cắt thẳng sang mặt người phản ứng sau một nhịp nghỉ ≥ 0,45 s, không hoà hai khuôn mặt.
 - Đoạn giải thích giữ MỘT bố cục, chỉ thay nội dung — không chuyển cảnh trong đoạn.
 
 ## 6. Dùng ở bước EDIT
@@ -167,6 +169,9 @@ Quy tắc:
 | Âm whoosh cho cú cắt thẳng | sonify vô nghĩa | bỏ âm |
 
 ---
+
+- **Cú cắt hay chuyển cảnh không bao giờ chen giữa câu đang đọc** (27/11/2026, người dùng: "lời thoại không được cắt ngang, kể cả chuyển cảnh mà chưa đọc hết thì vẫn phải đọc tiếp hoặc kéo dài cảnh đó ra"): chỉ cắt ở chỗ hết câu hoặc dấu phẩy của lời đọc — ranh giới một dòng phụ đề ngắt vì dài không phải chỗ cắt. Từ khoá của shot sau nằm giữa câu thì cắt ở đầu câu đó, hoặc chờ hết câu và để hình của shot sau vào ngay cú cắt. Không có chỗ nào thì báo `PACE_CUT_MID_SPEECH` cho bước lên shot (gộp shot).
+- **Sang cảnh ở nơi khác thì nối mềm** (27/11/2026: "đọc xong chữ biến mất thì chuyển cảnh cắt ngang như bị ngắt"): kế hoạch không ghi chuyển cảnh mà nền đổi → hoà hình 300 ms (`TRANS_SOFT_JOIN`), quá ngắn để thành một "chuyển cảnh" tính vào giới hạn mỗi chương. Chữ đã đọc mà sắp tắt chưa tới 1,2 s trước cú cắt thì giữ đến cú cắt.
 
 ## 8. Tự kiểm
 

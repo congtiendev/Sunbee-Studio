@@ -4,6 +4,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { pathParams } from "@/lib/paths";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router";
 import SaveButton from "@/pages/main/studio/save-button";
 import ScrollButtons from "@/pages/main/studio/scroll-buttons";
@@ -17,7 +18,16 @@ import type { VideoFormat } from "@shared/video-format";
  * The step-by-step pipeline for one video. Mount it with `key={videoId}` so
  * switching videos starts from the first step with fresh progress.
  */
-export default function VideoWorkspace({ videoId, videoFormat }: { videoId: string; videoFormat: VideoFormat }) {
+export default function VideoWorkspace({
+  videoId,
+  videoFormat,
+  stepSlot,
+}: {
+  videoId: string;
+  videoFormat: VideoFormat;
+  /** Where the step bar goes (the video's card above); in the step's own card when absent. */
+  stepSlot?: HTMLElement | null;
+}) {
   const t = useTranslations("videoStudio");
   // The steps of this video's format (image today; clip has its own pipeline later).
   const studioSteps = stepsFor(videoFormat);
@@ -132,19 +142,30 @@ export default function VideoWorkspace({ videoId, videoFormat }: { videoId: stri
   };
 
   const ActiveStepComponent = activeStep.Component;
+  const stepper = (
+    <Stepper
+      steps={steps}
+      activeIndex={activeIndex}
+      furthestIndex={furthestIndex}
+      completedKeys={completedSteps}
+      onStepClick={(index) => void switchTo(index)}
+      disabled={stepBusy}
+      {...(stepSlot ? { className: "min-[1800px]:justify-end" } : {})}
+    />
+  );
 
   return (
     <>
-      <div className="mt-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-        <Stepper
-          steps={steps}
-          activeIndex={activeIndex}
-          furthestIndex={furthestIndex}
-          completedKeys={completedSteps}
-          onStepClick={(index) => void switchTo(index)}
-          disabled={stepBusy}
-        />
-        <p className="mt-3 mb-5 text-sm text-gray-500 dark:text-gray-400">{steps[activeIndex]!.hint}</p>
+      {stepSlot && createPortal(stepper, stepSlot)}
+      {/* Steps 1–3 are workspaces, a card of their own: no card around them. */}
+      <div
+        className={
+          activeStep.key === "editPlan" || activeStep.key === "assets" || activeStep.key === "script"
+            ? "mt-4"
+            : "mt-4 rounded-2xl border border-gray-200 bg-white p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]"
+        }
+      >
+        {!stepSlot && <div className="mb-5">{stepper}</div>}
 
         <div className="min-w-0">
           <ActiveStepComponent

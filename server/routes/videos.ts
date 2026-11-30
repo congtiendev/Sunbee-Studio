@@ -2,6 +2,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/require-auth.js";
 import { getCategory } from "../services/db/categories-repo.js";
 import {
+  cleanScriptChoices,
   createVideo,
   getVideo,
   listProjectVideos,
@@ -182,6 +183,19 @@ function pipelinePatch(
   if (body.reviewAutoFix !== undefined) {
     if (typeof body.reviewAutoFix !== "boolean") return { error: "Giá trị tự sửa không hợp lệ." };
     patch.reviewAutoFix = body.reviewAutoFix;
+  }
+  if (body.scriptChoices !== undefined) {
+    if (typeof body.scriptChoices !== "object" || body.scriptChoices === null || Array.isArray(body.scriptChoices)) {
+      return { error: "Lựa chọn kịch bản không hợp lệ." };
+    }
+    patch.scriptChoices = cleanScriptChoices(body.scriptChoices);
+  }
+  if (body.swarmScenes !== undefined) {
+    const scenes = body.swarmScenes;
+    if (!Array.isArray(scenes) || scenes.length > 200 || !scenes.every((n) => Number.isInteger(n) && n > 0 && n < 10_000)) {
+      return { error: "Danh sách cảnh có bầy con trỏ không hợp lệ." };
+    }
+    patch.swarmScenes = scenes;
   }
   if (body.completedSteps !== undefined) {
     // The steps of this video's own format.

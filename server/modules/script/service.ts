@@ -1,3 +1,9 @@
+import {
+  liveAnalysisPhase,
+  liveAnalysisStart,
+  liveChunk,
+  liveRoster,
+} from "../../services/live-writing.js";
 import { logger } from "../../services/logger.js";
 import { completeRosterForVersion } from "./roster-service.js";
 import type {
@@ -53,6 +59,7 @@ export async function analyzeScriptForUser(
     req.scriptText,
     analyzeChunkCount(req.scriptText.length, frames.length),
   );
+  liveAnalysisStart(req.scriptText.length, scriptChunks);
   const frameChunks = splitFramesInto(
     frames,
     Math.max(scriptChunks.length, chunkCountForFrames(frames.length)),
@@ -80,11 +87,17 @@ export async function analyzeScriptForUser(
   // names/appearance consistent across them on its own, and the roster is
   // also persisted as-is so later image generation reuses the same
   // appearance everywhere that character appears.
+  liveAnalysisPhase("roster");
   const rosterResult = await runTask(
     extractCharactersTask,
     { scriptText: req.scriptText, provider, model: req.model, effort: req.effort },
     ctx,
   );
+  liveRoster(
+    rosterResult.characters.map((c) => ({ name: c.name, appearance: c.appearance })),
+    rosterResult.objects.map((o) => ({ name: o.name, appearance: o.appearance })),
+  );
+  liveAnalysisPhase("scenes");
   const knownCharacters =
     rosterResult.characters.length > 0
       ? rosterResult.characters
@@ -98,7 +111,7 @@ export async function analyzeScriptForUser(
 
   const chunkResults = await Promise.all(
     frameChunks.map((chunkFramesSlice, i) =>
-      runTask(
+      liveChunk(i, () => runTask(
         analyzeScriptTask,
         {
           scriptText: scriptChunks[i] ?? req.scriptText,
@@ -115,9 +128,10 @@ export async function analyzeScriptForUser(
           frameRatio,
         },
         ctx,
-      ),
+      )),
     ),
   );
+  liveAnalysisPhase("saving");
   const result = mergeAnalyzeResults(chunkResults);
   let characterRoster: RecurringCharacter[] = rosterResult.characters;
   const objectRoster: RecurringObject[] = rosterResult.objects;

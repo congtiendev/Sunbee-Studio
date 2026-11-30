@@ -11,8 +11,8 @@ import {
   presetExists,
   previewPreset,
 } from "../../services/voice/presets.js";
-import { createLocalVoiceEngine } from "../../services/voice/providers/local-engine.js";
-import { deleteFile, getFileForUser, saveFile } from "../../services/storage/files.js";
+import { VOICE_MOODS, type VoiceMood } from "../../../shared/voice-delivery.js";
+import { deleteFile, saveFile } from "../../services/storage/files.js";
 import {
   createVoiceProfile,
   deleteVoiceProfile,
@@ -20,8 +20,10 @@ import {
   getVoiceProfile,
   listVoiceProfilesWithFavorites,
   renameVoiceProfile,
+  setMoodVoices,
   setVoiceFavorite,
 } from "./repo.js";
+import { speakerOf } from "./speaker.js";
 import { canAccessVideo } from "../../services/db/videos-repo.js";
 import { generateNarration, listVoiceoverLines } from "./narration.js";
 
@@ -127,6 +129,21 @@ router.put("/presets/:id/favorite", requireAuth, async (req, res) => {
   res.json({ id: presetId, favorite });
 });
 
+/** PUT /profiles/:id/moods { moods: {mood: voice id | null} } — which of the user's voices reads each mood for this one. */
+router.put("/profiles/:id/moods", requireAuth, (req, res) => {
+  const moods = (req.body as { moods?: unknown }).moods;
+  if (!moods || typeof moods !== "object") {
+    res.status(400).json({ error: "Thiếu danh sách giọng theo cảm xúc." });
+    return;
+  }
+  const profile = setMoodVoices(req.user!.id, req.params.id as string, moods as Record<string, string | null>);
+  if (!profile) {
+    res.status(404).json({ error: "Không tìm thấy giọng nói này." });
+    return;
+  }
+  res.json(profile);
+});
+
 router.delete("/profiles/:id", requireAuth, async (req, res) => {
   const fileId = deleteVoiceProfile(req.user!.id, req.params.id as string);
   if (fileId === undefined) {
@@ -144,27 +161,16 @@ router.post("/profiles/:id/preview", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Không tìm thấy giọng nói này." });
     return;
   }
-  const { text } = req.body as VoicePreviewRequest;
+  const { text, mood } = req.body as VoicePreviewRequest;
   if (!text?.trim()) {
     res.status(400).json({ error: "Vui lòng nhập văn bản để đọc thử." });
     return;
   }
   try {
-    // A catalog voice that ships as a reference sample (presets/manifest.json) reads from it.
-    let sampleAudioPath: string | undefined;
-    if (profile.sampleFileId) {
-      const sample = getFileForUser(
-        req.user!.id,
-        req.user!.role === "admin",
-        profile.sampleFileId,
-      );
-      if (!sample) throw new Error("Không tìm thấy file mẫu giọng nói.");
-      sampleAudioPath = sample.absolutePath;
-    }
-    const wav = await createLocalVoiceEngine().synthesize({
-      text: text.trim(),
-      sampleAudioPath,
-      presetVoiceId: profile.presetVoiceId,
+    // Read as a line would be: [cười]… typed in the text are heard, a mood reads with its voice and liveliness.
+    const known: VoiceMood | undefined = VOICE_MOODS.includes(mood as VoiceMood) ? mood : undefined;
+    const wav = await speakerOf(req.user!.id, req.user!.role === "admin", profile).speak(text.trim(), {
+      mood: known,
     });
     res.setHeader("Content-Type", "audio/wav");
     res.send(wav);

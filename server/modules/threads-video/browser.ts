@@ -137,9 +137,21 @@ export function connectionOf(userId: string): ThreadsConnection {
   };
 }
 
+/**
+ * `desktop`: a tall hidden page that reads long lists in one go (the default). `phone`: a phone-sized, light-mode page
+ * at triple pixel density, the way the mobile site draws a post — what a screenshot for a vertical video is taken from.
+ */
+export type ThreadsDevice = "desktop" | "phone";
+
+/** The phone page's size in CSS pixels (a card is as wide as this) and its pixel density. */
+export const PHONE_WIDTH = 390;
+export const PHONE_HEIGHT = 844;
+export const PHONE_SCALE = 3;
+
 async function launch(
   userId: string,
   headless: boolean,
+  device: ThreadsDevice = "desktop",
 ): Promise<BrowserContext> {
   const exe = findBrowser();
   if (!exe) {
@@ -155,7 +167,20 @@ async function launch(
     locale: "en-US",
     // The hidden browser reads tall pages in one go. A window the user looks at must follow its own size: a fixed
     // 1600 px page inside a smaller window pushes the sign-in form out of sight.
-    viewport: headless ? { width: 1200, height: 1600 } : null,
+    viewport:
+      device === "phone"
+        ? { width: PHONE_WIDTH, height: PHONE_HEIGHT }
+        : headless
+          ? { width: 1200, height: 1600 }
+          : null,
+    ...(device === "phone"
+      ? {
+          deviceScaleFactor: PHONE_SCALE,
+          isMobile: true,
+          hasTouch: true,
+          colorScheme: "light" as const,
+        }
+      : {}),
     args: [
       "--disable-blink-features=AutomationControlled",
       ...(headless ? [] : ["--window-size=1100,900"]),
@@ -262,20 +287,42 @@ export async function cancelLogin(userId: string): Promise<void> {
   }
 }
 
+/** How long a job waits for the browser to be free before giving up (another read or a capture is using it). */
+const WAIT_FOR_BROWSER_MS = 4 * 60 * 1000;
+const WAIT_POLL_MS = 400;
+
+/**
+ * Takes the hidden browser, waiting for it to be free. There is one browser at a time, and the page itself starts jobs
+ * that need it (opening a post reads it again, a capture reads it, then photographs it): a job that finds it in use queues
+ * up instead of failing. The sign-in window is different — it stays until the person has typed their password — so it
+ * fails at once. The browser is claimed in the same breath it is seen free, so two jobs can never both take it.
+ */
+async function claimBrowser(userId: string, what: string): Promise<void> {
+  const until = Date.now() + WAIT_FOR_BROWSER_MS;
+  for (;;) {
+    if (!active) {
+      active = { userId, what, login: false };
+      return;
+    }
+    if (active.login || Date.now() > until)
+      throw new ThreadsBusyError(
+        `Trình duyệt Threads đang bận (${active.what}). Đợi xong rồi thử lại.`,
+      );
+    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS));
+  }
+}
+
 /** Runs `work` with a hidden browser that holds the user's Threads sign-in. */
 export async function withBrowser<T>(
   userId: string,
   what: string,
   work: (context: BrowserContext, page: Page) => Promise<T>,
+  device: ThreadsDevice = "desktop",
 ): Promise<T> {
-  if (active)
-    throw new ThreadsBusyError(
-      `Trình duyệt Threads đang bận (${active.what}). Đợi xong rồi thử lại.`,
-    );
-  active = { userId, what, login: false };
+  await claimBrowser(userId, what);
   let context: BrowserContext | null = null;
   try {
-    context = await launch(userId, true);
+    context = await launch(userId, true, device);
     const page = context.pages()[0] ?? (await context.newPage());
     return await work(context, page);
   } finally {

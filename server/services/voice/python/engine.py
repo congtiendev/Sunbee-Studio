@@ -50,7 +50,15 @@ def warm() -> None:
         _warm_error = str(exc)
 
 
-def synthesize_wav(text: str, sample_path: str | None, preset_voice_id: str | None, language: str) -> bytes:
+def synthesize_wav(
+    text: str,
+    sample_path: str | None,
+    preset_voice_id: str | None,
+    language: str,
+    temperature: float | None = None,
+) -> bytes:
+    """`text` may carry the cues [cười] / [thở dài] / [hắng giọng] (read as the sound by v3 Turbo; placed by
+    shared/voice-delivery.ts). `temperature`: livelier for excited/angry lines, calmer for sad ones; None = default."""
     try:
         import soundfile as sf  # noqa: PLC0415
     except ImportError as exc:
@@ -66,10 +74,11 @@ def synthesize_wav(text: str, sample_path: str | None, preset_voice_id: str | No
     # sidecar only ever serves one request at a time anyway.
     with _lock:
         _load()
+        sampling = {} if temperature is None else {"temperature": max(0.3, min(1.2, float(temperature)))}
         if sample_path:
-            audio = _vieneu.infer(text, ref_audio=sample_path, denoise=True)
+            audio = _vieneu.infer(text, ref_audio=sample_path, denoise=True, **sampling)
         else:
-            audio = _vieneu.infer(text, voice=preset_voice_id)
+            audio = _vieneu.infer(text, voice=preset_voice_id, **sampling)
         buffer = io.BytesIO()
         sf.write(buffer, audio, 48_000, format="WAV")
         return buffer.getvalue()

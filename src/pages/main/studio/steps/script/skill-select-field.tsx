@@ -23,7 +23,9 @@ export default function SkillSelectField({
   // "By genre" is offered where the step knows the video's genre.
   const byGenre = "genreScriptSkill" in step;
   const genreSkill = step.genreScriptSkill ?? null;
-  const byGenreLabel = genreSkill ? t("skillByGenre", { name: genreSkill.name }) : t("skillByGenreMissing");
+  const byGenreLabel = genreSkill
+    ? t("skillByGenre", { name: genreSkill.name })
+    : t("skillByGenreMissing");
 
   return (
     <Field className={className}>
@@ -38,9 +40,10 @@ export default function SkillSelectField({
               step.selectedTemplateId === BY_GENRE
                 ? byGenreLabel
                 : step.selectedTemplateId === NO_TEMPLATE
-                ? t("styleTemplateNone")
-                : (step.styleTemplates.find((tpl) => tpl.id === step.selectedTemplateId)
-                    ?.name ?? t("styleTemplatePlaceholder"))
+                  ? t("styleTemplateNone")
+                  : (step.styleTemplates.find(
+                      (tpl) => tpl.id === step.selectedTemplateId,
+                    )?.name ?? t("styleTemplatePlaceholder"))
             }
           </SelectValue>
         </SelectTrigger>

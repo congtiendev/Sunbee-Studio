@@ -10,11 +10,10 @@ import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/i18n";
 import { PlayIcon, PlusIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
-import { pathParams, paths, projectUrl, studioUrl } from "@/lib/paths";
+import { pathParams, paths, projectUrl } from "@/lib/paths";
 import type { VideoSummary } from "@shared/types";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
 import { coverGradient } from "@/pages/main/projects/cover-style";
 import ItemActionsMenu from "@/pages/main/projects/item-actions-menu";
 import { cn } from "@/utils";
@@ -82,20 +81,17 @@ function StudioForVideo({ videoId }: { videoId: string }) {
   const [savingGenre, setSavingGenre] = useState(false);
 
   const [video, setVideo] = useState<VideoSummary | null>(null);
-  // Other videos of the same category, for quick switching.
-  const [siblings, setSiblings] = useState<VideoSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
+  /** Where the workspace draws its step bar: in this card, beside the video's name. */
+  const [stepSlot, setStepSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
     apiClient.videos
       .get(videoId)
-      .then(async (found) => {
-        if (!active) return;
-        setVideo(found);
-        const list = await apiClient.videos.list(found.categoryId);
-        if (active) setSiblings(list);
+      .then((found) => {
+        if (active) setVideo(found);
       })
       .catch(
         (err) =>
@@ -137,6 +133,7 @@ function StudioForVideo({ videoId }: { videoId: string }) {
     <>
       <PageBreadcrumb
         pageTitle={video.name}
+        showTitle={false}
         trail={[
           { label: tProjects("title"), to: paths.projects },
           { label: video.projectName, to: projectUrl(video.projectId) },
@@ -144,9 +141,9 @@ function StudioForVideo({ videoId }: { videoId: string }) {
         ]}
       />
 
-      {/* The video, like a track's header in the library: its cover, where it lives, the others beside it. */}
+      {/* The video, like a track's header in the library: its cover and where it lives. */}
       <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
           <span
             className={cn(
               "flex size-14 shrink-0 items-center justify-center rounded-xl bg-linear-to-br text-xl font-semibold text-white uppercase shadow-theme-xs",
@@ -155,7 +152,7 @@ function StudioForVideo({ videoId }: { videoId: string }) {
           >
             {Array.from(video.name.trim())[0] ?? "?"}
           </span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-64">
             <h2 className="truncate text-lg font-semibold text-gray-800 dark:text-white/90" title={video.name}>
               {video.name}
             </h2>
@@ -187,6 +184,8 @@ function StudioForVideo({ videoId }: { videoId: string }) {
               />
             </div>
           </div>
+          {/* The pipeline's steps (drawn here by the workspace below); under the name when the card is narrow. */}
+          <div ref={setStepSlot} className="order-last w-full min-w-0 min-[1800px]:order-none min-[1800px]:w-auto min-[1800px]:max-w-[62%]" />
           <ItemActionsMenu
             label={video.name}
             onRename={() => setDialog("rename")}
@@ -194,18 +193,9 @@ function StudioForVideo({ videoId }: { videoId: string }) {
             className="size-10 rounded-full text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06]"
           />
         </div>
-        {siblings.length > 1 && (
-          <div className="mt-4" aria-label={t("workspace.switchVideo")}>
-            <CategoryChips
-              value={video.id}
-              onChange={(id) => void navigate(studioUrl(id))}
-              items={siblings.map((sibling) => ({ value: sibling.id, label: sibling.name }))}
-            />
-          </div>
-        )}
       </div>
 
-      <VideoWorkspace key={video.id} videoId={video.id} videoFormat={video.videoFormat} />
+      <VideoWorkspace key={video.id} videoId={video.id} videoFormat={video.videoFormat} stepSlot={stepSlot} />
 
       <NameDialog
         open={dialog === "rename"}
@@ -217,9 +207,6 @@ function StudioForVideo({ videoId }: { videoId: string }) {
         onSubmit={async (name) => {
           await apiClient.videos.rename(video.id, name);
           setVideo({ ...video, name });
-          setSiblings((prev) =>
-            prev.map((v) => (v.id === video.id ? { ...v, name } : v)),
-          );
         }}
       />
 

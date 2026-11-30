@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isFrameRatio } from "../../../shared/frame-ratio.js";
-import type { FrameRatio, Video, VideoSummary } from "../../../shared/types.js";
+import type { FrameRatio, ScriptChoices, Video, VideoSummary } from "../../../shared/types.js";
 import { DEFAULT_VIDEO_FORMAT, isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { getDb } from "./client.js";
 
@@ -25,10 +25,53 @@ interface VideoRow {
   real_items: number | null;
   real_item_percent: number | null;
   review_auto_fix: number | null;
+  swarm_scenes_json: string | null;
+  script_choices_json: string | null;
   owner_email: string | null;
   category_name: string;
   project_id: string;
   project_name: string;
+}
+
+/** The scenes with a swarm of cursors (absent when off or unreadable). */
+/** Keeps only the known, well-formed parts of step 1's picks (the client's JSON is never trusted as it is). */
+export function cleanScriptChoices(value: unknown): ScriptChoices {
+  const v = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const vendor = (x: unknown) => (x === "openai" || x === "claude" ? x : undefined);
+  const model = (x: unknown) => (typeof x === "string" && x.length > 0 && x.length <= 100 ? x : undefined);
+  const out: ScriptChoices = {};
+  const writeProvider = vendor(v.writeProvider);
+  const writeModel = model(v.writeModel);
+  const provider = vendor(v.provider);
+  const analysisModel = model(v.model);
+  if (writeProvider) out.writeProvider = writeProvider;
+  if (writeModel) out.writeModel = writeModel;
+  if (provider) out.provider = provider;
+  if (analysisModel) out.model = analysisModel;
+  if (v.effort === "low" || v.effort === "medium" || v.effort === "high") out.effort = v.effort;
+  if (v.language === "vi" || v.language === "en") out.language = v.language;
+  return out;
+}
+
+function scriptChoicesOf(json: string | null): { scriptChoices?: ScriptChoices } {
+  if (!json) return {};
+  try {
+    const choices = cleanScriptChoices(JSON.parse(json));
+    return Object.keys(choices).length ? { scriptChoices: choices } : {};
+  } catch {
+    return {};
+  }
+}
+
+function swarmScenesOf(json: string | null): { swarmScenes?: number[] } {
+  if (!json) return {};
+  try {
+    const scenes = JSON.parse(json) as unknown;
+    const valid = Array.isArray(scenes) ? scenes.filter((n): n is number => Number.isInteger(n) && n > 0) : [];
+    return valid.length ? { swarmScenes: valid } : {};
+  } catch {
+    return {};
+  }
 }
 
 function rowToVideo(row: VideoRow): VideoSummary {
@@ -54,6 +97,8 @@ function rowToVideo(row: VideoRow): VideoSummary {
     ...(row.real_items ? { realItems: true } : {}),
     realItemPercent: row.real_item_percent ?? 50,
     ...(row.review_auto_fix ? { reviewAutoFix: true } : {}),
+    ...swarmScenesOf(row.swarm_scenes_json),
+    ...scriptChoicesOf(row.script_choices_json),
     categoryName: row.category_name,
     projectId: row.project_id,
     projectName: row.project_name,
@@ -68,7 +113,7 @@ const SELECT_VIDEOS = `
   SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.user_id, v.frame_ratio,
     v.script_version_id, v.target_duration_sec, v.voice_profile_id, v.graphics_skill_id, v.steps_json, v.edit_skill_id,
     v.video_format, v.video_genre, v.real_backgrounds, v.real_background_percent, v.real_items, v.real_item_percent,
-    v.review_auto_fix, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
+    v.review_auto_fix, v.swarm_scenes_json, v.script_choices_json, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
   FROM videos v
   JOIN categories c ON c.id = v.category_id AND c.deleted_at IS NULL
   JOIN projects p ON p.id = c.project_id AND p.deleted_at IS NULL
@@ -229,6 +274,8 @@ export interface VideoPipelinePatch {
   realItems?: boolean;
   realItemPercent?: number;
   reviewAutoFix?: boolean;
+  scriptChoices?: ScriptChoices;
+  swarmScenes?: number[];
 }
 
 /** Writes the given pipeline settings (caller has checked access). Doesn't touch `updated_at`: these are settings, not edits. */
@@ -245,6 +292,13 @@ export function updateVideoPipeline(id: string, patch: VideoPipelinePatch): void
   if (patch.realItems !== undefined) columns.push(["real_items", patch.realItems ? 1 : 0]);
   if (patch.realItemPercent !== undefined) columns.push(["real_item_percent", patch.realItemPercent]);
   if (patch.reviewAutoFix !== undefined) columns.push(["review_auto_fix", patch.reviewAutoFix ? 1 : 0]);
+  if (patch.scriptChoices !== undefined) {
+    const choices = cleanScriptChoices(patch.scriptChoices);
+    columns.push(["script_choices_json", Object.keys(choices).length ? JSON.stringify(choices) : null]);
+  }
+  if (patch.swarmScenes !== undefined) {
+    columns.push(["swarm_scenes_json", patch.swarmScenes.length ? JSON.stringify([...new Set(patch.swarmScenes)].sort((a, b) => a - b)) : null]);
+  }
   if (patch.completedSteps !== undefined) {
     columns.push(["steps_json", JSON.stringify({ completed: [...new Set(patch.completedSteps)] })]);
   }

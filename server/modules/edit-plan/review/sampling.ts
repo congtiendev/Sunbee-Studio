@@ -104,6 +104,100 @@ export function exportSampleTimes(
   return picked.filter((p) => p.sec <= last).sort((a, b) => a.sec - b.sec);
 }
 
+/** A keyframe change this long or shorter is an animation (an entrance, a fade, a pop); longer is a slow push or a loop. */
+const ANIMATION_MAX_MS = 900;
+/** A CapCut text animation or transition whose length isn't known. */
+const DEFAULT_EFFECT_MS = 500;
+/** How far from the wanted moment a settled one is looked for, in steps of SETTLE_STEP_MS. */
+const SETTLE_REACH_MS = 1200;
+const SETTLE_STEP_MS = 100;
+
+/** A keyframe's moving values (the timeline's own keyframes have these and more). */
+interface MovingKeyframe {
+  atMs: number;
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotation?: number;
+  opacity?: number;
+}
+
+/** The parts of a timeline it reads to know when things move. */
+interface MovingTimeline {
+  visual: { id: string; layer: number; startMs: number; durationMs: number; keyframes?: MovingKeyframe[] }[];
+  texts?: {
+    startMs: number;
+    durationMs: number;
+    keyframes?: MovingKeyframe[];
+    capcutIntro?: { durationMs?: number };
+    capcutOutro?: { durationMs?: number };
+  }[];
+  transitions?: { afterClipId: string; ref: { durationMs?: number } }[];
+}
+
+const MOVING_KEYS = ["x", "y", "scale", "rotation", "opacity"] as const;
+
+/**
+ * The stretches of the video when something on screen is mid-animation — a picture or word coming in, fading, popping
+ * (short keyframe changes), words typing in (a run of short text steps), a CapCut text animation, a transition, a cut.
+ * A frame taken then shows a half-done state that reads as a fault (user 26/11/2026: "nếu 1 animation bị bạn cắt chụp
+ * đúng lúc đang diễn ra thì dễ bị hiểu là lỗi"). Slow pushes and loops (longer changes) and sprite drawings don't count:
+ * they are how the shot looks.
+ */
+export function movingWindows(t: MovingTimeline, decorFrom = 100): [number, number][] {
+  const out: [number, number][] = [];
+  const keyframed = (start: number, keyframes: MovingKeyframe[] | undefined) => {
+    const frames = [...(keyframes ?? [])].sort((a, b) => a.atMs - b.atMs);
+    for (let i = 1; i < frames.length; i++) {
+      const a = frames[i - 1]!;
+      const b = frames[i]!;
+      const span = b.atMs - a.atMs;
+      if (span <= 0 || span > ANIMATION_MAX_MS) continue;
+      if (MOVING_KEYS.some((k) => typeof a[k] === "number" && typeof b[k] === "number" && Math.abs((a[k] as number) - (b[k] as number)) > 1e-3))
+        out.push([start + a.atMs, start + b.atMs]);
+    }
+  };
+  for (const c of t.visual) {
+    if (c.layer >= decorFrom) continue;
+    keyframed(c.startMs, c.keyframes);
+    // A cut: the frame either side of it may blend.
+    if (c.layer === 0) out.push([c.startMs - 60, c.startMs + 60]);
+  }
+  for (const x of t.texts ?? []) {
+    keyframed(x.startMs, x.keyframes);
+    // Words typing in come as short steps, one after the other.
+    if (x.durationMs < 400) out.push([x.startMs, x.startMs + x.durationMs]);
+    if (x.capcutIntro) out.push([x.startMs, x.startMs + (x.capcutIntro.durationMs ?? DEFAULT_EFFECT_MS)]);
+    if (x.capcutOutro)
+      out.push([x.startMs + x.durationMs - (x.capcutOutro.durationMs ?? DEFAULT_EFFECT_MS), x.startMs + x.durationMs]);
+  }
+  for (const tr of t.transitions ?? []) {
+    const clip = t.visual.find((c) => c.id === tr.afterClipId);
+    if (!clip) continue;
+    const end = clip.startMs + clip.durationMs;
+    const half = (tr.ref.durationMs ?? DEFAULT_EFFECT_MS) / 2;
+    out.push([end - half, end + half]);
+  }
+  return out;
+}
+
+/**
+ * The moment nearest `ms`, within [fromMs, toMs], when nothing is mid-animation (`movingWindows`); `ms` itself when
+ * there is none near.
+ */
+export function settledMs(windows: [number, number][], ms: number, fromMs: number, toMs: number): number {
+  const lo = fromMs + 50;
+  const hi = toMs - 50;
+  const moving = (m: number) => windows.some(([a, b]) => a <= m && m <= b);
+  for (let d = 0; d <= SETTLE_REACH_MS; d += SETTLE_STEP_MS) {
+    for (const m of d === 0 ? [ms] : [ms + d, ms - d]) {
+      if (m < lo || m > hi) continue;
+      if (!moving(m)) return Math.round(m);
+    }
+  }
+  return ms;
+}
+
 /** "mm:ss.s" for a moment of the video (the caption on a frame). */
 export function clockLabel(sec: number): string {
   const whole = Math.floor(sec);

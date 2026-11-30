@@ -49,3 +49,15 @@ void test("hands and arms are limbs; faces and surfaces are not", () => {
   assert.equal(isLimbDescription("Bố Linh cận đầu-vai, mặt lạnh tanh. Tay phải chìa ra phía trái khung"), false);
   assert.equal(isLimbDescription("Cái bàn nước gỗ, mặt bàn bóng"), false);
 });
+
+void test("what a phone's screen shows is not the hand's own head", () => {
+  // V4 s22/2: a portrait on the dating app's screen ("tóc đen…") made the phone-in-hand read as a person.
+  assert.equal(
+    isLimbDescription(
+      "Điện thoại cầm dựng đứng trong bàn tay phải (chỉ thấy bàn tay và cổ tay ở đáy), màn hình mở ứng dụng hẹn hò: ảnh chân dung Chàng trai (tóc đen vuốt dựng, áo polo cam) cười tươi",
+    ),
+    true,
+  );
+  // A person holding a phone is still a person, whatever the screen shows.
+  assert.equal(isLimbDescription("Mẹ Linh ngồi sofa, hai bàn tay cầm điện thoại, màn hình sáng"), false);
+});

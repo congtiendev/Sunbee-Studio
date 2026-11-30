@@ -40,7 +40,10 @@ export async function buildEditedPlan(caller: Caller, videoId: string, range: Sc
   const closing = plan.diagnostics.filter((d) => d.ruleId === "QA_EXPORT_UNVERIFIED");
   const diagnostics = plan.diagnostics.filter((d) => !RECHECKED.test(d.ruleId) && d.ruleId !== "QA_EXPORT_UNVERIFIED");
   const diag: Diag = (d) => diagnostics.push({ autoFixed: false, ...d });
-  if (timeline.audio.length > 1 && timeline.durationMs > 0) await checkMix(timeline.audio, timeline.media, timeline.durationMs, diag, false);
+  // (Effects running hot are still turned down when no edit set a sound's level by hand — the AI review's picture fixes
+  // don't touch the sound; V33, 28/11/2026: the mix peaked at -0.1 dB because the fix was off after any edit.)
+  const soundByHand = ops.some((op) => op.kind === "sfx.volume" || op.kind === "sfx.add" || op.kind.startsWith("music."));
+  if (timeline.audio.length > 1 && timeline.durationMs > 0) await checkMix(timeline.audio, timeline.media, timeline.durationMs, diag, !soundByHand);
   const format = getVideo(caller.id, caller.role === "admin", videoId)?.videoFormat ?? DEFAULT_VIDEO_FORMAT;
   recheckFormat(format, timeline, diag);
   diag({

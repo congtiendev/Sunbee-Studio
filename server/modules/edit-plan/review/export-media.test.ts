@@ -48,3 +48,20 @@ void test("silences and loudness are read out of ffmpeg's report", () => {
 void test("a report with nothing in it has no facts", () => {
   assert.deepEqual(parseAudioReport("", 10), { silences: [] });
 });
+
+void test("the true peak and the windows running hot are read out of the report", () => {
+  const report = [
+    "[Parsed_ametadata_4 @ 0x1] frame:10 pts:48000 pts_time:1.0",
+    "[Parsed_ametadata_4 @ 0x1] lavfi.astats.Overall.Peak_level=-6.2",
+    "[Parsed_ametadata_4 @ 0x1] frame:11 pts:52800 pts_time:1.1",
+    "[Parsed_ametadata_4 @ 0x1] lavfi.astats.Overall.Peak_level=-0.06",
+    "[Parsed_ebur128_1 @ 0x2] Summary:",
+    "  Integrated loudness:",
+    "    I:         -16.9 LUFS",
+    "  True peak:",
+    "    Peak:       -0.0 dBFS",
+  ].join("\n");
+  const facts = parseAudioReport(report, 5);
+  assert.equal(facts.truePeakDb, -0);
+  assert.deepEqual(facts.hot, [{ atSec: 1.1, peakDb: -0.06 }]);
+});

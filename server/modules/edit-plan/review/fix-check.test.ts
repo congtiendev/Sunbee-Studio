@@ -72,6 +72,36 @@ void test("a box the builder put back is ignored, with what was asked and what i
   assert.equal(result.ignored[0]!.key, `fix-ignored|box|6|1|linh`);
 });
 
+void test("a box the builder laid is judged by where it laid it, not by the clip's start transform", () => {
+  // V4 scene 17 shot 3: the clip starts pushed in (×1.5, to the right) but the drawing was laid exactly where asked.
+  const pushed = clip("c", 0.6, 0, {
+    transform: { x: 0.6, y: 0, scale: 0.6, rotation: 0, opacity: 1 },
+    origin: {
+      sceneIndex: 6,
+      shotOrder: 1,
+      assetIndex: 3,
+      laid: [0.74, 0.24, 0.1, 0.4],
+    },
+  });
+  const held = checkApplied(
+    [ask(0.74, 0.24)],
+    timeline([pushed]),
+    scenes,
+    assetIdOf,
+  );
+  assert.equal(held.held.length, 1);
+  assert.equal(held.ignored.length, 0);
+  // …and when it was really laid somewhere else, the laid box is what is reported.
+  const moved = checkApplied(
+    [ask(0.3, 0.24)],
+    timeline([pushed]),
+    scenes,
+    assetIdOf,
+  );
+  assert.equal(moved.ignored.length, 1);
+  assert.match(moved.ignored[0]!.tried, /Bản dựng đang đặt: trái 74%/);
+});
+
 void test("the longest clip of a sprite decides, other scenes and unknown pictures are not judged", () => {
   const sprite = [
     clip("a", 0, 0, { durationMs: 100 }),
@@ -124,4 +154,41 @@ void test("the rules that touched a shot, without the review's own notes", () =>
     "LAY_REACTION_CLEAR",
     "LAY_PEOPLE_SPREAD",
   ]);
+});
+
+void test("an older box edit replaced by a newer one of another shot of the carried picture is not ignored", () => {
+  // V4 s17/3: the picture runs on from shot 1 into shot 2; shot 2's own (older) edit gave way to shot 1's newer one.
+  const inShot2 = clip("c2", 0, 0, {
+    origin: { sceneIndex: 6, shotOrder: 2, assetIndex: 3 },
+  });
+  const older = { ...ask(0.75), shotOrder: 2 };
+  const newer = ask(0.45);
+  const result = checkApplied(
+    [older, newer],
+    timeline([clip("c1", 0, 0), inShot2]),
+    scenes,
+    assetIdOf,
+  );
+  assert.equal(result.ignored.length, 0);
+  assert.equal(result.held.length, 2);
+  // The other way round (shot 2's edit is the newer one) it IS ignored: the builder should have moved the picture.
+  const flipped = checkApplied(
+    [newer, older],
+    timeline([clip("c1", 0, 0), inShot2]),
+    scenes,
+    assetIdOf,
+  );
+  assert.equal(flipped.ignored.length, 1);
+});
+
+void test("a hand slid down to keep its cut on the frame's edge is not an ignored fix", () => {
+  // V4 s23/1: asked for top 3%, built at the same left and size with its wrist on the bottom edge.
+  // The clip sits at [0.45, 0.6, 0.1, 0.4]: its bottom on the frame's bottom.
+  const atBottom = clip("c", 0, 0.6);
+  const asked = { ...ask(0.45, 0.3) };
+  const limb = checkApplied([asked], timeline([atBottom]), scenes, assetIdOf, (id) => id === "linh");
+  assert.equal(limb.ignored.length, 0);
+  // The same for a picture that is not a hand: ignored.
+  const other = checkApplied([asked], timeline([atBottom]), scenes, assetIdOf);
+  assert.equal(other.ignored.length, 1);
 });

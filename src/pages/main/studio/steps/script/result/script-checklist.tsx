@@ -15,7 +15,10 @@ const MAX_SANE_SCENE_DURATION_SEC = 60;
 const MIN_NARRATION_COVERAGE = 0.9;
 
 /** The voiceover reads each scene's narration: all scenes have it and it matches the script. */
-function narrationReady(result: ScriptAnalyzeResult, scriptText: string): boolean {
+function narrationReady(
+  result: ScriptAnalyzeResult,
+  scriptText: string,
+): boolean {
   const check = checkNarration(scriptText, result.scenes);
   return (
     check.missing.length === 0 &&

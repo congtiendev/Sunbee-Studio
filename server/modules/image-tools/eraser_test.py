@@ -86,6 +86,28 @@ class EraserTest(unittest.TestCase):
         self.assertEqual(int(result[150, 150, 3]), 255, "body kept")
         self.assertEqual(int(result[265, 150, 3]), 255, "desk kept")
 
+    def test_locate_finds_a_layer_in_the_scene_thumbnail(self):
+        # A "scene thumbnail": a room (paper colour, a window, a floor line) with the person drawn in it MIRRORED, at
+        # 240 px wide from (800, 300) of a 1280×720 frame. The AI's box is off by ~5% and 10% too small.
+        scene = np.full((720, 1280, 3), (200, 225, 240), np.uint8)
+        cv2.rectangle(scene, (100, 80), (420, 330), (230, 200, 150), -1)
+        cv2.rectangle(scene, (100, 80), (420, 330), LINE, 6)
+        cv2.line(scene, (0, 600), (1280, 600), LINE, 5)
+        person = cv2.resize(cv2.flip(frame(), 1), (240, 240), interpolation=cv2.INTER_AREA)
+        alpha = person[:, :, 3:4].astype(np.float32) / 255
+        spot = scene[300:540, 800:1040].astype(np.float32)
+        scene[300:540, 800:1040] = (person[:, :, :3] * alpha + spot * (1 - alpha)).astype(np.uint8)
+        path = os.path.join(self.dir, "thumb.png")
+        cv2.imwrite(path, scene)
+        found = E.cmd_locate({"scene": path, "image": self.src, "grid": [2, 1], "frame": 0, "box": [0.58, 0.36, 0.17, 0.3]})
+        self.assertTrue(found["found"])
+        self.assertTrue(found["flipped"], "the mirrored person is found mirrored")
+        l, t, w, h = found["box"]
+        self.assertAlmostEqual(l, 800 / 1280, delta=0.02)
+        self.assertAlmostEqual(t, 300 / 720, delta=0.02)
+        self.assertAlmostEqual(w, 240 / 1280, delta=0.02)
+        self.assertGreater(found["score"], 0.6)
+
 
 if __name__ == "__main__":
     unittest.main()

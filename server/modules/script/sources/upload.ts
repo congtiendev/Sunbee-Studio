@@ -6,6 +6,7 @@ import type { AnalyzeProvider } from "../../../../shared/script-cost-estimate.js
 import type { AiEffort } from "../../../services/ai/providers/index.js";
 import {
   firstAvailableProvider,
+  hasProviderKey,
   MissingApiKeyError,
   runTask,
   type TaskContext,
@@ -219,8 +220,7 @@ export async function describeFramesBestEffort(
   const order: AnalyzeProvider[] =
     describeProvider === "claude" ? ["claude", "openai"] : ["openai", "claude"];
   for (const provider of order) {
-    if (!(provider === "claude" ? ctx.keys.anthropic : ctx.keys.openai))
-      continue;
+    if (!hasProviderKey(ctx, provider)) continue;
     try {
       const description = await runTask(
         describeFramesTask,

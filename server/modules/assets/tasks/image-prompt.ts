@@ -51,6 +51,12 @@ export interface ImagePromptInput {
    * file): the prompt describes content only, no style words at all.
    */
   styleFromSkill?: boolean;
+  /**
+   * The SCENE THUMBNAIL of a shot (`shared/shot-thumbnail.ts`): one whole picture of the shot as it will look on screen —
+   * every picture of it drawn in its place, facing and size, the shot's words where they go, the subtitle band free. The
+   * description lists them; the rules come from skill image-assets §8. Always a whole frame, never a sprite grid.
+   */
+  thumbnail?: boolean;
   provider: ProviderKey;
   model?: string;
   effort?: AiEffort;
@@ -142,9 +148,11 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
     const images = [...styleImages, ...characterImages.map((c) => c.image)];
     // What the writer learned from its past mistakes (AI training → image-prompt lessons).
     const lessons = currentPromptLessons(ctx.userId);
-    const spriteHeader = spriteHeaderOf(input.description);
-    // How each shot size and camera angle is written into a picture (skill shot-design §9), read from its file.
-    const angleRules = input.shot ? editSkillRules("prompt") : null;
+    // A thumbnail shows one pose of each sprite sheet it lists: no grid line at its head.
+    const spriteHeader = input.thumbnail ? null : spriteHeaderOf(input.description);
+    // How each shot size and camera angle is written into a picture (skill shot-design §9), read from its file; a
+    // thumbnail reads its own rules too (image-assets §8).
+    const angleRules = input.thumbnail ? editSkillRules("thumbnail") : input.shot ? editSkillRules("prompt") : null;
     const preset = [
       input.styleAnchor ? "câu phong cách của skill" : null,
       input.lockedCharacters?.length ? `ngoại hình cố định của ${input.lockedCharacters.map((c) => `${c.name} (${c.look})`).join(", ")}` : null,
@@ -156,14 +164,18 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
       effort: input.effort ?? "low",
       system:
         promptOf(ctx, this, "system") +
-        (angleRules
+        (angleRules && input.thumbnail
+          ? `\n\nẢNH CẢNH MẪU CỦA SHOT (skill image-assets §8, shot-design §9) — mô tả tài nguyên là danh sách mọi ảnh và chữ của MỘT shot; viết MỘT prompt cho MỘT khung hình hoàn chỉnh vẽ ĐỦ chúng cùng lúc, đúng vùng, cỡ, hướng nhìn như luật dưới đây. Luật này THẮNG các câu dặn ở trên về ảnh nền để ghép, cutout, sprite sheet và "chỉ vẽ chữ mô tả yêu cầu": ở đây chữ của shot ([chữ]) được vẽ vào đúng chỗ của nó; vẫn theo NGÔN NGỮ PHẲNG:\n${angleRules}`
+          : angleRules
           ? `\n\nCỠ CẢNH VÀ GÓC MÁY CỦA SHOT (skill shot-design) — viết vào prompt đúng độ cao máy, hướng nhìn, tiền cảnh và hậu cảnh của "Shot của ảnh này"; vẫn theo NGÔN NGỮ PHẲNG ở trên:\n${angleRules}`
           : ""),
       text: [
         extra ?? null,
         `Mô tả tài nguyên: ${input.description}`,
         `Khung hình: ${input.frameRatio ? frameRatioForAi(input.frameRatio) : "1:1 (vuông)"}`,
-        input.layer
+        input.thumbnail
+          ? "Loại ảnh: ẢNH CẢNH MẪU — scene, một khung hình hoàn chỉnh của cả shot (mỗi sprite sheet chỉ vẽ MỘT tư thế, không lưới)"
+          : input.layer
           ? `Loại ảnh (người dùng đã chọn): ${input.layer === "cutout" ? "cutout — chỉ chủ thể, tách nền" : "scene — khung hình hoàn chỉnh"}`
           : null,
         input.shot ? `Shot của ảnh này: ${input.shot}` : null,
@@ -172,10 +184,10 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
         preset.length
           ? `ĐÃ GHÉP SẴN ở đầu prompt (KHÔNG viết lại): ${preset.join(" | ")}`
           : null,
-        input.overlays?.length
+        !input.thumbnail && input.overlays?.length
           ? `SẼ GHÉP ĐÈ LÊN ẢNH NÀY lúc dựng (lớp riêng — TUYỆT ĐỐI KHÔNG vẽ vào ảnh này; chỗ của chúng mô tả như mặt trống có thật, và KHÔNG viết "ghép/composite/later/not drawn" trong prompt). KHÔNG LẶP ĐỒ VẬT: mọi đồ vật mà một lớp dưới đây có vẽ (micro, điện thoại, cốc, sổ, ghế người ngồi… — kể cả khi chỉ được nhắc trong ngoặc "vẽ cùng sprite") thì ảnh này KHÔNG vẽ, dù mô tả nơi chốn ở trên có liệt kê nó; mỗi đồ vật chỉ xuất hiện MỘT lần trên màn hình (lỗi V4 cảnh 12–17: nền vẽ micro, sprite người dẫn cũng có micro → hai micro). Ghi rõ trong prompt "no microphone" (hay tên đồ đó) ở phần nền. Chỉ cái bàn người ngồi sau là vẽ đủ trong ảnh này (đủ bề ngang, đúng phối cảnh) khi lớp dưới không vẽ mặt bàn:\n${input.overlays.map((o) => `- ${o}`).join("\n")}`
           : null,
-        input.backdrop
+        !input.thumbnail && input.backdrop
           ? `ẢNH NỀN MÀ ẢNH NÀY SẼ ĐƯỢC GHÉP LÊN (đã/đang được vẽ riêng — vẽ chủ thể KHỚP với nó theo mục GHÉP KHỚP NỀN; KHÔNG vẽ lại nền, KHÔNG viết "ghép/composite/background" trong prompt): ${input.backdrop}${input.area ? `
 Chủ thể chiếm vùng ${input.area} của khung nền (tính theo tỉ lệ khung) — vẽ đúng cỡ và tỉ lệ dài/rộng hợp với vùng đó` : ""}`
           : null,
@@ -213,7 +225,7 @@ Chủ thể chiếm vùng ${input.area} của khung nền (tính theo tỉ lệ 
       result = (await write(`SỬA LẠI: bản trước còn từ ảnh chụp/3D (${words.join(", ")}) làm model ảnh vẽ 3D bóng nhựa. Viết lại theo mục NGÔN NGỮ PHẲNG, giữ nguyên mọi nội dung khác: bỏ các từ đó, dùng tông màu phẳng.`)) ?? result;
     }
     // The user's choice wins; otherwise the AI's, defaulting to a whole frame.
-    const layer: ImageLayer = input.layer ?? (result?.layer === "cutout" ? "cutout" : "scene");
+    const layer: ImageLayer = input.thumbnail ? "scene" : (input.layer ?? (result?.layer === "cutout" ? "cutout" : "scene"));
     return {
       // The locked parts (style, looks, sprite grid) come first by code — the same words in every prompt.
       prompt: assemblePrompt({

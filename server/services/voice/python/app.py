@@ -31,6 +31,8 @@ class SynthesizeRequest(BaseModel):
     sample_path: str | None = None
     preset_voice_id: str | None = None
     language: str = "vi"
+    # Sampling temperature (the line's mood, shared/voice-delivery.ts MOOD_TEMPERATURE); None = the engine's default.
+    temperature: float | None = None
 
 
 @app.get("/health")
@@ -41,7 +43,7 @@ def health():
 @app.post("/synthesize")
 def synthesize(req: SynthesizeRequest):
     try:
-        wav_bytes = synthesize_wav(req.text, req.sample_path, req.preset_voice_id, req.language)
+        wav_bytes = synthesize_wav(req.text, req.sample_path, req.preset_voice_id, req.language, req.temperature)
     except RuntimeError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     return Response(content=wav_bytes, media_type="audio/wav")

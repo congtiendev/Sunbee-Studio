@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { VoiceProfile } from "../../../shared/types.js";
+import { VOICE_MOODS } from "../../../shared/voice-delivery.js";
 import { getDb } from "../../services/db/client.js";
 
 interface VoiceProfileRow {
@@ -11,6 +12,23 @@ interface VoiceProfileRow {
   created_at: string;
   preset_id: string | null;
   preset_voice_id: string | null;
+  mood_voices_json?: string | null;
+}
+
+/** A stored {mood: voice id} map, only known moods and non-empty ids kept. */
+function moodVoicesOf(json: string | null | undefined): VoiceProfile["moodVoices"] {
+  if (!json) return undefined;
+  try {
+    const raw = JSON.parse(json) as Record<string, unknown>;
+    const out: NonNullable<VoiceProfile["moodVoices"]> = {};
+    for (const mood of VOICE_MOODS) {
+      const id = raw[mood];
+      if (mood !== "neutral" && typeof id === "string" && id) out[mood] = id;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function rowToProfile(row: VoiceProfileRow): VoiceProfile {
@@ -22,6 +40,7 @@ function rowToProfile(row: VoiceProfileRow): VoiceProfile {
     presetVoiceId: row.preset_voice_id ?? undefined,
     createdAt: row.created_at,
     presetId: row.preset_id ?? undefined,
+    moodVoices: moodVoicesOf(row.mood_voices_json),
   };
 }
 
@@ -129,6 +148,28 @@ export function deleteVoiceProfile(
 export function renameVoiceProfile(userId: string, id: string, name: string): VoiceProfile | null {
   const result = getDb().prepare("UPDATE voice_profiles SET name = ? WHERE user_id = ? AND id = ?").run(name, userId, id);
   return result.changes > 0 ? getVoiceProfile(userId, id) : null;
+}
+
+/**
+ * Sets which of the user's voices reads each mood for this voice (ids that aren't the user's, or are this voice, are
+ * dropped). Returns the updated voice, or `null` if it isn't this user's.
+ */
+export function setMoodVoices(
+  userId: string,
+  id: string,
+  moods: Record<string, string | null | undefined>,
+): VoiceProfile | null {
+  if (!getVoiceProfile(userId, id)) return null;
+  const kept: Record<string, string> = {};
+  for (const mood of VOICE_MOODS) {
+    const other = moods[mood];
+    if (mood === "neutral" || !other || other === id || !getVoiceProfile(userId, other)) continue;
+    kept[mood] = other;
+  }
+  getDb()
+    .prepare("UPDATE voice_profiles SET mood_voices_json = ? WHERE user_id = ? AND id = ?")
+    .run(Object.keys(kept).length > 0 ? JSON.stringify(kept) : null, userId, id);
+  return getVoiceProfile(userId, id);
 }
 
 /** The key a voice's star is kept under: a voice installed from the catalog shares its catalog entry's star. */

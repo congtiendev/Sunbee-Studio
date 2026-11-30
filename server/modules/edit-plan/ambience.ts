@@ -76,7 +76,7 @@ export async function ambienceFor(caller: Caller, scenes: AmbienceScene[]): Prom
   const ctx = taskContextFor(caller.id);
   if (!hasProviderKey(ctx, "claude")) return { segments: [], missing: false, note: "Chưa có API key Claude để AI chọn âm nền theo nơi chốn." };
   const input = scenes.map((s) => ({ index: s.index, setting: s.setting.slice(0, 300), said: s.said.slice(0, 300) }));
-  const list = options.map((s) => ({ id: s.id, name: s.name, durationSec: s.duration }));
+  const list = options.map((s) => ({ id: s.id, name: s.name, durationSec: s.duration, ...(s.use ? { use: s.use } : {}) }));
   // Cached per scene (where it is, what's said, the recordings to choose from): scenes already built keep theirs,
   // only new or changed ones are asked about.
   // The place-sound rules are read each time; a change to them is a change to every cached answer.

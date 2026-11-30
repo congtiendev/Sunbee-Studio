@@ -3,7 +3,8 @@ import type { User } from "../../../shared/types.js";
 import { DEFAULT_VIDEO_FORMAT, GENRE_DEFAULT_VOICE } from "../../../shared/video-format.js";
 import { installPreset } from "../../services/voice/presets.js";
 import { listSceneResources } from "../assets/repo.js";
-import { generateNarration, listVoiceoverLines, narrationHash } from "../voiceover/narration.js";
+import { thumbnailsOf } from "../../../shared/shot-thumbnail.js";
+import { generateNarration, listVoiceoverLines, sceneVoiceHash } from "../voiceover/narration.js";
 import { getVoiceProfile, listVoiceProfiles } from "../voiceover/repo.js";
 import { getApprovedScenes } from "../../services/db/videos-repo.js";
 import { listEditOps } from "./overrides-repo.js";
@@ -25,7 +26,7 @@ import { loadPlanSetup, type Caller } from "./plan-setup.js";
  * BUMP IT with every change to how a plan is laid out or timed (22/11/2026: V4 kept showing a plan saved before the
  * pace and layout rules changed, because nothing in the fingerprint knew the rules had).
  */
-export const BUILD_RULES_VERSION = 41;
+export const BUILD_RULES_VERSION = 63;
 
 const hash = (value: unknown) => createHash("sha1").update(JSON.stringify(value)).digest("hex").slice(0, 20);
 
@@ -63,7 +64,8 @@ export function buildKeysOf(caller: Caller, videoId: string): BuildKeys {
   const lines = listVoiceoverLines(videoId);
   const scenes: Record<number, string> = {};
   for (const scene of version.scenes) {
-    const ids = new Set(scene.requiredAssets.map((a) => a.id));
+    // With its shots' scene thumbnails: a thumbnail picked or changed lays the scene out again.
+    const ids = new Set([...scene.requiredAssets.map((a) => a.id), ...thumbnailsOf([scene]).map((t) => t.id)]);
     scenes[scene.index] = hash([scene, picks.filter((p) => ids.has(p.assetId)), lines.get(scene.index) ?? null]);
   }
   return {
@@ -118,7 +120,7 @@ export function voiceMissingScenes(caller: Caller, videoId: string, range: { fro
     .filter((scene) => scene.index >= range.fromScene && scene.index <= range.toScene)
     .filter((scene) => {
       const text = scene.narration?.trim() ?? "";
-      return text !== "" && lines.get(scene.index)?.textHash !== narrationHash(text);
+      return text !== "" && lines.get(scene.index)?.textHash !== sceneVoiceHash(scene);
     })
     .map((scene) => scene.index);
 }

@@ -1,16 +1,15 @@
 import type { FeatureModule } from "../types.js";
 import router from "./routes.js";
+import { planDeliveryTask } from "./tasks/plan-delivery.js";
 
 /**
- * Voice library: voices cloned from a sample or picked from the built-in
- * catalog, run through a local TTS sidecar (`server/services/voice/`). Not
- * a pipeline step yet — just the library that will feed a future "Lồng
- * tiếng" step. No AI tasks: synthesis isn't an LLM prompt, so nothing to
- * list in Settings → Prompts.
+ * Voice library: voices cloned from a sample or picked from the built-in catalog (each may name other voices for its
+ * moods), run through a local TTS sidecar (`server/services/voice/`), and a video's narration read aloud. Its one AI
+ * task plans how each scene is read (mood, pace, laugh/sigh cues) — its prompt has its own tab in Settings → Prompts.
  */
 export const voiceoverModule: FeatureModule = {
   key: "voiceover",
   mountPath: "voiceover",
   router,
-  tasks: [],
+  tasks: [planDeliveryTask],
 };

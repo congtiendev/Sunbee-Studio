@@ -72,8 +72,9 @@ void test("a typewriter only for short words typed on a screen: never a title, n
 void test("each step reads its own part of the skill, whole sections only", () => {
   const sound = editSkillRules("sound")!;
   const words = editSkillRules("text")!;
-  assert.ok(sound.includes("Mười loại SFX") && !sound.includes("Typography: phông"));
-  assert.ok(words.includes("Typography: phông") && words.includes("Hiệu ứng theo tình huống") === false || words.includes("Motion: êm, đúng lúc"));
-  assert.ok(sound.includes("Luật nhà Sunbee") && words.includes("Luật nhà Sunbee"));
-  assert.ok(!words.includes("Mười loại SFX"));
+  // (capcut-editing/rules.md: sound reads §2, 7, 8; text §2, 4, 5.)
+  assert.ok(sound.includes("## 7. Chọn âm thanh") && !sound.includes("## 4. Chữ trên hình"));
+  assert.ok(words.includes("## 4. Chữ trên hình") && words.includes("## 5. Chuyển động"));
+  assert.ok(sound.includes("## 2. Số chung của nhà") && words.includes("## 2. Số chung của nhà"));
+  assert.ok(!words.includes("## 7. Chọn âm thanh"));
 });

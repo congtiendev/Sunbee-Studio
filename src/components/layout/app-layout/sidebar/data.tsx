@@ -1,5 +1,4 @@
 import {
-  BoxIcon,
   BrainIcon,
   BrushIcon,
   ChatIcon,
@@ -9,6 +8,7 @@ import {
   GearIcon,
   LayoutGridIcon,
   MicrophoneIcon,
+  PlayIcon,
   SoundIcon,
   SparkIcon,
   UploadIcon,
@@ -41,6 +41,7 @@ export const navSections: NavSection[] = [
         icon: <ChatIcon className="size-6" />,
         key: "threadsVideo",
         path: paths.threadsVideo,
+        activePaths: [paths.threadsVideoMake],
       },
     ],
   },
@@ -73,6 +74,11 @@ export const navSections: NavSection[] = [
         path: paths.libraryImageTools,
       },
       {
+        icon: <PlayIcon className="size-6" />,
+        key: "swarmTest",
+        path: paths.librarySwarmTest,
+      },
+      {
         icon: <MicrophoneIcon className="size-6" />,
         key: "voices",
         path: paths.libraryVoices,
@@ -100,36 +106,4 @@ export const navSections: NavSection[] = [
       },
     ],
   },
-  // Template demo pages stay routable but only show up while developing.
-  ...(import.meta.env.DEV
-    ? [
-        {
-          key: "dev",
-          items: [
-            {
-              key: "templateDemos",
-              icon: <BoxIcon className="size-6" />,
-              subItems: [
-                { key: "userProfile", path: "/profile" },
-                { key: "calendar", path: "/calendar" },
-                { key: "formElements", path: "/form-elements" },
-                { key: "basicTables", path: "/basic-tables" },
-                { key: "blankPage", path: "/blank" },
-                { key: "error404", path: "/error-404" },
-                { key: "lineChart", path: "/line-chart" },
-                { key: "barChart", path: "/bar-chart" },
-                { key: "alerts", path: "/alerts" },
-                { key: "avatar", path: "/avatars" },
-                { key: "badge", path: "/badge" },
-                { key: "buttons", path: "/buttons" },
-                { key: "images", path: "/images" },
-                { key: "videos", path: "/videos" },
-                { key: "signIn", path: "/signin" },
-                { key: "signUp", path: "/signup" },
-              ],
-            },
-          ],
-        },
-      ]
-    : []),
 ];

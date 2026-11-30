@@ -178,6 +178,7 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
       // Applied by the builder while it lays the shots out.
       case "shot.drop":
       case "layer.box":
+      case "layer.flip":
       case "layer.drop":
         continue;
     }

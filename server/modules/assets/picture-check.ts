@@ -21,6 +21,8 @@ import { firstAvailableProvider, promptOf, runTask, taskContextFor } from "../..
 import { logger } from "../../services/logger.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { loadPlanSetup } from "../edit-plan/plan-setup.js";
+import { approvedScenesOf } from "../edit-plan/build-inputs.js";
+import { redoMarksOf } from "../edit-plan/review/redo-marks-repo.js";
 import { gridFromDescription, isSpriteSheet, sheetGridInImage, type SpriteGrid } from "../edit-plan/sprites.js";
 import { probeMedia } from "../../services/capcut/probe.js";
 import { setCharacterRoster } from "../script/repo.js";
@@ -31,7 +33,9 @@ import {
   savePictureChecks,
   type PictureCheckRow,
 } from "./picture-checks-repo.js";
+import { beginLiveCheck, type LiveCheck } from "./picture-check-live.js";
 import { checkLooksTask, checkPicturesTask, type PictureToCheck } from "./tasks/check-pictures.js";
+import { pickedThumbnails } from "./thumbnails.js";
 
 /**
  * Every picked picture compared with what it was meant to show (V4 24/11/2026, user: "cảnh 1-5 rất phi logic mà bạn vẫn
@@ -286,11 +290,36 @@ async function runCheck(
   range: { fromScene?: number; toScene?: number } = {},
   report?: (label: string) => void,
 ): Promise<PictureCheckResponse> {
+  const live = beginLiveCheck(videoId);
+  try {
+    return await checkWith(caller, videoId, range, live, report);
+  } finally {
+    live.finish();
+  }
+}
+
+/** The picture as the page shows it in the live check. */
+const livePicture = (p: Picked) => ({ assetId: p.asset.id, imageUrl: p.pick.candidate.previewUrl ?? p.pick.candidate.url, label: labelOf(p) });
+
+async function checkWith(
+  caller: Caller,
+  videoId: string,
+  range: { fromScene?: number; toScene?: number },
+  live: LiveCheck,
+  report?: (label: string) => void,
+): Promise<PictureCheckResponse> {
   const { version, scenes } = scenesIn(caller, videoId, range);
   const ctx = taskContextFor(caller.id);
   const provider = firstAvailableProvider(ctx, "claude");
   if (!provider) throw new Error("Cần thiết lập API key (Anthropic hoặc OpenAI) để AI kiểm ảnh.");
-  const pictures = pickedPictures(caller, videoId, scenes);
+  // Scenes the user approved (and unchanged since) are not looked at again (user 26/11/2026: "cảnh nào đã duyệt thì
+  // không quét lại lỗi"); their pictures still stand beside the others when a character's looks are compared.
+  const approved = approvedScenesOf(caller, videoId);
+  // Nor a picture whose line the user marked done or skipped while it is still the picture picked (user 26/11/2026:
+  // "đánh dấu bỏ qua hoặc đã sửa thì không quét lại lỗi đó nữa") — a mark holds the picked picture in its key.
+  const marks = redoMarksOf(videoId);
+  const marked = (p: Picked) => marks.has(`check|${p.asset.id}|${p.pick.candidate.previewUrl ?? p.pick.candidate.url}`);
+  const pictures = pickedPictures(caller, videoId, scenes.filter((s) => !approved.has(s.index))).filter((p) => !marked(p));
   const everyPicture = pickedPictures(caller, videoId, version.scenes);
   await noteSeenSheets(everyPicture);
   const roster = [...(version.characterRoster ?? []), ...(version.objectRoster ?? [])];
@@ -308,6 +337,9 @@ async function runCheck(
     return images.get(p.asset.id) ?? null;
   };
   let calls = 0;
+  // The scene thumbnails of the shots (28/11/2026): each scene's pictures are compared with them too.
+  const thumbnails = [...pickedThumbnails(caller, new Map(listSceneResources(videoId).map((r) => [r.assetId, r])), scenes).values()];
+  const thumbnailsOfScene = (index: number) => thumbnails.filter((t) => t.sceneIndex === index);
 
   // 1. Each scene: its pictures against their words, the roster and the story.
   const byScene = new Map<number, Picked[]>();
@@ -321,7 +353,16 @@ async function runCheck(
     // A picture seen to be a sheet is looked at again once, told so (its old verdict judged 12 figures at once).
     const inputKey = (p: Picked) => {
       const seen = seenSheetOf(p);
-      const parts = [CHECK_VERSION, scenePrompt, story, rosterLines, p.pickKey, mine.map((m) => m.pickKey)];
+      const parts = [
+        CHECK_VERSION,
+        scenePrompt,
+        story,
+        rosterLines,
+        p.pickKey,
+        mine.map((m) => m.pickKey),
+        // Only a scene with thumbnails gets a new key (the others keep their results: no new AI look).
+        ...(thumbnailsOfScene(index).length ? [thumbnailsOfScene(index).map((t) => t.url)] : []),
+      ];
       return seen ? hash(...parts, `sheet:${seen.cols}x${seen.rows}`) : hash(...parts);
     };
     const fresh = mine.every((p) => {
@@ -331,8 +372,10 @@ async function runCheck(
     return { index, mine, story, rosterLines, inputKey, fresh };
   });
   const toCheck = sceneJobs.filter((j) => !j.fresh);
+  live.scenes(toCheck.map((job) => ({ index: job.index, pictures: job.mine.map(livePicture) })));
   let done = 0;
   await inBatches(toCheck, PARALLEL, async (job) => {
+    live.sceneStarted(job.index);
     const sent: PictureToCheck[] = [];
     const pickedOf = new Map<string, Picked>();
     for (const p of job.mine) {
@@ -341,14 +384,33 @@ async function runCheck(
       sent.push({ id: p.asset.id, label: labelOf(p), description: p.asset.description, image });
       pickedOf.set(p.asset.id, p);
     }
-    if (sent.length === 0) return;
+    if (sent.length === 0) {
+      live.sceneDone(job.index, new Set());
+      return;
+    }
+    const shots = new Set(job.mine.map((p) => p.asset.shot));
+    const thumbs = (
+      await Promise.all(
+        thumbnailsOfScene(job.index)
+          .filter((t) => shots.has(t.shotOrder))
+          .map(async (t) => ({ shot: t.shotOrder, image: await fileDataUrl(t.path, t.fileId, PICTURE_PX) })),
+      )
+    ).filter((t): t is { shot: number; image: string } => Boolean(t.image));
     calls += 1;
     const verdicts = await runTask(
       checkPicturesTask,
-      { sceneIndex: job.index, story: job.story, roster: job.rosterLines, pictures: sent, provider },
+      {
+        sceneIndex: job.index,
+        story: job.story,
+        roster: job.rosterLines,
+        pictures: sent,
+        ...(thumbs.length ? { thumbnails: thumbs } : {}),
+        provider,
+      },
       ctx,
     );
     const byId = new Map(verdicts.map((v) => [v.id, v]));
+    live.sceneDone(job.index, new Set(verdicts.filter((v) => v.problems.length === 0).map((v) => v.id)));
     savePictureChecks(
       sent
         .filter((s) => byId.has(s.id))
@@ -408,7 +470,9 @@ async function runCheck(
       if (sent.filter((x) => x.id !== REFERENCE_ID).length < 2) continue;
       report?.(`So dáng vẻ ${name} qua ${sent.length} ảnh`);
       calls += 1;
+      live.lookStarted(name, [...firstOfFile.values()].map(livePicture));
       const verdict = await runTask(checkLooksTask, { name, object: objects.has(name), look: lookOf.get(name) ?? "", pictures: sent, provider }, ctx);
+      live.lookDone(name, new Set(verdict.differs.map((d) => d.id)));
       const problemOf = new Map<string, string[]>();
       for (const d of verdict.differs) {
         const fileId = everyPicture.find((p) => p.asset.id === d.id)?.fileId;
@@ -433,6 +497,7 @@ async function runCheck(
     }
   }
   // 3. A character with no reference picture yet gets one: their clearest picture that matches the others.
+  live.references();
   const characters = await lockReferencePictures(caller, videoId, version.id, everyPicture);
   logger.info("picture check", { videoId, pictures: pictures.length, calls });
   return summary(pictures, listPictureChecks(videoId), characters, earlierPicksOf(videoId), calls);
@@ -581,7 +646,9 @@ export function applyRosterLook(caller: Caller, videoId: string, name: string): 
 /** Lines for step 3's list of pictures to make again: the pictures picked now that the check found wrong. */
 export function pictureCheckProblems(caller: Caller, videoId: string): PictureCheckItem[] {
   try {
-    return storedPictureChecks(caller, videoId).items;
+    // Not the approved scenes' (they are not looked at again, and their old findings are not raised again).
+    const approved = approvedScenesOf(caller, videoId);
+    return storedPictureChecks(caller, videoId).items.filter((item) => !approved.has(item.sceneIndex));
   } catch {
     return [];
   }

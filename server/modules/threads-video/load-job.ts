@@ -24,7 +24,10 @@ import {
   noteTrend,
   savePosts,
   touchTopicCrawled,
+  dropPostsUnderBar,
+  postsWithDoubtfulCounts,
 } from "./repo.js";
+import { refreshPost } from "./refresh.js";
 
 /**
  * "Load more posts": reads new viral posts from Threads in the background and files them under their topics. A run is
@@ -32,7 +35,9 @@ import {
  * or one topic's own hashtags and phrases. Progress lives in memory, one run per user; the page asks for it.
  */
 const jobs = new Map<string, ThreadsLoadStatus>();
-registerBusyCounter(() => [...jobs.values()].filter((job) => job.running).length);
+registerBusyCounter(
+  () => [...jobs.values()].filter((job) => job.running).length,
+);
 
 export function loadStatus(userId: string): ThreadsLoadStatus {
   const job = jobs.get(userId);
@@ -232,6 +237,8 @@ export function startLoad(
 
   void (async () => {
     try {
+      // Posts under the bar of hearts (kept from before it, or read again lower) leave before new ones come.
+      dropPostsUnderBar(userId);
       let result: ThreadsLoadResult;
       if (topicId) {
         result = await runTopic(userId, topicId, want, report);
@@ -256,6 +263,23 @@ export function startLoad(
           }
         }
       }
+      // Counts that can't be right are read again from the post's own page, then the bar applies to what was read.
+      const doubtful = postsWithDoubtfulCounts(
+        userId,
+        status.startedAt ?? new Date(0).toISOString(),
+      );
+      for (const [i, id] of doubtful.slice(0, 10).entries()) {
+        report({
+          step: `Đọc lại số tim bị nghi sai (${i + 1}/${Math.min(10, doubtful.length)})…`,
+        });
+        await refreshPost(userId, id).catch((err: unknown) =>
+          logger.warn("threads recount failed", {
+            id,
+            error: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      }
+      if (doubtful.length > 0) dropPostsUnderBar(userId);
       report({
         running: false,
         step: undefined,

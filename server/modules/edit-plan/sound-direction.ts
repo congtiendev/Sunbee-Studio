@@ -57,7 +57,14 @@ export async function soundPicksFor(
   const ctx = taskContextFor(caller.id);
   const provider = "claude" as const;
   if (!hasProviderKey(ctx, provider)) return empty("Chưa có API key Claude để AI chọn âm thanh — dùng quy tắc theo nghĩa.");
-  const options = sounds.map((s) => ({ id: s.id, name: s.name, meanings: s.meanings, activeMs: s.activeMs, tone: toneOf(s) }));
+  const options = sounds.map((s) => ({
+    id: s.id,
+    name: s.name,
+    meanings: s.meanings,
+    activeMs: s.activeMs,
+    tone: toneOf(s),
+    ...(s.use ? { use: s.use } : {}),
+  }));
   const meanings = Object.entries(SOUND_MEANINGS).map(([key, m]) => ({ key, vi: m.vi }));
   // The moments grouped by scene; each group is keyed as the AI sees it, but by position in the scene and time
   // from the scene's start — so a scene keeps its sounds when the scenes before it change length.

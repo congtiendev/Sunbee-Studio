@@ -1192,6 +1192,161 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 57,
+    name: "video_swarm_scenes",
+    up: (db) => {
+      // Step 3's "Bầy con trỏ": the scenes (JSON array of scene numbers) where a flock of cursors flies over the
+      // picture at the start. NULL / empty = off.
+      db.exec(`ALTER TABLE videos ADD COLUMN swarm_scenes_json TEXT;`);
+    },
+  },
+  {
+    id: 58,
+    name: "video_script_choices",
+    up: (db) => {
+      // Step 1's picks for this video's script (AI vendor, model, effort, language) as JSON, so a reload shows what
+      // the script was written with instead of the defaults. NULL = nothing picked yet.
+      db.exec(`ALTER TABLE videos ADD COLUMN script_choices_json TEXT;`);
+    },
+  },
+  {
+    id: 59,
+    name: "picture_redo_marks",
+    up: (db) => {
+      // Step 3's list of pictures to make again: the user marked a line done ("đã xử lý") or skipped ("bỏ qua"). The
+      // key names the line AND the picture picked then, so a new picture brings the line back.
+      db.exec(`
+        CREATE TABLE picture_redo_marks (
+          video_id TEXT NOT NULL,
+          mark_key TEXT NOT NULL,
+          status TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, mark_key)
+        );
+      `);
+    },
+  },
+  {
+    id: 60,
+    name: "threads_videos",
+    up: (db) => {
+      // "Threads → Video": a video being made from a saved post. Its cards (screenshots of the post and the parts and
+      // comments picked for it, with the words on each) are a JSON array; the later steps add their own columns.
+      db.exec(`
+        CREATE TABLE threads_videos (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          post_id TEXT NOT NULL,
+          mode TEXT NOT NULL DEFAULT 'screenshot',
+          status TEXT NOT NULL DEFAULT 'draft',
+          length_seconds INTEGER NOT NULL DEFAULT 60,
+          cards_json TEXT NOT NULL DEFAULT '[]',
+          captured_at TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_threads_videos_user_post ON threads_videos (user_id, post_id);
+      `);
+    },
+  },
+  {
+    id: 61,
+    name: "threads_video_card_width",
+    up: (db) => {
+      // The width every card of a Threads video has, in per cent of the 9:16 picture (the cards' own places are in
+      // cards_json). 90 is what the sample video does.
+      db.exec(`ALTER TABLE threads_videos ADD COLUMN card_width REAL NOT NULL DEFAULT 90;`);
+    },
+  },
+  {
+    id: 62,
+    name: "threads_post_avatar",
+    up: (db) => {
+      // The author's profile picture (a link, or a copy kept on this computer), read together with the post.
+      db.exec(`ALTER TABLE threads_posts ADD COLUMN avatar_url TEXT;`);
+    },
+  },
+  {
+    id: 63,
+    name: "threads_post_media",
+    up: (db) => {
+      // The post's pictures and videos as a JSON array ({ kind, url, src }); image_urls_json keeps the stills.
+      db.exec(`ALTER TABLE threads_posts ADD COLUMN media_json TEXT;`);
+    },
+  },
+  {
+    id: 64,
+    name: "ai_queue",
+    up: (db) => {
+      // The AI calls waiting for Claude Desktop (Settings → AI source = "desktop"): a task puts its request here instead of
+      // calling the API, the MCP tools hand it to Claude Desktop and take the answer back (server/services/ai/queue-repo.ts).
+      db.exec(`
+        CREATE TABLE ai_queue (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id),
+          kind TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          request_json TEXT NOT NULL,
+          result_text TEXT,
+          error TEXT,
+          model_used TEXT,
+          created_at TEXT NOT NULL,
+          claimed_at TEXT,
+          done_at TEXT
+        );
+        CREATE INDEX idx_ai_queue_user_status ON ai_queue(user_id, status, created_at);
+      `);
+    },
+  },
+  {
+    id: 65,
+    name: "threads_video_build",
+    up: (db) => {
+      // What the user chose for a Threads video (voice, backdrop, memes, closing) and the last video built from it.
+      db.exec(`
+        ALTER TABLE threads_videos ADD COLUMN settings_json TEXT;
+        ALTER TABLE threads_videos ADD COLUMN result_json TEXT;
+      `);
+    },
+  },
+  {
+    id: 66,
+    name: "ai_queue_owner",
+    up: (db) => {
+      // The process that is waiting for a queued request: a server starting up cancels only the requests of processes that
+      // are gone (another server on the same data — dev and prod, a build on a second port — keeps its own).
+      db.exec(`ALTER TABLE ai_queue ADD COLUMN owner_pid INTEGER;`);
+    },
+  },
+  {
+    id: 67,
+    name: "build_scores",
+    up: (db) => {
+      // A score per build (plan "tối ưu quy trình", giai đoạn 6): golden frames matched, open faults per step, rules
+      // fighting — so a build is seen to be better or worse than the last, and a worse one is not handed over silently.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS build_scores (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL,
+          rules_version INTEGER NOT NULL,
+          built_at TEXT NOT NULL,
+          metrics_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS build_scores_video ON build_scores (video_id, built_at);
+      `);
+    },
+  },
+  {
+    id: 68,
+    name: "voice_mood_voices",
+    up: (db) => {
+      // A voice's mood variants (30/11/2026): {mood: another voice profile id} — a line planned "excited" is read by the
+      // voice cloned from an excited sample (VieNeu takes its way of reading from the sample).
+      db.exec(`ALTER TABLE voice_profiles ADD COLUMN mood_voices_json TEXT;`);
+    },
+  },
 ];
 
 export function runNumberedMigrations(db: Database.Database): void {

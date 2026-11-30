@@ -12,11 +12,13 @@ export const paths = {
   projectDetail: "/projects/detail",
   studio: "/studio",
   threadsVideo: "/threads-video",
+  threadsVideoMake: "/threads-video/make",
   libraryMedia: "/library/media",
   libraryDocuments: "/library/documents",
   librarySkills: "/library/skills",
   libraryTraining: "/library/training",
   libraryImageTools: "/library/image-tools",
+  librarySwarmTest: "/library/swarm-test",
   libraryVoices: "/library/voices",
   librarySoundEffects: "/library/sound-effects",
   settings: "/settings",
@@ -39,6 +41,8 @@ export const pathParams = {
   redoReplan: "redoReplan",
   /** On the image tools page: the picture (file id) to open. */
   fileId: "file",
+  /** On the Threads video page: the kept post (its id) a video is made from. */
+  postId: "post",
 } as const;
 
 /** The image tools page, optionally on a picture. */
@@ -68,4 +72,11 @@ export function trainingUrl(
   if (options.videoId) query.set(pathParams.videoId, options.videoId);
   const qs = query.toString();
   return qs ? `${paths.libraryTraining}?${qs}` : paths.libraryTraining;
+}
+
+/** The page that makes a video from one kept Threads post, optionally on a step (`ThreadsMakeStepKey`). */
+export function threadsVideoMakeUrl(postId: string, step?: string): string {
+  const query = new URLSearchParams({ [pathParams.postId]: postId });
+  if (step) query.set(pathParams.step, step);
+  return `${paths.threadsVideoMake}?${query.toString()}`;
 }

@@ -2,8 +2,10 @@ import { Sidebar, SidebarContent, useSidebar } from "@/components/ui/sidebar";
 import { useAuth } from "@/contexts";
 import { useState } from "react";
 import { useLocation } from "react-router";
+import { cn } from "@/utils";
 import { navSections } from "@/components/layout/app-layout/sidebar/data";
 import AppSidebarHeader from "@/components/layout/app-layout/sidebar/sidebar-header";
+import AppSidebarFooter from "@/components/layout/app-layout/sidebar/sidebar-footer";
 import SidebarNavGroup from "@/components/layout/app-layout/sidebar/sidebar-nav-group";
 import {
   isNavPathActive,
@@ -66,11 +68,12 @@ export default function AppSidebar() {
 
       <SidebarContent className="overflow-y-auto px-5 duration-300 ease-linear">
         <nav className="mb-6">
-          <div className="flex flex-col gap-4">
-            {sections.map((section) => (
+          <div className={cn("flex flex-col", showContent ? "gap-4" : "gap-3")}>
+            {sections.map((section, i) => (
               <SidebarNavGroup
                 key={section.key}
                 section={section}
+                first={i === 0}
                 openSubmenu={openSubmenu}
                 showContent={showContent}
                 pathname={pathname}
@@ -80,6 +83,7 @@ export default function AppSidebar() {
           </div>
         </nav>
       </SidebarContent>
+      <AppSidebarFooter showContent={showContent} />
     </Sidebar>
   );
 }

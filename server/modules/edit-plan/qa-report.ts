@@ -8,6 +8,7 @@ const OWNER: Record<EditPlanDiagnostic["owner"], string> = {
   "scene-prompt": "Phân cảnh (prompt chia cảnh)",
   "image-prompt": "Prompt ảnh",
   asset: "Ảnh / tài nguyên",
+  script: "Kịch bản",
 };
 const SEVERITY: Record<EditPlanDiagnostic["severity"], string> = { error: "Lỗi", warning: "Cảnh báo", info: "Ghi chú" };
 

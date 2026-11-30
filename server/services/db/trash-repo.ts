@@ -135,6 +135,22 @@ export function restoreTrashItem(
   return true;
 }
 
+/** The tables counted on their own in a purge's result (deleted first, by name). */
+const COUNTED_TABLES = new Set(["script_analyses", "scene_resources", "asset_prompts"]);
+
+/** The tables, besides those counted, that keep rows of one video (a `video_id` column). */
+function videoTables(db: ReturnType<typeof getDb>): string[] {
+  const tables = (
+    db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).all() as { name: string }[]
+  ).map((row) => row.name);
+  return tables.filter(
+    (table) =>
+      table !== "videos" &&
+      !COUNTED_TABLES.has(table) &&
+      (db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).some((column) => column.name === "video_id"),
+  );
+}
+
 function purgeVideoRows(
   db: ReturnType<typeof getDb>,
   videoId: string,
@@ -149,6 +165,11 @@ function purgeVideoRows(
   result.assetPrompts += db
     .prepare(`DELETE FROM asset_prompts WHERE video_id = ?`)
     .run(videoId).changes;
+  // Every other table of the video's own rows (voice lines, picture checks, hand edits, review issues, pick
+  // history…): found from the schema, so a table added later can't leave the video undeletable (voiceover_lines'
+  // foreign key made "Xoá vĩnh viễn" fail, 26/11/2026) nor leave rows behind.
+  for (const table of videoTables(db))
+    db.prepare(`DELETE FROM "${table}" WHERE video_id = ?`).run(videoId);
   db.prepare(`DELETE FROM videos WHERE id = ?`).run(videoId);
   result.videos += 1;
 }

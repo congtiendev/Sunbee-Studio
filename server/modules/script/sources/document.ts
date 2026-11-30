@@ -8,6 +8,7 @@ import {
 } from "../../../services/ai/task.js";
 import type { Caller } from "../../../services/skills/skills.js";
 import { loadScriptContext, videoGenreWordsFor, visualStyleFor } from "../context-loader.js";
+import { announceSources } from "../live-sources.js";
 import { writeLongEnough } from "../spoken-length.js";
 import { scriptFromDocumentTask } from "../tasks/from-document.js";
 
@@ -41,6 +42,16 @@ export async function writeScriptFromDocuments(
     (doc) => !sourceIds.has(doc.id),
   );
 
+  const videoGenre = videoGenreWordsFor(caller, req.videoId);
+  announceSources({
+    own: req.brief?.trim()
+      ? { kind: "brief", detail: req.brief.trim() }
+      : { kind: "documents", detail: documents.map((doc) => doc.title).join(" · ") },
+    context: { ...context, documents: [...documents, ...(context.documents ?? [])] },
+    targetDurationSec: req.targetDurationSec,
+    videoGenre,
+  });
+
   const scriptText = await writeLongEnough(req.targetDurationSec, (lengthNote) =>
     runTask(
       scriptFromDocumentTask,
@@ -53,7 +64,7 @@ export async function writeScriptFromDocuments(
         model: req.model,
         effort: req.effort,
         context,
-        videoGenre: videoGenreWordsFor(caller, req.videoId),
+        videoGenre,
         visualStyle: visualStyleFor(caller, req.videoId),
         ...(lengthNote ? { lengthNote } : {}),
       },

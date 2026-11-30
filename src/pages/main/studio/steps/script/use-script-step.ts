@@ -12,6 +12,7 @@ import type {
   RecurringObject,
   ScriptAnalysisRecord,
   ScriptAnalyzeResult,
+  ScriptChoices,
   ScriptScene,
   ScriptSourceType,
   StyleTemplate,
@@ -26,7 +27,11 @@ export const BY_GENRE = "__genre__";
 
 /** A picker's value as the request field: absent = by genre, "" = none, else the skill id. */
 export function skillField(selected: string): string | undefined {
-  return selected === BY_GENRE ? undefined : selected === NO_TEMPLATE ? "" : selected;
+  return selected === BY_GENRE
+    ? undefined
+    : selected === NO_TEMPLATE
+      ? ""
+      : selected;
 }
 
 /** A saved version's skill as a picker value (absent = it was by genre, "" = none). */
@@ -91,8 +96,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     let active = true;
     void apiClient.settings.get().then((settings) => {
       if (!active) return;
-      if (settings.scriptDocumentDurationSec) setTargetDurationSec(settings.scriptDocumentDurationSec);
-      if (settings.scriptIdeaDurationSec) setIdeaDurationSec(settings.scriptIdeaDurationSec);
+      if (settings.scriptDocumentDurationSec)
+        setTargetDurationSec(settings.scriptDocumentDurationSec);
+      if (settings.scriptIdeaDurationSec)
+        setIdeaDurationSec(settings.scriptIdeaDurationSec);
       if (settings.scriptDocumentBrief) setBrief(settings.scriptDocumentBrief);
       if (settings.scriptIdeaText) setIdea(settings.scriptIdeaText);
       setDraftSettingsLoaded(true);
@@ -104,7 +111,10 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   useEffect(() => {
     if (!draftSettingsLoaded) return;
     const id = setTimeout(
-      () => void apiClient.settings.set({ scriptDocumentDurationSec: targetDurationSec }),
+      () =>
+        void apiClient.settings.set({
+          scriptDocumentDurationSec: targetDurationSec,
+        }),
       800,
     );
     return () => clearTimeout(id);
@@ -112,27 +122,38 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   useEffect(() => {
     if (!draftSettingsLoaded) return;
     const id = setTimeout(
-      () => void apiClient.settings.set({ scriptIdeaDurationSec: ideaDurationSec }),
+      () =>
+        void apiClient.settings.set({ scriptIdeaDurationSec: ideaDurationSec }),
       800,
     );
     return () => clearTimeout(id);
   }, [ideaDurationSec, draftSettingsLoaded]);
   useEffect(() => {
     if (!draftSettingsLoaded) return;
-    const id = setTimeout(() => void apiClient.settings.set({ scriptDocumentBrief: brief }), 800);
+    const id = setTimeout(
+      () => void apiClient.settings.set({ scriptDocumentBrief: brief }),
+      800,
+    );
     return () => clearTimeout(id);
   }, [brief, draftSettingsLoaded]);
   useEffect(() => {
     if (!draftSettingsLoaded) return;
-    const id = setTimeout(() => void apiClient.settings.set({ scriptIdeaText: idea }), 800);
+    const id = setTimeout(
+      () => void apiClient.settings.set({ scriptIdeaText: idea }),
+      800,
+    );
     return () => clearTimeout(id);
   }, [idea, draftSettingsLoaded]);
   // Source "template": the analyzed version to model, the new topic, optional facts.
-  const [templateVersionId, setTemplateVersionId] = useState<string | null>(null);
+  const [templateVersionId, setTemplateVersionId] = useState<string | null>(
+    null,
+  );
   const [topic, setTopic] = useState("");
   const [templateDocumentIds, setTemplateDocumentIds] = useState<string[]>([]);
   /** null → same length as the template. */
-  const [templateDurationSec, setTemplateDurationSec] = useState<number | null>(null);
+  const [templateDurationSec, setTemplateDurationSec] = useState<number | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<
     | (ScriptAnalyzeResult & {
@@ -145,17 +166,39 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   const [selectedTemplateId, setSelectedTemplateId] = useState(BY_GENRE);
   // Type "editing" skills: shot/cut/pacing methodology applied to the
   // scene-breakdown (analyze) step, independent of the writing skill above.
-  const [editingStyleTemplates, setEditingStyleTemplates] = useState<StyleTemplate[]>([]);
-  const [selectedEditingStyleId, setSelectedEditingStyleId] = useState(BY_GENRE);
+  const [editingStyleTemplates, setEditingStyleTemplates] = useState<
+    StyleTemplate[]
+  >([]);
+  const [selectedEditingStyleId, setSelectedEditingStyleId] =
+    useState(BY_GENRE);
   // The video's format and genre: which skills its genre brings (shown in the pickers, used by default).
-  const [videoKind, setVideoKind] = useState<Pick<VideoSummary, "videoFormat" | "videoGenre"> | null>(null);
+  const [videoKind, setVideoKind] = useState<Pick<
+    VideoSummary,
+    "videoFormat" | "videoGenre"
+  > | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const genreScriptSkill = useMemo(
-    () => (videoKind ? pickGenreSkill(styleTemplates, "script", videoKind.videoFormat, videoKind.videoGenre) : null),
+    () =>
+      videoKind
+        ? pickGenreSkill(
+            styleTemplates,
+            "script",
+            videoKind.videoFormat,
+            videoKind.videoGenre,
+          )
+        : null,
     [styleTemplates, videoKind],
   );
   const genreEditingSkill = useMemo(
-    () => (videoKind ? pickGenreSkill(editingStyleTemplates, "editing", videoKind.videoFormat, videoKind.videoGenre) : null),
+    () =>
+      videoKind
+        ? pickGenreSkill(
+            editingStyleTemplates,
+            "editing",
+            videoKind.videoFormat,
+            videoKind.videoGenre,
+          )
+        : null,
     [editingStyleTemplates, videoKind],
   );
   const [frames, setFrames] = useState<string[]>([]);
@@ -175,12 +218,54 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   const [savingText, setSavingText] = useState(false);
   const [noSpeechHint, setNoSpeechHint] = useState(false);
   const [aiDescribed, setAiDescribed] = useState(false);
-  const [describeProvider, setDescribeProvider] = useState<AnalyzeProvider>("claude");
-  const [describeModel, setDescribeModel] = useState<string>(defaultModelFor("claude"));
+  const [describeProvider, setDescribeProvider] =
+    useState<AnalyzeProvider>("claude");
+  const [describeModel, setDescribeModel] = useState<string>(
+    defaultModelFor("claude"),
+  );
   // Writing a script (from an idea, documents or a template video) — the strongest model, like the analysis.
   const [writeProvider, setWriteProvider] = useState<AnalyzeProvider>("claude");
-  const [writeModel, setWriteModel] = useState<string>(writingModelFor("claude"));
+  const [writeModel, setWriteModel] = useState<string>(
+    writingModelFor("claude"),
+  );
   const [scriptLanguage, setScriptLanguage] = useState<ScriptLanguage>("vi");
+  // The picks above belong to this video: restored once loaded, saved when the user changes one.
+  const [choicesLoaded, setChoicesLoaded] = useState(false);
+  const savedChoices = useRef("");
+  useEffect(() => {
+    if (!choicesLoaded) return;
+    const choices: ScriptChoices = {
+      writeProvider,
+      writeModel,
+      provider,
+      model,
+      effort,
+      language: scriptLanguage,
+    };
+    const json = JSON.stringify(choices);
+    // The first look after loading is what was loaded (or the defaults): only a change is saved.
+    if (savedChoices.current === "") {
+      savedChoices.current = json;
+      return;
+    }
+    if (json === savedChoices.current) return;
+    const id = setTimeout(() => {
+      savedChoices.current = json;
+      void apiClient.videos
+        .update(videoId, { scriptChoices: choices })
+        .catch(() => undefined);
+    }, 500);
+    return () => clearTimeout(id);
+  }, [
+    choicesLoaded,
+    writeProvider,
+    writeModel,
+    provider,
+    model,
+    effort,
+    scriptLanguage,
+    videoId,
+  ]);
   // Bumped whenever a new analysis result is loaded, so result sections can reset local state.
   const [resultKey, setResultKey] = useState(0);
   // Whether the loaded result is a user-approved version (a skill example candidate).
@@ -188,11 +273,20 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   const [approving, setApproving] = useState(false);
   // The analyzed version the shown scenes belong to (`currentVersionId` moves
   // to a new draft once the text is edited; the scenes stay this version's).
-  const [resultVersion, setResultVersion] = useState<{ id: string; scriptText: string } | null>(null);
+  const [resultVersion, setResultVersion] = useState<{
+    id: string;
+    scriptText: string;
+  } | null>(null);
   const [extractingNarration, setExtractingNarration] = useState(false);
   const [planningEdit, setPlanningEdit] = useState(false);
 
-  const busy = fetching || transcribing || writing || analyzing || extractingNarration || planningEdit;
+  const busy =
+    fetching ||
+    transcribing ||
+    writing ||
+    analyzing ||
+    extractingNarration ||
+    planningEdit;
 
   // Seconds elapsed since the current AI call started — shown so a long
   // fetch/analysis doesn't look stalled.
@@ -232,7 +326,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
       .list()
       .then((templates) => {
         // Image-type skills apply to the Assets step, not script writing.
-        setStyleTemplates(templates.filter((t) => (t.type ?? "script") === "script"));
+        setStyleTemplates(
+          templates.filter((t) => (t.type ?? "script") === "script"),
+        );
         setEditingStyleTemplates(templates.filter((t) => t.type === "editing"));
       })
       .catch(() => {
@@ -242,15 +338,17 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
   useEffect(() => {
     let active = true;
     void refreshTemplates();
-    apiClient.videos
-      .get(videoId)
-      .then((video) => active && setVideoKind({ videoFormat: video.videoFormat, videoGenre: video.videoGenre }))
-      .catch(() => {
-        // Without it the pickers just don't name the genre's skill.
-      });
-    apiClient.settings
-      .get()
-      .then((settings) => {
+    const videoRequest = apiClient.videos.get(videoId).catch(() => null);
+    void videoRequest.then((video) => {
+      // Without it the pickers just don't name the genre's skill.
+      if (active && video)
+        setVideoKind({
+          videoFormat: video.videoFormat,
+          videoGenre: video.videoGenre,
+        });
+    });
+    void Promise.all([videoRequest, apiClient.settings.get()])
+      .then(([video, settings]) => {
         if (!active) return;
         setAvailableProviders({
           openai: Boolean(settings.openaiApiKey),
@@ -260,9 +358,22 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
         // actually configured if only one of them is.
         if (!settings.anthropicApiKey && settings.openaiApiKey) {
           changeProvider("openai");
+          changeWriteProvider("openai");
         } else if (!settings.openaiApiKey && settings.anthropicApiKey) {
           changeProvider("claude");
+          changeWriteProvider("claude");
         }
+        // What was picked for this video's script before (model, vendor, effort, language) comes back after a reload.
+        const picked = video?.scriptChoices;
+        if (picked) {
+          if (picked.writeProvider) setWriteProvider(picked.writeProvider);
+          if (picked.writeModel) setWriteModel(picked.writeModel);
+          if (picked.provider) setProvider(picked.provider);
+          if (picked.model) setModel(picked.model);
+          if (picked.effort) setEffort(picked.effort);
+          if (picked.language) setScriptLanguage(picked.language);
+        }
+        setChoicesLoaded(true);
       })
       .catch(() => {
         // Non-critical: provider selector just assumes both are available.
@@ -317,7 +428,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     setSelectedTemplateId(pickerValue(record.styleTemplateId));
     setSelectedEditingStyleId(pickerValue(record.editingStyleTemplateId));
     setResultVersion(
-      record.kind === "analyzed" && record.style ? { id: record.id, scriptText: record.scriptText } : null,
+      record.kind === "analyzed" && record.style
+        ? { id: record.id, scriptText: record.scriptText }
+        : null,
     );
     setResult(
       record.kind === "analyzed" && record.style
@@ -405,7 +518,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
       setCurrentVersionId(res.versionId ?? null);
       // The link panel explains how the script was obtained; the generic
       // "no speech" hint only covers a transcription that came back empty.
-      setNoSpeechHint(res.origin === "transcribed" && Boolean(res.noSpeechDetected));
+      setNoSpeechHint(
+        res.origin === "transcribed" && Boolean(res.noSpeechDetected),
+      );
       setLinkOrigin(res.origin ?? null);
     } catch (err) {
       setError(errorMessage(err));
@@ -582,7 +697,8 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
       setLastSavedAt(new Date());
       onAnalyzed?.();
     } catch (err) {
-      if ((err as { name?: string }).name !== "AbortError") setError(errorMessage(err));
+      if ((err as { name?: string }).name !== "AbortError")
+        setError(errorMessage(err));
     } finally {
       setAnalyzing(false);
       analyzeAbortRef.current = null;

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { PORT } from "../env.js";
 import { requireAuth } from "../middleware/require-auth.js";
+import { queueCounts } from "../services/ai/queue-repo.js";
 import { generateMcpToken } from "../services/mcp/token.js";
 import { findResearchSource, listResearchSources } from "../services/research/registry.js";
 import { validateApiKey, type ApiKeyProvider } from "../services/validate-api-key.js";
@@ -81,6 +82,11 @@ router.post("/anthropic-keys/:id/activate", requireAuth, (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
   }
+});
+
+/** How many AI requests wait for Claude Desktop (Settings → AI source). */
+router.get("/ai-queue", requireAuth, (req, res) => {
+  res.json(queueCounts(req.user!.id));
 });
 
 router.post("/mcp/enable", requireAuth, (req, res) => {

@@ -38,7 +38,8 @@ export interface TextFonts {
 
 /** The face the width estimate was calibrated on (Coiny reads 1.1× the estimate) and its measured sample width. */
 const CALIBRATION = { faceWidth: 1.1, sampleEms: 25.3 };
-const DEFAULT_KEYS = { title: "font:Coiny_Regular", body: "font:Nunito", emphasis: "font:Coiny_Regular" };
+// (Not Coiny by default: a bubbly game face over paper-cut art read as from another app — V4 27/11/2026.)
+const DEFAULT_KEYS = { title: "font:Kanit_Black", body: "font:Nunito", emphasis: "font:Kanit_Black" };
 const DEFAULT_LOOK: TextLook = {
   titleColor: "#8b1a1a",
   bodyColor: "#2b1d14",

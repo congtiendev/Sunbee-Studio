@@ -1,3 +1,4 @@
+import { liveDuplicatesOf } from "./duplicates-live.js";
 import { Router, type Request, type Response } from "express";
 import type {
   ImageToolsApplyRequest,
@@ -23,7 +24,10 @@ import {
   imageRegions,
   proposeParts,
   removeBackground,
+  revertEdit,
   saveEdited,
+  surfaceEdits,
+  verifyFix,
 } from "./service.js";
 
 /** Image tools ("Công cụ ảnh"): element eraser + background remover, mounted at /api/image-tools. */
@@ -133,6 +137,30 @@ router.post(
   }),
 );
 
+/** GET /surface-edits?videoId= — the picked pictures that are AI edits which took out a desk strip or edge. */
+router.get(
+  "/surface-edits",
+  requireAuth,
+  requireVideoAccess,
+  handle((req) => {
+    const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+    if (!videoId) throw new Error("Thiếu video.");
+    return { items: surfaceEdits(req.user!, videoId) };
+  }),
+);
+
+/** POST /revert — the picture an edit was made from, picked again for every slot that shows the edit. */
+router.post(
+  "/revert",
+  requireAuth,
+  requireVideoAccess,
+  handle((req) => {
+    const body = req.body as { videoId?: string; assetId?: string; surfaces?: boolean };
+    if (!body.videoId || !body.assetId) throw new Error("Thiếu ảnh.");
+    return revertEdit(req.user!, { videoId: body.videoId, assetId: body.assetId, surfaces: body.surfaces === true });
+  }),
+);
+
 /** POST /mask — a whole picture: what SAM takes for the clicked/AI marks (lit before erasing). */
 router.post(
   "/mask",
@@ -154,6 +182,29 @@ router.post(
     return fillParts(req.user!, { ...target(body), marks: Array.isArray(body.marks) ? body.marks : [] });
   }),
 );
+
+/** POST /verify — the AI compares a picture before and after an automatic fix: is the fault gone, nothing torn? */
+router.post(
+  "/verify",
+  requireAuth,
+  requireVideoAccess,
+  handle((req) => {
+    const body = req.body as { beforeFileId?: string; afterFileId?: string; grid?: { cols?: number; rows?: number }; problem?: string };
+    if (!body.beforeFileId || !body.afterFileId) throw new Error("Thiếu ảnh.");
+    return verifyFix(req.user!, {
+      beforeFileId: body.beforeFileId,
+      afterFileId: body.afterFileId,
+      grid: { cols: Number(body.grid?.cols) || 1, rows: Number(body.grid?.rows) || 1 },
+      problem: String(body.problem ?? ""),
+    });
+  }),
+);
+
+/** GET /duplicates/live?videoId= — the duplicates look under way, shot by shot (polled by the page). */
+router.get("/duplicates/live", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  res.json(liveDuplicatesOf(videoId));
+});
 
 /** POST /duplicates — the AI looks at each shot's layers for a thing shown twice and proposes which copy goes. */
 router.post(

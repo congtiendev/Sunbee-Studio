@@ -22,14 +22,18 @@ export default function EditingSkillSelect({
   // "By genre" is offered where the step knows the video's genre.
   const byGenre = "genreEditingSkill" in step;
   const genreSkill = step.genreEditingSkill ?? null;
-  const byGenreLabel = genreSkill ? t("skillByGenre", { name: genreSkill.name }) : t("skillByGenreMissing");
+  const byGenreLabel = genreSkill
+    ? t("skillByGenre", { name: genreSkill.name })
+    : t("skillByGenreMissing");
 
   return (
     <Field className={className}>
       <FieldLabel>{t("editingStyleTemplateLabel")}</FieldLabel>
       <Select
         value={step.selectedEditingStyleId}
-        onValueChange={(value) => step.setSelectedEditingStyleId(value as string)}
+        onValueChange={(value) =>
+          step.setSelectedEditingStyleId(value as string)
+        }
       >
         <SelectTrigger>
           <SelectValue placeholder={t("editingStyleTemplatePlaceholder")}>
@@ -37,16 +41,18 @@ export default function EditingSkillSelect({
               step.selectedEditingStyleId === BY_GENRE
                 ? byGenreLabel
                 : step.selectedEditingStyleId === NO_TEMPLATE
-                ? t("editingStyleTemplateNone")
-                : (step.editingStyleTemplates.find(
-                    (tpl) => tpl.id === step.selectedEditingStyleId,
-                  )?.name ?? t("editingStyleTemplatePlaceholder"))
+                  ? t("editingStyleTemplateNone")
+                  : (step.editingStyleTemplates.find(
+                      (tpl) => tpl.id === step.selectedEditingStyleId,
+                    )?.name ?? t("editingStyleTemplatePlaceholder"))
             }
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {byGenre && <SelectItem value={BY_GENRE}>{byGenreLabel}</SelectItem>}
-          <SelectItem value={NO_TEMPLATE}>{t("editingStyleTemplateNone")}</SelectItem>
+          <SelectItem value={NO_TEMPLATE}>
+            {t("editingStyleTemplateNone")}
+          </SelectItem>
           {step.editingStyleTemplates.map((template) => (
             <SelectItem key={template.id} value={template.id}>
               {template.name}

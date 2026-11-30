@@ -53,7 +53,9 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
             value={step.ideaDurationSec ? step.ideaDurationSec / 60 : ""}
             onChange={(e) =>
               step.setIdeaDurationSec(
-                e.target.value ? Math.max(30, Math.round(Number(e.target.value) * 60)) : null,
+                e.target.value
+                  ? Math.max(30, Math.round(Number(e.target.value) * 60))
+                  : null,
               )
             }
           />
@@ -62,11 +64,17 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
           <FieldLabel>{t("scriptLanguageLabel")}</FieldLabel>
           <Select
             value={step.scriptLanguage}
-            onValueChange={(value) => step.setScriptLanguage(value as ScriptLanguage)}
+            onValueChange={(value) =>
+              step.setScriptLanguage(value as ScriptLanguage)
+            }
           >
             <SelectTrigger>
               <SelectValue>
-                {() => (step.scriptLanguage === "vi" ? t("scriptLanguageVi") : t("scriptLanguageEn"))}
+                {() =>
+                  step.scriptLanguage === "vi"
+                    ? t("scriptLanguageVi")
+                    : t("scriptLanguageEn")
+                }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -89,7 +97,9 @@ export default function IdeaPanel({ step }: ScriptSourcePanelProps) {
           {t("fromIdea.writeButton")}
         </Button>
         {step.writing && (
-          <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">{t("fromIdea.writingHint")}</p>
+          <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
+            {t("fromIdea.writingHint")}
+          </p>
         )}
       </div>
     </div>

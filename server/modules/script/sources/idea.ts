@@ -7,6 +7,7 @@ import {
 } from "../../../services/ai/task.js";
 import type { Caller } from "../../../services/skills/skills.js";
 import { loadScriptContext, videoGenreWordsFor, visualStyleFor } from "../context-loader.js";
+import { announceSources } from "../live-sources.js";
 import { writeLongEnough } from "../spoken-length.js";
 import { scriptFromIdeaTask } from "../tasks/from-idea.js";
 
@@ -31,6 +32,14 @@ export async function writeScriptFromIdea(
     genreType: "script",
   });
 
+  const videoGenre = videoGenreWordsFor(caller, req.videoId);
+  announceSources({
+    own: { kind: "idea", detail: idea },
+    context,
+    targetDurationSec: req.targetDurationSec,
+    videoGenre,
+  });
+
   const scriptText = await writeLongEnough(req.targetDurationSec, (lengthNote) =>
     runTask(
       scriptFromIdeaTask,
@@ -42,7 +51,7 @@ export async function writeScriptFromIdea(
         model: req.model,
         effort: req.effort,
         context,
-        videoGenre: videoGenreWordsFor(caller, req.videoId),
+        videoGenre,
         visualStyle: visualStyleFor(caller, req.videoId),
         ...(lengthNote ? { lengthNote } : {}),
       },

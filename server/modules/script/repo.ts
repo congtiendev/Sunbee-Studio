@@ -66,7 +66,9 @@ function rowToRecord(row: ScriptAnalysisRow): ScriptAnalysisRecord {
     objectRoster: row.object_roster_json
       ? JSON.parse(row.object_roster_json)
       : undefined,
-    visualPlan: row.visual_plan_json ? JSON.parse(row.visual_plan_json) : undefined,
+    visualPlan: row.visual_plan_json
+      ? JSON.parse(row.visual_plan_json)
+      : undefined,
     videoId: row.video_id ?? undefined,
     approved: row.approved === 1,
     templateSourceId: row.template_source_id ?? undefined,
@@ -198,14 +200,28 @@ export function updateDraftScriptText(
  * nobody asked to keep. Null means not found or not owned.
  */
 /** Replaces the version's character roster (the people with a look). */
-export function setCharacterRoster(userId: string, isAdmin: boolean, id: string, roster: RecurringCharacter[]): ScriptAnalysisRecord | null {
+export function setCharacterRoster(
+  userId: string,
+  isAdmin: boolean,
+  id: string,
+  roster: RecurringCharacter[],
+): ScriptAnalysisRecord | null {
   if (!getScriptAnalysisById(userId, isAdmin, id)) return null;
-  getDb().prepare("UPDATE script_analyses SET character_roster_json = ? WHERE id = ?").run(JSON.stringify(roster), id);
+  getDb()
+    .prepare(
+      "UPDATE script_analyses SET character_roster_json = ? WHERE id = ?",
+    )
+    .run(JSON.stringify(roster), id);
   return getScriptAnalysisById(userId, isAdmin, id);
 }
 
 /** Stores the version's reuse plan (shared backgrounds and sprites); null clears it. */
-export function setVisualPlan(userId: string, isAdmin: boolean, id: string, plan: VisualPlan | null): void {
+export function setVisualPlan(
+  userId: string,
+  isAdmin: boolean,
+  id: string,
+  plan: VisualPlan | null,
+): void {
   if (!getScriptAnalysisById(userId, isAdmin, id)) return;
   getDb()
     .prepare("UPDATE script_analyses SET visual_plan_json = ? WHERE id = ?")
@@ -232,6 +248,33 @@ export function updateAnalyzedScenes(
         .run(scenesJson, id, userId);
   if (result.changes === 0) return null;
   return getScriptAnalysisById(userId, isAdmin, id);
+}
+
+/**
+ * Writes the given scenes (those whose index is in `indices`) into the version's scenes as they are NOW, leaving every
+ * other scene as it is. Calls that plan different ranges of one version at the same time (shots, edit plan: step 2
+ * runs a few at once, 30/11/2026) each read the version when they start; writing their whole list back would undo
+ * what the others wrote meanwhile. The read and the write happen in one synchronous step, so nothing comes between.
+ */
+export function mergeAnalyzedScenes(
+  userId: string,
+  isAdmin: boolean,
+  id: string,
+  scenes: readonly ScriptScene[],
+  indices: Iterable<number>,
+): ScriptAnalysisRecord | null {
+  const now = getScriptAnalysisById(userId, isAdmin, id);
+  if (!now || now.kind !== "analyzed") return null;
+  const mine = new Set(indices);
+  const byIndex = new Map(
+    scenes.filter((s) => mine.has(s.index)).map((s) => [s.index, s]),
+  );
+  return updateAnalyzedScenes(
+    userId,
+    isAdmin,
+    id,
+    now.scenes.map((s) => byIndex.get(s.index) ?? s),
+  );
 }
 
 export function deleteScriptAnalysis(
@@ -332,7 +375,9 @@ export function listVersionsForVideo(
   const rows = (
     isAdmin
       ? getDb()
-          .prepare(`${SELECT_BASE} WHERE sa.video_id = ? ORDER BY sa.created_at DESC`)
+          .prepare(
+            `${SELECT_BASE} WHERE sa.video_id = ? ORDER BY sa.created_at DESC`,
+          )
           .all(videoId)
       : getDb()
           .prepare(

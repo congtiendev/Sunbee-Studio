@@ -21,6 +21,8 @@ export const OUTRO_MS = 170;
 export const EMPHASIS_SCALE = 1.1;
 /** A spoken hook/emphasis block holds this long after its last word, then clears. */
 export const HOLD_AFTER_SAID_MS = 550;
+/** Said words that would clear less than this before their cut stay on to the cut instead. */
+export const STAY_TO_CUT_MS = 1200;
 /** …but is never on screen shorter than this. */
 export const MIN_SAID_TEXT_MS = 1000;
 
@@ -350,7 +352,9 @@ export function finishTexts(
     // A hook/emphasis block that's read out clears once it has been said (and read).
     if (said?.length && (role === "heading" || role === "keyword")) {
       const end = Math.round(Math.max(MIN_SAID_TEXT_MS, said.at(-1)! + HOLD_AFTER_SAID_MS));
-      if (end < clip.durationMs - OUTRO_MS) {
+      // (…but not just before its cut: words gone, a beat of bare picture, then the cut read as broken off — V4
+      // 27/11/2026, user: "đọc xong chữ biến mất thì chuyển cảnh cắt ngang như bị ngắt". Close to the cut, it stays.)
+      if (end < clip.durationMs - OUTRO_MS && clip.durationMs - end > STAY_TO_CUT_MS) {
         clip = { ...clip, durationMs: end };
         cleared.add(original);
       }

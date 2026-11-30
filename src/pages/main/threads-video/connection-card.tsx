@@ -1,11 +1,11 @@
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
-import { CheckIcon, ThreadsIcon } from "@/icons";
+import { ThreadsIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
+import { BarButton } from "@/pages/main/studio/steps/edit-plan/editor-ui";
 import type { ThreadsConnection } from "@shared/threads-video";
 import { useEffect, useState } from "react";
 
@@ -167,7 +167,7 @@ export function LoginGate({
   );
 }
 
-/** The account the app is signed in as: picture, name, @username, followers, and the buttons to check or forget it. */
+/** The account the app is signed in as, at the top of the sidebar: picture, name, @username, and the buttons to check or forget it. */
 export function AccountBar({
   connection,
   onChange,
@@ -185,84 +185,68 @@ export function AccountBar({
   const account = connection.account;
 
   return (
-    <Card size="sm" className="gap-3">
-      <div className="flex flex-wrap items-center gap-4">
-        {account?.avatarDataUrl ? (
-          <img
-            src={account.avatarDataUrl}
-            alt=""
-            className="size-14 shrink-0 rounded-full object-cover ring-2 ring-gray-200 dark:ring-gray-700"
-          />
-        ) : (
-          <ThreadsTile className="size-14 rounded-full" />
-        )}
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-base font-semibold text-gray-800 dark:text-white/90">
-              {account?.displayName ?? account?.username ?? t("title")}
-            </span>
-            <Badge variant="light" color="success" size="sm">
-              <CheckIcon />
-              {t("signedIn")}
-            </Badge>
-          </div>
-          {account ? (
-            <span className="text-sm text-gray-500 dark:text-gray-400">
-              @{account.username}
-              {account.followers && (
-                <>
-                  {" · "}
-                  {t("followers", { count: account.followers })}
-                </>
-              )}
-            </span>
+    <div className="flex flex-col gap-3 p-3.5">
+      <div className="flex items-center gap-3">
+        <span className="relative shrink-0">
+          {account?.avatarDataUrl ? (
+            <img
+              src={account.avatarDataUrl}
+              alt=""
+              className="size-11 rounded-full object-cover ring-2 ring-[#2E2E2E]"
+            />
           ) : (
-            <span className="text-sm text-gray-500 dark:text-gray-400">
-              {t("accountUnknown")}
-            </span>
+            <ThreadsTile className="size-11 rounded-full" />
           )}
-          <span className="flex flex-wrap items-center gap-x-3 text-xs text-gray-400 dark:text-gray-500">
-            {connection.browserName && (
-              <span>{t("browser", { name: connection.browserName })}</span>
-            )}
-            {connection.checkedAt && (
-              <span>
-                {t("checkedAt", {
-                  time: new Date(connection.checkedAt).toLocaleString(),
-                })}
-              </span>
+          <span
+            title={t("signedIn")}
+            className="absolute -end-0.5 -bottom-0.5 size-3.5 rounded-full bg-[#3FB950] ring-2 ring-[#1B1B1B]"
+          />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-sm font-semibold text-[#F2F2F2]">
+            {account?.displayName ?? account?.username ?? t("title")}
+          </span>
+          <span className="truncate text-[11px] text-[#8A8A8A]">
+            {account ? (
+              <>
+                @{account.username}
+                {account.followers && (
+                  <>
+                    {" · "}
+                    {t("followers", { count: account.followers })}
+                  </>
+                )}
+              </>
+            ) : (
+              t("accountUnknown")
             )}
           </span>
         </div>
-        <div className="ms-auto flex flex-wrap items-center gap-2">
-          {connection.busy && (
-            <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-              <Spinner />
-              {t("busy", { what: connection.busyWith ?? "" })}
-            </span>
-          )}
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={!idle}
-            onClick={() => void run("check", api.check)}
-          >
-            {working === "check" && <Spinner />}
-            {t("check")}
-          </Button>
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={!idle}
-            onClick={() => setConfirmForget(true)}
-          >
-            {t("forget")}
-          </Button>
-        </div>
       </div>
-      {error && (
-        <p className="text-sm text-red-500 dark:text-red-400">{error}</p>
+      <div className="flex items-center gap-2">
+        <BarButton
+          className="h-7 flex-1"
+          disabled={!idle}
+          onClick={() => void run("check", api.check)}
+        >
+          {working === "check" && <Spinner />}
+          {t("check")}
+        </BarButton>
+        <BarButton
+          className="h-7 flex-1"
+          disabled={!idle}
+          onClick={() => setConfirmForget(true)}
+        >
+          {t("forget")}
+        </BarButton>
+      </div>
+      {connection.busy && (
+        <span className="flex items-center gap-2 text-[11px] text-[#8A8A8A]">
+          <Spinner />
+          {t("busy", { what: connection.busyWith ?? "" })}
+        </span>
       )}
+      {error && <p className="text-xs text-red-400">{error}</p>}
       <ConfirmDialog
         open={confirmForget}
         onOpenChange={setConfirmForget}
@@ -271,6 +255,6 @@ export function AccountBar({
         confirmLabel={t("forget")}
         onConfirm={async () => onChange(await api.forget())}
       />
-    </Card>
+    </div>
   );
 }

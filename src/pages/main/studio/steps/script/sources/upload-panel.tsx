@@ -30,17 +30,22 @@ function formatFileSize(bytes: number): string {
 export default function UploadPanel({ step }: ScriptSourcePanelProps) {
   const t = useTranslations("videoStudio.script");
 
-  const { getRootProps, getInputProps, isDragActive, isDragAccept, isDragReject } =
-    useDropzone({
-      onDrop: (accepted) => step.setUploadFile(accepted[0] ?? null),
-      accept: {
-        "video/mp4": [".mp4"],
-        "video/webm": [".webm"],
-        "video/quicktime": [".mov"],
-      },
-      maxSize: MAX_UPLOAD_BYTES,
-      maxFiles: 1,
-    });
+  const {
+    getRootProps,
+    getInputProps,
+    isDragActive,
+    isDragAccept,
+    isDragReject,
+  } = useDropzone({
+    onDrop: (accepted) => step.setUploadFile(accepted[0] ?? null),
+    accept: {
+      "video/mp4": [".mp4"],
+      "video/webm": [".webm"],
+      "video/quicktime": [".mov"],
+    },
+    maxSize: MAX_UPLOAD_BYTES,
+    maxFiles: 1,
+  });
 
   return (
     <Field>
@@ -79,7 +84,10 @@ export default function UploadPanel({ step }: ScriptSourcePanelProps) {
               {formatFileSize(step.uploadFile.size)}
             </span>
           </div>
-          <RowActionButton label={t("uploadRemove")} onClick={() => step.setUploadFile(null)}>
+          <RowActionButton
+            label={t("uploadRemove")}
+            onClick={() => step.setUploadFile(null)}
+          >
             <TrashBinIcon className="size-5" />
           </RowActionButton>
         </div>
@@ -101,12 +109,16 @@ export default function UploadPanel({ step }: ScriptSourcePanelProps) {
           <FieldLabel>{t("scriptLanguageLabel")}</FieldLabel>
           <Select
             value={step.scriptLanguage}
-            onValueChange={(value) => step.setScriptLanguage(value as ScriptLanguage)}
+            onValueChange={(value) =>
+              step.setScriptLanguage(value as ScriptLanguage)
+            }
           >
             <SelectTrigger>
               <SelectValue>
                 {() =>
-                  step.scriptLanguage === "vi" ? t("scriptLanguageVi") : t("scriptLanguageEn")
+                  step.scriptLanguage === "vi"
+                    ? t("scriptLanguageVi")
+                    : t("scriptLanguageEn")
                 }
               </SelectValue>
             </SelectTrigger>

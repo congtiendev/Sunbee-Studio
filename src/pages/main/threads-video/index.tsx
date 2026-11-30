@@ -1,16 +1,15 @@
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageMeta } from "@/components/shared/page-meta";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { useTranslations } from "@/i18n";
-import { PencilIcon, PlusIcon, TrashBinIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
+import { paths, threadsVideoMakeUrl } from "@/lib/paths";
+import {
+  BarButton,
+  EdInput,
+} from "@/pages/main/studio/steps/edit-plan/editor-ui";
 import { cn } from "@/utils";
 import {
   THREADS_LOAD_STEP,
@@ -21,57 +20,60 @@ import {
   type ThreadsLoadStatus,
   type ThreadsPost,
   type ThreadsPostSort,
+  type ThreadsRefreshStatus,
   type ThreadsTopic,
   type ThreadsTopicInput,
 } from "@shared/threads-video";
-import { useCallback, useEffect, useState } from "react";
-import { AccountBar, LoginGate } from "./connection-card";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useNavigate, useSearchParams } from "react-router";
+import { LoginGate } from "./connection-card";
+import { WORKSPACE } from "./make/cards-shared";
 import { PaginationBar } from "./pagination-bar";
 import { PostCard } from "./post-card";
 import { PostDetailDialog } from "./post-detail-dialog";
 import { TopicDialog } from "./topic-dialog";
+import { BuiltVideos } from "./built-videos";
+import { ALL, BUILT, SAVED, TopicsSidebar, UNSORTED } from "./topics-sidebar";
+
+/** The lists that are not a topic, named as such in the address. */
+const LISTS = [ALL, SAVED, UNSORTED, BUILT];
+/** The list in the address is a topic not known yet (the topics are still loading). */
+const PENDING = "";
+
+/** A topic's name for the address: lower case, Vietnamese marks taken off, words joined by "-". */
+function slugOf(name: string): string {
+  return (
+    name
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[đĐ]/g, "d")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "chu-de"
+  );
+}
 
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
-/** The lists that are not one topic. Anything else in `selected` is a topic's id. */
-const ALL = "all";
-const SAVED = "saved";
-const UNSORTED = "unsorted";
-
 const NO_JOB: ThreadsLoadStatus = { running: false, done: 0, total: 0 };
-const NO_COUNTS: ThreadsCounts = { total: 0, saved: 0, unsorted: 0 };
-const AUTO_HOURS = [3, 6, 12, 24];
+const NO_REFRESH: ThreadsRefreshStatus = {
+  running: false,
+  done: 0,
+  total: 0,
+  failed: 0,
+};
+const NO_COUNTS: ThreadsCounts = { total: 0, saved: 0, unsorted: 0, built: 0 };
 const JOB_POLL_MS = 2000;
-
-/** One entry of the list on the left: a list or a topic, with how many posts it holds. */
-function ListEntry({
-  active,
-  onClick,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-start text-sm font-medium transition-colors",
-        active
-          ? "border-brand-300 bg-brand-50 text-brand-600 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300"
-          : "border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-800 dark:text-gray-300 dark:hover:bg-white/5",
-      )}
-    >
-      <span className="truncate">{label}</span>
-      <span className="text-xs tabular-nums opacity-70">{count}</span>
-    </button>
-  );
-}
+/** The workspace never gets shorter than this. */
+const MIN_WORKSPACE_PX = 480;
 
 /**
  * "Threads → Video": the Threads sign-in first, then the viral posts. The posts are filed under topics (the ones the
@@ -81,28 +83,147 @@ function ListEntry({
 export default function ThreadsVideoPage() {
   const t = useTranslations("threadsVideo");
   const tNav = useTranslations("sidebar.items");
+  const navigate = useNavigate();
 
   const [connection, setConnection] = useState<ThreadsConnection | null>(null);
   const [topics, setTopics] = useState<ThreadsTopic[]>([]);
   const [counts, setCounts] = useState<ThreadsCounts>(NO_COUNTS);
   const [posts, setPosts] = useState<ThreadsPost[]>([]);
+  /**
+   * The list shown (ALL, SAVED, UNSORTED, BUILT or a topic's id), its order and page live in the address
+   * (`?list=…&sort=…&page=…`), so a reload keeps them and Back returns to the list before.
+   */
+  const [query, setQuery] = useSearchParams();
+  const listParam = query.get("list") || ALL;
+  const sort: ThreadsPostSort =
+    query.get("sort") === "recent" ? "recent" : "engagement";
   /** The page of the list shown (from 1), and how many posts the list holds in all. */
-  const [page, setPage] = useState(1);
+  const page = Math.max(1, Math.floor(Number(query.get("page"))) || 1);
+  /** Changes the list, order or page in the address (a new history entry unless `replace`); defaults are left out. */
+  const goTo = useCallback(
+    (
+      patch: { list?: string; sort?: ThreadsPostSort; page?: number },
+      replace = false,
+    ) =>
+      setQuery(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          const put = (
+            key: string,
+            value: string | undefined,
+            fallback: string,
+          ) => {
+            if (value === undefined) return;
+            if (value === fallback) next.delete(key);
+            else next.set(key, value);
+          };
+          put("list", patch.list, ALL);
+          put("sort", patch.sort, "engagement");
+          put(
+            "page",
+            patch.page === undefined ? undefined : String(patch.page),
+            "1",
+          );
+          return next;
+        },
+        { replace },
+      ),
+    [setQuery],
+  );
+  const setPage = (next: number) => goTo({ page: next });
   const [total, setTotal] = useState(0);
   /** The post whose detail window is open. */
   const [detailId, setDetailId] = useState<string | null>(null);
   const [auto, setAuto] = useState<ThreadsAutoSettings | null>(null);
-  /** ALL, SAVED, UNSORTED, or a topic's id. */
-  const [selected, setSelected] = useState<string>(ALL);
-  const [sort, setSort] = useState<ThreadsPostSort>("engagement");
   const [job, setJob] = useState<ThreadsLoadStatus>(NO_JOB);
+  /** The run that reads the posts without a video again. */
+  const [refresh, setRefresh] = useState<ThreadsRefreshStatus>(NO_REFRESH);
   const [loading, setLoading] = useState(true);
+  /** Each topic's name in the address (its slug, made unique by the start of its id when two names give one). */
+  const topicSlugs = useMemo(() => {
+    const many = new Map<string, number>();
+    for (const topic of topics) {
+      const slug = slugOf(topic.name);
+      many.set(slug, (many.get(slug) ?? 0) + 1);
+    }
+    return new Map(
+      topics.map((topic) => {
+        const slug = slugOf(topic.name);
+        return [
+          topic.id,
+          (many.get(slug) ?? 0) > 1 || LISTS.includes(slug)
+            ? `${slug}-${topic.id.slice(0, 6)}`
+            : slug,
+        ];
+      }),
+    );
+  }, [topics]);
+  /**
+   * ALL, SAVED, UNSORTED, BUILT or a topic's id, from the address (a topic by its slug, or its id in an older link);
+   * PENDING until the topics are in, ALL for a topic that is gone.
+   */
+  const selected = LISTS.includes(listParam)
+    ? listParam
+    : ([...topicSlugs].find(([, slug]) => slug === listParam)?.[0] ??
+      (topics.some((topic) => topic.id === listParam)
+        ? listParam
+        : loading
+          ? PENDING
+          : ALL));
+  // A topic named by its id (an older link, one just made or renamed) gets its slug in the address.
+  useEffect(() => {
+    const slug = topicSlugs.get(selected);
+    if (slug && slug !== listParam) goTo({ list: slug }, true);
+  }, [selected, listParam, topicSlugs, goTo]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Bumped to read the list of posts again after something changed it. */
   const [version, setVersion] = useState(0);
+  /** The scrolling list of posts, taken back to its top when the page changes. */
+  const scroller = useRef<HTMLDivElement>(null);
+  /** The workspace takes the rest of the window exactly, so the page itself never scrolls (the lists inside do). */
+  const workspace = useRef<HTMLDivElement>(null);
+  const [fill, setFill] = useState<number | null>(null);
+  const loggedIn = connection?.loggedIn === true;
+  useLayoutEffect(() => {
+    const el = workspace.current;
+    if (!el) return;
+    // The page itself never scrolls here (wide windows): it is locked at the top while the page is open, and the
+    // workspace fills the window from where it starts down to the layout's bottom padding.
+    const measure = () => {
+      const root = document.documentElement;
+      if (window.innerWidth < 1024) {
+        root.style.overflow = "";
+        return setFill(null);
+      }
+      root.style.overflow = "hidden";
+      window.scrollTo(0, 0);
+      const below =
+        parseFloat(getComputedStyle(el.parentElement!).paddingBottom) || 0;
+      setFill(
+        Math.max(
+          MIN_WORKSPACE_PX,
+          Math.floor(
+            window.innerHeight - el.getBoundingClientRect().top - below,
+          ),
+        ),
+      );
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    // Notices and banners above it come and go: measure again when the page's size changes.
+    const watch = new ResizeObserver(measure);
+    watch.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", measure);
+      watch.disconnect();
+      document.documentElement.style.overflow = "";
+    };
+  }, [loggedIn]);
 
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
+  /** Why the post in the window could not be read again (the browser was busy, or the post is gone). */
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [importUrl, setImportUrl] = useState("");
   const [importing, setImporting] = useState(false);
   const [topicDialog, setTopicDialog] = useState<{
@@ -128,8 +249,10 @@ export default function ThreadsVideoPage() {
       apiClient.threadsVideo.counts(),
       apiClient.threadsVideo.load.status(),
       apiClient.threadsVideo.auto.get(),
+      apiClient.threadsVideo.refreshOld.status(),
     ])
-      .then(([conn, list, count, status, settings]) => {
+      .then(([conn, list, count, status, settings, refreshing]) => {
+        setRefresh(refreshing);
         setConnection(conn);
         setTopics(list);
         setCounts(count);
@@ -142,6 +265,7 @@ export default function ThreadsVideoPage() {
 
   // The posts of the list or topic that is open.
   useEffect(() => {
+    if (selected === BUILT || selected === PENDING) return;
     let cancelled = false;
     const filter =
       selected === ALL
@@ -158,7 +282,7 @@ export default function ThreadsVideoPage() {
         setPosts(res.items);
         setTotal(res.total);
         // A page past the end (posts were deleted) comes back as the last one.
-        if (res.page !== page) setPage(res.page);
+        if (res.page !== page) goTo({ page: res.page }, true);
       })
       .catch((err) => {
         if (!cancelled) setError(errorMessage(err));
@@ -201,36 +325,73 @@ export default function ThreadsVideoPage() {
     return () => clearInterval(timer);
   }, [job.running, finishJob]);
 
+  // While the old posts are read again, ask how far it is; when it ends, say what it did and show today's numbers.
+  useEffect(() => {
+    if (!refresh.running) return;
+    const timer = setInterval(() => {
+      apiClient.threadsVideo.refreshOld.status().then(
+        (next) => {
+          setRefresh(next);
+          if (next.running) return;
+          if (next.error) setError(next.error);
+          else
+            setNotice(
+              t("posts.refreshDone", {
+                count: next.total - next.failed,
+                failed: next.failed,
+              }),
+            );
+          void refreshLists().catch(() => undefined);
+        },
+        () => undefined,
+      );
+    }, JOB_POLL_MS);
+    return () => clearInterval(timer);
+  }, [refresh.running, refreshLists, t]);
+
   const handleConnection = useCallback(
     (next: ThreadsConnection) => setConnection(next),
     [],
   );
 
-  const isTopic = ![ALL, SAVED, UNSORTED].includes(selected);
-  const busy = connection?.busy === true || job.running;
+  const isTopic = !LISTS.includes(selected) && selected !== PENDING;
+  const busy = connection?.busy === true || job.running || refresh.running;
   const topicName = (post: ThreadsPost) =>
     selected === ALL || selected === SAVED || selected === UNSORTED
       ? topics.find((x) => x.id === post.topicId)?.name
       : undefined;
 
   const select = (id: string) => {
-    setSelected(id);
-    setPage(1);
+    goTo({ list: topicSlugs.get(id) ?? id, page: 1 });
   };
   const chooseSort = (key: ThreadsPostSort) => {
-    setSort(key);
-    setPage(1);
+    goTo({ sort: key, page: 1 });
   };
   const detail = posts.find((p) => p.id === detailId) ?? null;
 
   const saveTopic = async (input: ThreadsTopicInput) => {
     if (topicDialog.topic) {
       await apiClient.threadsVideo.topics.update(topicDialog.topic.id, input);
+      // A renamed topic that is open keeps open: named by its id until its new slug is known.
+      if (selected === topicDialog.topic.id)
+        goTo({ list: topicDialog.topic.id }, true);
     } else {
       const created = await apiClient.threadsVideo.topics.create(input);
       select(created.id);
     }
     await refreshLists();
+  };
+
+  const refreshOld = async () => {
+    setError(null);
+    setNotice(null);
+    try {
+      const next = await apiClient.threadsVideo.refreshOld.start();
+      setRefresh(next);
+      if (next.total === 0) setNotice(t("posts.refreshNone"));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
   };
 
   const loadMore = async () => {
@@ -262,18 +423,21 @@ export default function ThreadsVideoPage() {
     }
   };
 
+  /** Reads a post again (its numbers, pictures and comments as they are now) and replaces it in the list. */
   const readComments = async (post: ThreadsPost) => {
     setCommentsFor(post.id);
-    setError(null);
+    setDetailError(null);
     try {
       const updated = await apiClient.threadsVideo.posts.comments(post.id);
       setPosts((list) => list.map((p) => (p.id === updated.id ? updated : p)));
     } catch (err) {
-      setError(errorMessage(err));
+      setDetailError(errorMessage(err));
     } finally {
       setCommentsFor(null);
     }
   };
+
+  // Opening a post shows what was read before; it is read again from Threads only on the user's click ("Tải lại").
 
   const importLink = async () => {
     const url = importUrl.trim();
@@ -283,8 +447,8 @@ export default function ThreadsVideoPage() {
     try {
       await apiClient.threadsVideo.posts.importLink({ url });
       setImportUrl("");
-      select(UNSORTED);
-      chooseSort("recent");
+      // One change of the address (two in a row would keep only the second).
+      goTo({ list: UNSORTED, sort: "recent", page: 1 });
       await refreshLists();
     } catch (err) {
       setError(errorMessage(err));
@@ -313,6 +477,26 @@ export default function ThreadsVideoPage() {
     }
   };
 
+  const listTitle =
+    selected === ALL
+      ? t("topics.all")
+      : selected === SAVED
+        ? t("topics.saved")
+        : selected === UNSORTED
+          ? t("topics.unsorted")
+          : (topics.find((x) => x.id === selected)?.name ?? t("posts.title"));
+  const loadHint = job.running
+    ? job.total > 1
+      ? t("posts.loadProgress", {
+          step: job.step ?? "",
+          done: job.done,
+          total: job.total,
+        })
+      : (job.step ?? "")
+    : isTopic
+      ? t("posts.loadMoreTopicHint")
+      : t("posts.loadMoreFeedHint");
+
   return (
     <>
       <PageMeta
@@ -321,320 +505,196 @@ export default function ThreadsVideoPage() {
       />
       <PageBreadcrumb pageTitle={t("pageTitle")} />
 
-      <div className="flex flex-col gap-5">
-        {connection === null ? (
-          <Skeleton className="mx-auto h-96 w-full max-w-xl rounded-2xl" />
-        ) : connection.loggedIn ? (
-          <AccountBar connection={connection} onChange={handleConnection} />
-        ) : (
-          <LoginGate connection={connection} onChange={handleConnection} />
-        )}
+      {connection === null ? (
+        <Skeleton className="mx-auto h-96 w-full max-w-xl rounded-2xl" />
+      ) : !connection.loggedIn ? (
+        <LoginGate connection={connection} onChange={handleConnection} />
+      ) : (
+        /* The topics and posts need the Threads sign-in. One sidebar on the left, the posts on the right. */
+        <div
+          ref={workspace}
+          style={fill ? { height: fill } : undefined}
+          className={cn(WORKSPACE, "flex flex-col lg:flex-row")}
+        >
+          <TopicsSidebar
+            connection={connection}
+            onConnection={handleConnection}
+            counts={counts}
+            topics={loading ? [] : topics}
+            selected={selected}
+            onSelect={select}
+            busy={busy}
+            auto={auto}
+            onAuto={(patch) => void updateAuto(patch)}
+            onAddTopic={() => setTopicDialog({ open: true })}
+            onEditTopic={(topic) => setTopicDialog({ open: true, topic })}
+            onDeleteTopic={setDeleteTopic}
+          />
 
-        {error && (
-          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-600 dark:bg-red-500/10 dark:text-red-400">
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p className="rounded-lg bg-brand-50 p-3 text-sm text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">
-            {notice}
-          </p>
-        )}
-
-        {/* The topics and posts need the Threads sign-in: before it, only the sign-in screen above shows. */}
-        {connection?.loggedIn && (
-          <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
-            {/* Topics: stays in view while the posts scroll (below the page header), and scrolls by itself when longer. */}
-            <section className="flex custom-scrollbar flex-col gap-3 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto lg:pe-1">
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-gray-800 dark:text-white/90">
-                  {t("topics.title")}
-                </h2>
-                <Button
-                  size="xs"
-                  onClick={() => setTopicDialog({ open: true })}
-                >
-                  <PlusIcon />
-                  {t("topics.add")}
-                </Button>
-              </div>
-
-              <ListEntry
-                active={selected === ALL}
-                onClick={() => select(ALL)}
-                label={t("topics.all")}
-                count={counts.total}
-              />
-              <ListEntry
-                active={selected === SAVED}
-                onClick={() => select(SAVED)}
-                label={t("topics.saved")}
-                count={counts.saved}
-              />
-              <ListEntry
-                active={selected === UNSORTED}
-                onClick={() => select(UNSORTED)}
-                label={t("topics.unsorted")}
-                count={counts.unsorted}
-              />
-
-              {loading ? (
-                <Skeleton className="h-28 w-full rounded-2xl" />
-              ) : topics.length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {t("topics.empty")}
-                </p>
-              ) : (
-                topics.map((topic) => (
-                  <Card
-                    key={topic.id}
-                    size="sm"
-                    onClick={() => select(topic.id)}
-                    aria-current={selected === topic.id}
-                    className={cn(
-                      "cursor-pointer gap-2 transition-colors hover:border-brand-300 dark:hover:border-brand-500/40",
-                      selected === topic.id &&
-                        "ring-2 ring-brand-300 dark:ring-brand-500/40",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      className="flex flex-col gap-1 text-start"
-                      onClick={() => select(topic.id)}
-                    >
-                      <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-gray-800 dark:text-white/90">
-                        {topic.name}
-                        {topic.auto && (
-                          <Badge variant="light" color="info" size="sm">
-                            {t("topics.autoBadge")}
-                          </Badge>
-                        )}
-                      </span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {t("topics.posts", { count: topic.postCount })} ·{" "}
-                        {topic.lastCrawledAt
-                          ? t("topics.lastRead", {
-                              time: new Date(
-                                topic.lastCrawledAt,
-                              ).toLocaleString(),
-                            })
-                          : t("topics.never")}
-                      </span>
-                    </button>
-                    {!topic.auto && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {topic.tags.map((tag) => (
-                          <Badge
-                            key={`t-${tag}`}
-                            variant="light"
-                            color="primary"
-                            size="sm"
-                          >
-                            #{tag}
-                          </Badge>
-                        ))}
-                        {topic.keywords.map((word) => (
-                          <Badge
-                            key={`k-${word}`}
-                            variant="light"
-                            color="gray"
-                            size="sm"
-                          >
-                            {word}
-                          </Badge>
-                        ))}
-                      </div>
-                    )}
-                    <div
-                      className="flex items-center gap-1"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        title={t("topics.edit")}
-                        disabled={busy}
-                        onClick={() => setTopicDialog({ open: true, topic })}
-                      >
-                        <PencilIcon />
-                        <span className="sr-only">{t("topics.edit")}</span>
-                      </Button>
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        title={t("topics.delete")}
-                        disabled={busy}
-                        onClick={() => setDeleteTopic(topic)}
-                      >
-                        <TrashBinIcon />
-                        <span className="sr-only">{t("topics.delete")}</span>
-                      </Button>
-                    </div>
-                  </Card>
-                ))
-              )}
-
-              {/* The automatic refresh */}
-              <Card size="sm" className="gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                    {t("auto.title")}
-                  </h3>
-                  <Switch
-                    size="sm"
-                    checked={auto?.enabled ?? false}
-                    disabled={auto === null}
-                    onCheckedChange={(enabled) => void updateAuto({ enabled })}
-                    aria-label={t("auto.title")}
-                  />
-                </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {t("auto.hint")}
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {AUTO_HOURS.map((hours) => (
-                    <Button
-                      key={hours}
-                      size="xs"
-                      variant={
-                        auto?.intervalHours === hours ? "default" : "outline"
-                      }
-                      disabled={auto === null}
-                      onClick={() => void updateAuto({ intervalHours: hours })}
-                    >
-                      {t("auto.every", { hours })}
-                    </Button>
-                  ))}
-                </div>
-                <p className="text-xs text-gray-400 dark:text-gray-500">
-                  {auto?.lastRunAt
-                    ? t("auto.lastRun", {
-                        time: new Date(auto.lastRunAt).toLocaleString(),
-                      })
-                    : t("auto.never")}
-                </p>
-              </Card>
-            </section>
-
-            {/* Posts */}
-            <section className="flex min-w-0 flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="me-auto text-base font-semibold text-gray-800 dark:text-white/90">
-                  {t("posts.title")}
-                  <span className="ms-2 text-sm font-normal text-gray-400 tabular-nums dark:text-gray-500">
-                    {total}
-                  </span>
-                </h2>
-                {(["engagement", "recent"] as const).map((key) => (
-                  <Button
-                    key={key}
-                    size="xs"
-                    variant={sort === key ? "default" : "outline"}
-                    onClick={() => chooseSort(key)}
-                  >
-                    {key === "engagement"
-                      ? t("posts.sortEngagement")
-                      : t("posts.sortRecent")}
-                  </Button>
-                ))}
-              </div>
-
-              {selected !== SAVED && (
+          {selected === BUILT ? (
+            <BuiltVideos
+              onCount={(built) => setCounts((c) => ({ ...c, built }))}
+            />
+          ) : (
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {/* The toolbar: which list, how to sort it, and the ways to get more posts */}
+              <div className="flex flex-col gap-3 border-b border-[#2E2E2E] px-4 py-3">
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    disabled={busy}
-                    onClick={() => void loadMore()}
-                    title={
-                      isTopic
-                        ? t("posts.loadMoreTopicHint")
-                        : t("posts.loadMoreFeedHint")
-                    }
-                  >
-                    {job.running && <Spinner />}
-                    {t("posts.loadMore", { count: THREADS_LOAD_STEP })}
-                  </Button>
-                  <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {job.running
-                      ? job.total > 1
-                        ? t("posts.loadProgress", {
-                            step: job.step ?? "",
-                            done: job.done,
-                            total: job.total,
-                          })
-                        : (job.step ?? "")
-                      : isTopic
-                        ? t("posts.loadMoreTopicHint")
-                        : t("posts.loadMoreFeedHint")}
-                  </span>
-                </div>
-              )}
-
-              <form
-                className="flex gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void importLink();
-                }}
-              >
-                <Input
-                  value={importUrl}
-                  onChange={(e) => setImportUrl(e.target.value)}
-                  placeholder={t("posts.importPlaceholder")}
-                  aria-label={t("posts.import")}
-                />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  disabled={importing || busy || importUrl.trim().length === 0}
-                >
-                  {importing && <Spinner />}
-                  {importing ? t("posts.importing") : t("posts.import")}
-                </Button>
-              </form>
-
-              {posts.length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-400">
-                  {selected === SAVED
-                    ? t("posts.savedEmpty")
-                    : t("posts.empty")}
-                </p>
-              ) : (
-                <>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-4">
-                    {posts.map((post) => (
-                      <PostCard
-                        key={post.id}
-                        post={post}
-                        topicName={topicName(post)}
-                        onOpen={() => setDetailId(post.id)}
-                        onToggleSaved={() => void toggleSaved(post)}
-                        onDelete={() => void removePost(post)}
-                      />
+                  <h2 className="flex min-w-0 items-baseline gap-2 text-base font-semibold text-[#F2F2F2]">
+                    <span className="truncate">{listTitle}</span>
+                    <span className="text-sm font-normal text-[#8A8A8A] tabular-nums">
+                      {total}
+                    </span>
+                  </h2>
+                  <div className="ms-auto flex gap-0.5 rounded-full bg-[#121212] p-0.5">
+                    {(["engagement", "recent"] as const).map((key) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => chooseSort(key)}
+                        className={cn(
+                          "h-7 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors",
+                          sort === key
+                            ? "bg-white text-gray-900"
+                            : "text-[#9A9A9A] hover:text-white",
+                        )}
+                      >
+                        {key === "engagement"
+                          ? t("posts.sortEngagement")
+                          : t("posts.sortRecent")}
+                      </button>
                     ))}
                   </div>
-                  <PaginationBar
-                    page={page}
-                    pageSize={THREADS_PAGE_SIZE}
-                    total={total}
-                    onPage={(next) => {
-                      setPage(next);
-                      window.scrollTo({ top: 0, behavior: "smooth" });
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  {selected !== SAVED && (
+                    <div className="flex min-w-0 items-center gap-3">
+                      <BarButton
+                        primary
+                        className="h-8"
+                        disabled={busy}
+                        onClick={() => void loadMore()}
+                        title={loadHint}
+                      >
+                        {job.running && <Spinner />}
+                        {t("posts.loadMore", { count: THREADS_LOAD_STEP })}
+                      </BarButton>
+                      <BarButton
+                        className="h-8"
+                        disabled={busy}
+                        onClick={() => void refreshOld()}
+                        title={t("posts.refreshOldHint")}
+                      >
+                        {refresh.running && <Spinner />}
+                        {refresh.running
+                          ? t("posts.refreshProgress", {
+                              done: refresh.done,
+                              total: refresh.total,
+                            })
+                          : t("posts.refreshOld")}
+                      </BarButton>
+                      <span className="hidden min-w-0 truncate text-[11px] text-[#8A8A8A] 2xl:block">
+                        {loadHint}
+                      </span>
+                    </div>
+                  )}
+                  <form
+                    className="ms-auto flex w-full max-w-md items-center gap-2 sm:w-auto sm:min-w-72 sm:flex-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void importLink();
                     }}
-                  />
-                </>
-              )}
+                  >
+                    <EdInput
+                      value={importUrl}
+                      onChange={(e) => setImportUrl(e.target.value)}
+                      placeholder={t("posts.importPlaceholder")}
+                      aria-label={t("posts.import")}
+                      className="min-w-0 flex-1"
+                    />
+                    <BarButton
+                      type="submit"
+                      disabled={
+                        importing || busy || importUrl.trim().length === 0
+                      }
+                    >
+                      {importing && <Spinner />}
+                      {importing ? t("posts.importing") : t("posts.import")}
+                    </BarButton>
+                  </form>
+                </div>
+              </div>
+
+              <div
+                ref={scroller}
+                className="flex custom-scrollbar min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4"
+              >
+                {error && (
+                  <p className="rounded-lg bg-red-500/10 p-3 text-sm text-red-400">
+                    {error}
+                  </p>
+                )}
+                {notice && (
+                  <p className="rounded-lg bg-brand-500/10 p-3 text-sm text-brand-300">
+                    {notice}
+                  </p>
+                )}
+
+                {posts.length === 0 ? (
+                  <p className="py-10 text-center text-sm text-[#8A8A8A]">
+                    {selected === SAVED
+                      ? t("posts.savedEmpty")
+                      : t("posts.empty")}
+                  </p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-4">
+                      {posts.map((post) => (
+                        <PostCard
+                          key={post.id}
+                          post={post}
+                          topicName={topicName(post)}
+                          onOpen={() => setDetailId(post.id)}
+                          onToggleSaved={() => void toggleSaved(post)}
+                          onDelete={() => void removePost(post)}
+                        />
+                      ))}
+                    </div>
+                    <PaginationBar
+                      page={page}
+                      pageSize={THREADS_PAGE_SIZE}
+                      total={total}
+                      onPage={(next) => {
+                        setPage(next);
+                        scroller.current?.scrollTo({
+                          top: 0,
+                          behavior: "smooth",
+                        });
+                      }}
+                    />
+                  </>
+                )}
+              </div>
             </section>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       <PostDetailDialog
         post={detail}
         topicName={detail ? topicName(detail) : undefined}
         readingComments={detail !== null && commentsFor === detail.id}
+        refreshError={detailError}
         onClose={() => setDetailId(null)}
         onReadComments={() => detail && void readComments(detail)}
         onToggleSaved={() => detail && void toggleSaved(detail)}
+        onMakeVideo={() =>
+          detail &&
+          navigate(threadsVideoMakeUrl(detail.id), {
+            state: { list: `${paths.threadsVideo}?${query.toString()}` },
+          })
+        }
       />
       <TopicDialog
         open={topicDialog.open}
@@ -651,7 +711,7 @@ export default function ThreadsVideoPage() {
         onConfirm={async () => {
           if (!deleteTopic) return;
           await apiClient.threadsVideo.topics.remove(deleteTopic.id);
-          if (selected === deleteTopic.id) select(ALL);
+          if (selected === deleteTopic.id) goTo({ list: ALL, page: 1 }, true);
           await refreshLists();
         }}
       />

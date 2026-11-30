@@ -23,7 +23,10 @@ import { logger } from "../../../services/logger.js";
 import { editSkillRules } from "../../script/edit-skill-rules.js";
 import { addEditOps, deleteEditOp, listEditOps } from "../overrides-repo.js";
 import { listSceneResources } from "../../assets/repo.js";
+import { pickedThumbnails, thumbnailDataUrl, thumbnailKey } from "../../assets/thumbnails.js";
 import { approvedScenesOf, BUILD_RULES_VERSION } from "../build-inputs.js";
+import { isExpressiveDescription, isLimbDescription, textWidth } from "../build-timeline.js";
+
 import { loadPlanSetup, type Caller } from "../plan-setup.js";
 import {
   SOUND_MEANINGS,
@@ -37,9 +40,17 @@ import {
 } from "../tasks/review-video.js";
 import { boxWords, checkApplied, rulesAt } from "./fix-check.js";
 import { observedProblems } from "./observations.js";
-import { biggest, cropAround, extraFrames, type Box } from "./sampling.js";
+import {
+  biggest,
+  cropAround,
+  extraFrames,
+  movingWindows,
+  settledMs,
+  type Box,
+} from "./sampling.js";
 import { framesAsDataUrls, renderFrame, type FrameJob } from "./frames.js";
 import {
+  issuesHandledByUser,
   resolveByKeys,
   resolveIssuesNotFoundAgain,
   upsertIssue,
@@ -58,6 +69,9 @@ import {
   type StoredPictureNote,
 } from "./review-store.js";
 
+/** The library face's width against the plain estimate (as frame-checks.ts / export-fix.ts read it). */
+const TEXT_FACE = 1.1;
+
 /**
  * The AI's own look at a build, and its fixes (user, 22/11/2026: "khi dựng video tôi muốn AI tự xem lại tìm điểm bất hợp
  * lí và tự sửa luôn cho đến khi ưng mới dừng"). After a build: a frame of every shot with its words, silences and sounds
@@ -70,10 +84,12 @@ import {
 export const MAX_ROUNDS = 3;
 /** Shots looked at in one AI call (a frame each). */
 const SHOTS_PER_CALL = 5;
+/** How many review calls run at the same time. */
+const REVIEW_PARALLEL = 4;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 /** A shot as the reviewer names it: "s6/1" (or "6/1"). */
-const SHOT_ID = /^s?(\d+)\s*\/\s*(\d+)$/i;
+export const SHOT_ID = /^s?(\d+)\s*\/\s*(\d+)$/i;
 /** Two sounds at the same place: same line, this close. */
 const SAME_SPOT_MS = 500;
 /** A review's box may make a picture at most this much taller than it is now. */
@@ -83,12 +99,29 @@ const fileOf = (path: string) =>
   path.replace(/\\/g, "/").split("/").pop() ?? path;
 
 /** An earlier fix in words, for the reviewer (so it doesn't undo it or ask for it again). */
-function describeOp(op: StoredEditOp): string | null {
+/** The builder's own checks that the AI reviewer is told about, shot by shot, as measured errors with a fix to choose. */
+const MEASURED_RULES = new Set([
+  "GEO_OFF_FRAME",
+  "LAY_CUT_NOT_ON_EDGE",
+  "LAY_STUB_FLOATING",
+  "LAY_TWO_ITEMS_ONE_SIDE",
+  "VIS_VOID",
+  "PACE_CUT_MID_SPEECH",
+  "LAY_OFF_THUMBNAIL",
+  "TXT_SUBTITLE_OVER_READABLE",
+  "LAY_BUBBLE_OFF_SPEAKER",
+  "GEO_TEXT_ON_TEXT",
+  "GEO_TEXT_ON_SUBTITLE",
+]);
+
+export function describeOp(op: StoredEditOp): string | null {
   switch (op.kind) {
     case "shot.drop":
       return `đã bỏ shot s${op.sceneIndex}/${op.shotOrder}`;
     case "layer.box":
       return `đã đặt lại khung một lớp ở shot s${op.sceneIndex}/${op.shotOrder}`;
+    case "layer.flip":
+      return `đã lật ngang một lớp ở shot s${op.sceneIndex}/${op.shotOrder}`;
     case "sfx.add":
       return `đã thêm âm ${fileOf(op.sound.path)} ở dòng ${op.anchor.cueId}`;
     case "sfx.remove":
@@ -191,7 +224,7 @@ export function shotsOf(plan: EditPlanResponse) {
 }
 
 /** What the reviewer is shown for each shot, and the moment its frame is taken. */
-function describeShots(
+export function describeShots(
   plan: EditPlanResponse,
   assetText: (sceneIndex: number, assetIndex: number | undefined) => string,
   isPerson: (
@@ -204,10 +237,29 @@ function describeShots(
   const H = t.canvas.height;
   const media = new Map(t.media.map((m) => [m.id, m]));
   const voice = t.audio.filter((a) => a.role === "voice");
+  // Frames are taken when nothing is mid-animation: a word half typed or a picture half in reads as a fault.
+  const moving = movingWindows(t);
+  // Where each picture got its place and what moved it after (giai đoạn 7): the reviewer sees which fix is the edit's.
+  const SOURCE_WORDS: Record<NonNullable<EditPlanResponse["layoutTrace"]>[number]["source"], string> = {
+    edit: "lệnh sửa (khoá)",
+    thumbnail: "ảnh cảnh mẫu (khoá)",
+    ai: "AI dàn khung",
+    planner: "khung gợi ý của kế hoạch shot",
+    none: "đoán từ câu chữ",
+  };
+  const placedBy = (clipId: string) => {
+    const trace = plan.layoutTrace?.find((x) => clipId === x.layerId || clipId.startsWith(`${x.layerId}-`));
+    if (!trace) return undefined;
+    return `${SOURCE_WORDS[trace.source]}${trace.aiRules?.length ? ` theo luật ${trace.aiRules.join(", ")}` : ""}${trace.moves.length ? `, rồi bộ dựng dời: ${trace.moves.join(" → ")}` : ""}`;
+  };
   return shotsOf(plan).map((g) => {
     const durationMs = g.endMs - g.startMs;
-    const frameMs =
-      g.startMs + Math.max(0, Math.min(durationMs * 0.6, durationMs - 200));
+    const frameMs = settledMs(
+      moving,
+      g.startMs + Math.max(0, Math.min(durationMs * 0.6, durationMs - 200)),
+      g.startMs,
+      g.endMs,
+    );
     const overlap = (a: number, b: number) =>
       Math.max(0, Math.min(g.endMs, b) - Math.max(g.startMs, a));
     const spoken = voice.reduce(
@@ -245,7 +297,10 @@ function describeShots(
           what:
             c.role === "background"
               ? `NỀN — ${assetText(g.sceneIndex, c.origin?.assetIndex)}`
-              : assetText(g.sceneIndex, c.origin?.assetIndex),
+              : isExpressiveDescription(assetText(g.sceneIndex, c.origin?.assetIndex))
+                ? `BIỂU CẢM (đặt cố ý sát/chạm đầu, chồng nhẹ lên mặt là ĐÚNG — không báo lỗi, không dời) — ${assetText(g.sceneIndex, c.origin?.assetIndex)}`
+                : assetText(g.sceneIndex, c.origin?.assetIndex),
+          ...(c.role !== "background" && placedBy(c.id) ? { placedBy: placedBy(c.id) } : {}),
           box: [r2(cx - w / 2), r2(cy - h / 2), r2(w), r2(h)] as [
             number,
             number,
@@ -254,6 +309,27 @@ function describeShots(
           ],
         };
       });
+    // Words on screen at that moment, with their own ids: the reviewer can move them (`layer.box` on the words).
+    for (const x of t.texts ?? []) {
+      if (
+        x.origin?.sceneIndex !== g.sceneIndex ||
+        (x.origin?.shotOrder ?? 1) !== g.shotOrder ||
+        !x.text.trim() ||
+        !(x.startMs <= frameMs && frameMs < x.startMs + x.durationMs)
+      )
+        continue;
+      const lines = x.text.split("\n");
+      const w =
+        (Math.max(...lines.map(textWidth)) * TEXT_FACE * x.style.size * x.transform.scale * H) / W;
+      const h = lines.length * x.style.size * 1.1 * x.transform.scale;
+      const cx = (x.transform.x + 1) / 2;
+      const cy = (x.transform.y + 1) / 2;
+      layers.push({
+        clipId: x.id,
+        what: `CHỮ trên hình "${x.text.replace(/\n/g, " / ").slice(0, 40)}"`,
+        box: [r2(cx - w / 2), r2(cy - h / 2), r2(w), r2(h)],
+      });
+    }
     const sounds = t.audio
       .filter(
         (a) =>
@@ -287,7 +363,12 @@ function describeShots(
       sounds,
     };
     // More to look at: the start and end of the shot (motion), and enlarged parts around its people (contact).
-    const extra = extraFrames(g.startMs, g.endMs, frameMs);
+    const extra = extraFrames(g.startMs, g.endMs, frameMs).map((e) => {
+      const ms = settledMs(moving, e.ms, g.startMs, g.endMs);
+      return ms === e.ms
+        ? e
+        : { ...e, ms, label: e.label.replace(/\([\d.]+ s\)/, `(${Math.round(ms / 100) / 10} s)`) };
+    });
     const people = byLayerPeople(layers, byLayer, isPerson, g.sceneIndex);
     const crops = biggest(people).map((p) => ({
       label: `CẬN ${p.what.slice(0, 48)} (lớp ${p.clipId})`,
@@ -320,7 +401,7 @@ function byLayerPeople(
 }
 
 /** The picture a finding names: the clip as written ("s6-1-c3-1"), one of its drawings ("s6-1-c3"), or short ("c3") within the finding's shot. */
-function clipOf(finding: ReviewFinding, plan: EditPlanResponse) {
+export function clipOf(finding: ReviewFinding, plan: EditPlanResponse) {
   const id = finding.fix.clipId.trim();
   if (!id) return undefined;
   const shot = SHOT_ID.exec(finding.shot.trim());
@@ -330,12 +411,15 @@ function clipOf(finding: ReviewFinding, plan: EditPlanResponse) {
       : id;
   return (
     plan.timeline.visual.find((c) => c.id === short) ??
-    plan.timeline.visual.find((c) => c.id.startsWith(`${short}-`))
+    plan.timeline.visual.find((c) => c.id.startsWith(`${short}-`)) ??
+    // Words on screen too (V4 s14/3: "SỨC KHỎE" cut by the edge was sent to step 2 as a picture to redo, because a
+    // box for words named nothing the fix could move).
+    (plan.timeline.texts ?? []).find((c) => c.id === short)
   );
 }
 
 /** A finding's fix as an edit operation of the video, or null (needs a new picture, or names nothing that exists). */
-async function opOf(
+export async function opOf(
   finding: ReviewFinding,
   plan: EditPlanResponse,
   assetIdOf: (
@@ -364,13 +448,23 @@ async function opOf(
       const assetId = clip?.origin
         ? assetIdOf(clip.origin.sceneIndex, clip.origin.assetIndex)
         : undefined;
-      if (!clip?.origin || !assetId || clip.role === "background") return null;
+      if (!clip?.origin || !assetId) return null;
       const clamp = (v: number) => Math.max(0, Math.min(1, v));
       let width = clamp(fix.width);
       let height = clamp(fix.height);
       if (width < 0.02 || height < 0.02) return null;
       let left = clamp(fix.left);
       let top = clamp(fix.top);
+      // Words: boxed as asked (their size follows the box's height in the builder).
+      if (!("mediaId" in clip))
+        return {
+          kind: "layer.box",
+          sceneIndex: clip.origin.sceneIndex,
+          shotOrder: clip.origin.shotOrder ?? 1,
+          assetId,
+          box: { left: r2(left), top: r2(top), width: r2(width), height: r2(height) },
+        };
+      if (clip.role === "background") return null;
       // A fix moves a picture; it may grow it only a little at a time (V4 test 22/11: the mother of s10/1 grew
       // 0.62 → 0.69 → 0.75 of the frame over three builds, each review boxing her a bit bigger than it found her).
       const m = t.media.find((x) => x.id === clip.mediaId);
@@ -408,6 +502,21 @@ async function opOf(
           width: r2(width),
           height: r2(height),
         },
+      };
+    }
+    case "layer.flip": {
+      // A person turned the wrong way (their back to the table they sit at): mirrored, no new picture.
+      const clip = clipOf(finding, plan);
+      const assetId = clip?.origin
+        ? assetIdOf(clip.origin.sceneIndex, clip.origin.assetIndex)
+        : undefined;
+      if (!clip?.origin || !assetId || !("mediaId" in clip) || clip.role === "background") return null;
+      return {
+        kind: "layer.flip",
+        sceneIndex: clip.origin.sceneIndex,
+        shotOrder: clip.origin.shotOrder ?? 1,
+        assetId,
+        flip: !clip.flip?.horizontal,
       };
     }
     case "sound.remove":
@@ -469,7 +578,7 @@ async function opOf(
 }
 
 /** A fix in the user's words. */
-function fixWords(
+export function fixWords(
   op: EditOp | null,
   finding: ReviewFinding,
   undoOnly: boolean,
@@ -498,7 +607,7 @@ function fixWords(
 }
 
 /** Saves the fixes as the video's edits (source "ai-review"), forgetting the earlier review edits they take back. */
-function applyFixes(
+export function applyFixes(
   caller: Caller,
   videoId: string,
   fixes: PendingFix[],
@@ -510,7 +619,7 @@ function applyFixes(
 }
 
 /** The shots' picked pictures now, for the notes (a note about a shot whose pictures changed is dropped). */
-function picksNow(caller: Caller, videoId: string) {
+export function picksNow(caller: Caller, videoId: string) {
   const { video, version } = loadPlanSetup(caller, videoId);
   const sceneOf = new Map(version.scenes.map((s) => [s.index, s]));
   const picked = new Map(
@@ -612,6 +721,12 @@ export async function reviewedBuild(
       videoId,
     );
     auto = video.reviewAutoFix === true;
+    // The scene thumbnails of the shots (28/11/2026): the reviewer sees each shot's target layout beside its frame.
+    const shotThumbnails = pickedThumbnails(
+      caller,
+      new Map(listSceneResources(videoId).map((r) => [r.assetId, r])),
+      loadPlanSetup(caller, videoId).version.scenes,
+    );
     const approved = approvedScenesOf(caller, videoId);
     store = await readReviewStore(videoId);
     // A new build: proposals of an earlier one were about a plan that is gone.
@@ -631,7 +746,7 @@ export async function reviewedBuild(
       key,
       vi: m.vi,
     }));
-    const skillRules = editSkillRules("plan") ?? undefined;
+    const skillRules = editSkillRules("review") ?? undefined;
     // What the review already did on earlier builds of this video, too (V4 test 22/11: each new build started blank,
     // took back its own fixes and piled up operations).
     const earlier = () =>
@@ -640,6 +755,11 @@ export async function reviewedBuild(
     history.push(
       ...store.declined.map(
         (d) => `người dùng KHÔNG muốn sửa (đừng đề xuất lại): ${d.text}`,
+      ),
+      // Problems the user marked done or skipped in the box: not raised again, in whatever words (user 26/11/2026).
+      ...issuesHandledByUser(videoId).map(
+        (h) =>
+          `người dùng đã đánh dấu xử lý/bỏ qua (đừng báo lại, dù diễn đạt khác)${h.sceneIndex !== undefined ? ` ở s${h.sceneIndex}/${h.shotOrder ?? 1}` : ""}: ${h.problem}`,
       ),
     );
     // A no is to the fix's idea (this picture's box in this shot, this sound here), not only its exact numbers.
@@ -661,14 +781,20 @@ export async function reviewedBuild(
     );
     // After a yes to the last round's fixes: built, not looked at again.
     if (startRound > MAX_ROUNDS) lastRoundFixed = true;
+    /** The shots the last round's fixes touched (null: the first round, which looks at all). */
+    let focus: Set<string> | null = null;
     for (let round = startRound; round <= MAX_ROUNDS; round++) {
       report?.(97, `AI xem lại bản dựng, vòng ${round}/${MAX_ROUNDS}`);
       lastRound = round;
       // Scenes the user approved (and nothing they are made from changed since) are not looked at again: no frames,
       // no tokens.
       const all = describeShots(plan, assetText, isPerson);
+      // After the first round only the shots the last round's fixes touched are looked at again: the rest was not changed
+      // since the AI saw it (V4 28/11/2026: rounds 2 and 3 looked at all 30 scenes again — 16 of the 24 calls in a 63-minute build).
       const described = all.filter(
-        (d) => !approved.has(Number(SHOT_ID.exec(d.shot.id)?.[1])),
+        (d) =>
+          !approved.has(Number(SHOT_ID.exec(d.shot.id)?.[1])) &&
+          (focus === null || focus.has(d.shot.id)),
       );
       if (round === startRound && described.length < all.length) {
         notes.push({
@@ -682,7 +808,8 @@ export async function reviewedBuild(
       for (const d of described) lookedAt.add(d.shot.id);
       const findings: ReviewFinding[] = [];
       let drawn = 0;
-      for (let from = 0; from < described.length; from += SHOTS_PER_CALL) {
+      // The calls are independent (each has its own shots and frames): REVIEW_PARALLEL at a time, not one after the other.
+      const reviewPart = async (from: number): Promise<void> => {
         const part = described.slice(from, from + SHOTS_PER_CALL);
         // Per shot: the main frame, its start and end, and enlarged parts around its people.
         const jobs: FrameJob[] = [];
@@ -724,9 +851,20 @@ export async function reviewedBuild(
                 : {}),
             });
         });
+        for (const shot of shots) {
+          const [scene, order] = shot.id.slice(1).split("/").map(Number);
+          const thumb = shotThumbnails.get(thumbnailKey(scene!, order!));
+          const image = thumb && shot.image !== undefined ? await thumbnailDataUrl(thumb).catch(() => null) : null;
+          if (!image) continue;
+          images.push(image);
+          (shot.extras ??= []).push({
+            label: "ẢNH CẢNH MẪU — bố cục ĐÍCH của shot (ảnh vẽ trước để tham chiếu, KHÔNG phải bản dựng): người, vật, chữ của bản dựng phải đúng chỗ, cỡ, hướng như ảnh này",
+            image: images.length - 1,
+          });
+        }
         drawn += shots.filter((s) => s.image !== undefined).length;
         // No picture at all: the review would judge layout blind — it doesn't.
-        if (shots.every((s) => s.image === undefined)) continue;
+        if (shots.every((s) => s.image === undefined)) return;
         const base = {
           videoGenre: video.videoGenre
             ? VIDEO_GENRE_WORDS[video.videoGenre]
@@ -749,6 +887,17 @@ export async function reviewedBuild(
                   problem: n.problem,
                 }))
             : [];
+        // What the builder MEASURED on these shots (text cut by the edge, a person not on the desk's edge, a hand floating,
+        // two pictures on one side, a bubble far from its speaker): handed to the reviewer as errors to look at and fix —
+        // it sees where to look and picks the fix (V4 27/11/2026: "sau này AI cũng có thể tự nhận ra lỗi này và fix").
+        const measured = plan.diagnostics
+          .filter(
+            (d) =>
+              MEASURED_RULES.has(d.ruleId) &&
+              d.sceneIndex !== undefined &&
+              shots.some((sh) => sh.id === `s${d.sceneIndex}/${d.shotOrder ?? 1}`),
+          )
+          .map((d) => ({ shot: `s${d.sceneIndex}/${d.shotOrder ?? 1}`, problem: `[đo bằng máy ${d.ruleId}] ${d.message}` }));
         // (The notes looked at again are left out of the history it reads, so the old words don't lead its eyes.)
         const out = await runTask(
           reviewVideoTask,
@@ -756,6 +905,7 @@ export async function reviewedBuild(
             shots,
             images,
             ...base,
+            ...(measured.length ? { mustFix: measured } : {}),
             ...(recheck.length
               ? {
                   recheck,
@@ -847,7 +997,10 @@ export async function reviewedBuild(
             });
           }
         }
-      }
+      };
+      const starts: number[] = [];
+      for (let from = 0; from < described.length; from += SHOTS_PER_CALL) starts.push(from);
+      for (let i = 0; i < starts.length; i += REVIEW_PARALLEL) await Promise.all(starts.slice(i, i + REVIEW_PARALLEL).map(reviewPart));
       if (drawn === 0) {
         notes.push({
           ruleId: "REVIEW_SKIPPED",
@@ -863,6 +1016,16 @@ export async function reviewedBuild(
       const before = earlier();
       for (const f of findings) {
         const m = SHOT_ID.exec(f.shot.trim());
+        // A feeling drawn by a head (a ?, sweat) is where it belongs, even touching the face: never a fault, never moved.
+        const named = clipOf(f, plan);
+        if (
+          named?.origin &&
+          isExpressiveDescription(assetText(named.origin.sceneIndex, named.origin.assetIndex))
+        )
+          continue;
+        // A fault of the picture, the shots or the script is not covered by moving or mirroring: it goes back to its step
+        // as a note (plan giai đoạn 5).
+        if (f.owner && f.owner !== "edit" && f.fix.kind.startsWith("layer.")) f.fix = { ...f.fix, kind: "none" };
         const op = await opOf(f, plan, assetIdOf);
         if (!op) {
           if (f.fix.kind !== "none")
@@ -996,6 +1159,7 @@ export async function reviewedBuild(
         break;
       }
       applyFixes(caller, videoId, fixes);
+      focus = new Set(fixes.map((x) => x.shot.trim()));
       history.push(...fixes.map((x) => x.history));
       lastRoundFixed = round === MAX_ROUNDS;
       report?.(98, `Dựng lại sau khi sửa, vòng ${round}`);
@@ -1021,12 +1185,31 @@ export async function reviewedBuild(
     // The fixes saved so far, checked against the plan built after them (did the build keep them?), and the box of
     // problems filled: with the builder's rules that touched each shot and the shot's frame.
     try {
+      // Boxes the review once set for a feeling by a head (a ?) are not checked: the builder seats those round the head
+      // by its own rule, which is right — they were never faults (user 27/11/2026).
+      const expressiveIds = new Set(
+        [...sceneOf.values()].flatMap((s) =>
+          s.requiredAssets.filter((a) => isExpressiveDescription(a.description)).map((a) => a.id),
+        ),
+      );
+      const ops = earlier();
+      const onFeeling = (op: (typeof ops)[number]) =>
+        op.kind === "layer.box" && expressiveIds.has(op.assetId);
+      const limbIds = new Set(
+        [...sceneOf.values()].flatMap((s) =>
+          s.requiredAssets
+            .filter((a) => a.layer === "cutout" && isLimbDescription(a.description))
+            .map((a) => a.id),
+        ),
+      );
       const { held, ignored } = checkApplied(
-        earlier(),
+        ops.filter((op) => !onFeeling(op)),
         plan.timeline,
         new Set(plan.scenes.map((s) => s.sceneIndex)),
         assetIdOf,
+        (assetId) => limbIds.has(assetId),
       );
+      held.push(...ops.filter(onFeeling));
       resolveByKeys(
         videoId,
         held.map((op) => `fix-ignored|${ideaKey(op)}`),

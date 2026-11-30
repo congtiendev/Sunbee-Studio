@@ -19,18 +19,19 @@ interface StepperProps {
   onStepClick: (index: number) => void;
   /** Blocks every step button (e.g. a long-running AI call on the active step). */
   disabled?: boolean;
+  className?: string;
 }
 
 /**
- * The pipeline's steps as a row of pills, like the sound library's filters: the open one solid,
- * finished ones ticked, and how far along the video is.
+ * The pipeline's steps as a row of pills, like the sound library's filters: the open one solid and
+ * saying what the step is for, finished ones ticked, and how far along the video is.
  */
-export default function Stepper({ steps, activeIndex, furthestIndex, completedKeys, onStepClick, disabled = false }: StepperProps) {
+export default function Stepper({ steps, activeIndex, furthestIndex, completedKeys, onStepClick, disabled = false, className }: StepperProps) {
   const t = useTranslations("videoStudio");
   const done = steps.filter((step) => completedKeys.has(step.key)).length;
 
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={cn("flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between", className)}>
       <ol className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {steps.map((step, index) => {
           const isCompleted = completedKeys.has(step.key);
@@ -67,6 +68,13 @@ export default function Stepper({ steps, activeIndex, furthestIndex, completedKe
                   {isCompleted ? <CheckIcon className="size-3.5" /> : <Icon className="size-3.5" />}
                 </span>
                 {step.label}
+                {/* The open step says what it is for, right in the bar. */}
+                {isCurrent && (
+                  <>
+                    <span aria-hidden className="h-4 w-px bg-white/25 dark:bg-gray-900/20" />
+                    <span className="font-normal text-white/65 dark:text-gray-900/60">{step.hint}</span>
+                  </>
+                )}
               </button>
             </li>
           );

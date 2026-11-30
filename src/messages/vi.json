@@ -24,8 +24,7 @@
     "groups": {
       "production": "Sản xuất",
       "library": "Thư viện",
-      "system": "Hệ thống",
-      "dev": "Trang mẫu"
+      "system": "Hệ thống"
     },
     "badges": {
       "new": "mới",
@@ -33,7 +32,6 @@
     },
     "items": {
       "dashboard": "Tổng quan",
-      "templateDemos": "Trang mẫu",
       "ecommerceHome": "Thương mại điện tử",
       "analytics": "Phân tích",
       "marketing": "Marketing",
@@ -149,6 +147,7 @@
       "skills": "Skill (phong cách AI)",
       "training": "Huấn luyện AI",
       "imageTools": "Công cụ ảnh",
+      "swarmTest": "Thử bầy con trỏ",
       "voices": "Giọng nói",
       "soundEffects": "Hiệu ứng âm thanh",
       "threadsVideo": "Threads → Video"
@@ -156,15 +155,7 @@
   },
   "header": {
     "searchPlaceholder": "Tìm kiếm hoặc nhập lệnh...",
-    "toggleSidebar": "Ẩn/hiện thanh bên",
-    "notifications": {
-      "title": "Thông báo",
-      "requestsPermission": "yêu cầu quyền thay đổi",
-      "project": "Dự án",
-      "minAgo": "{count} phút trước",
-      "hrAgo": "{count} giờ trước",
-      "viewAll": "Xem tất cả thông báo"
-    }
+    "toggleSidebar": "Ẩn/hiện thanh bên"
   },
   "userDropdown": {
     "editProfile": "Chỉnh sửa hồ sơ",
@@ -1116,6 +1107,30 @@
       "addButton": "Thêm",
       "renameButton": "Đổi tên"
     },
+    "aiSource": {
+      "title": "Nguồn AI",
+      "description": "Ai trả lời các lần gọi AI của Sunbee. Mặc định API tắt để không tốn credit: Sunbee xếp việc vào hàng đợi và Claude Desktop (qua MCP) làm thay, dùng gói đăng ký của bạn.",
+      "options": {
+        "desktop": {
+          "title": "Claude Desktop / Claude Code (không tốn credit)",
+          "hint": "Mọi bước AI đợi trong hàng đợi cho Claude Desktop hoặc Claude Code trả lời, dùng gói đăng ký của bạn."
+        },
+        "mixed": {
+          "title": "Chạy lai",
+          "hint": "Bước nặng (Sunbee đặt Opus: kịch bản, chia cảnh, lập kế hoạch dựng, soát video) qua hàng đợi; bước nhẹ (Sonnet) gọi API cho nhanh. Tốn credit ít."
+        },
+        "api": {
+          "title": "API (tốn credit)",
+          "hint": "Mọi bước gọi thẳng API bằng key bên dưới."
+        }
+      },
+      "apiHint": "Mọi bước AI gọi API bằng các key bên dưới và tính tiền theo token.",
+      "desktopHint": "Mỗi bước AI đợi trong hàng đợi cho đến khi Claude Desktop xử lý. Nối Claude Desktop với Sunbee ở tab MCP một lần, rồi mở một cuộc trò chuyện mới và gõ câu dưới đây mỗi khi Sunbee đang chờ.",
+      "needMcp": "Chưa bật MCP server nên Claude Desktop chưa nối được. Vào tab MCP để bật, hoặc bật API ở trên.",
+      "copy": "Sao chép",
+      "copied": "Đã sao chép!",
+      "queue": "Hàng đợi: {pending} đang chờ · {claimed} đang làm · {done} xong trong 24 giờ"
+    },
     "mcp": {
       "title": "MCP Server",
       "description": "Cho phép các AI agent như Claude Code gọi vào tài khoản Sunbee của bạn (phân tích kịch bản, skill phong cách) qua Model Context Protocol.",
@@ -1212,6 +1227,17 @@
       "progress": "Bước {current}/{total} · xong {done}"
     },
     "script": {
+      "ws": {
+        "title": "Kịch bản",
+        "sources": "Nguồn",
+        "results": "Kết quả phân tích",
+        "aiSettings": "Cài đặt phân tích",
+        "tabCheck": "Kiểm tra",
+        "tabScenes": "Cảnh",
+        "tabResources": "Tài nguyên",
+        "noResult": "Chưa phân tích. Bấm Phân tích để AI chia kịch bản thành cảnh, nhân vật và tài nguyên — kết quả hiện ở đây.",
+        "importHint": "Dán hoặc gõ kịch bản thẳng vào khung giữa (bấm Sửa)."
+      },
       "version": {
         "draft": "bản nháp",
         "analyzed": "đã phân tích"
@@ -1452,6 +1478,8 @@
         "noPlace": "trừu tượng (không âm nền)",
         "voice": "Giọng",
         "shot": "Shot {order}",
+        "reading": "Cách đọc",
+        "slow": "đọc chậm",
         "silent": "không âm",
         "beds": {
           "tension": "nền căng",
@@ -1462,6 +1490,97 @@
         "hint": "Một số cảnh chưa có lời đọc hoặc lời đọc không khớp kịch bản. Giọng đọc sẽ đọc đúng phần này — hãy tách lời đọc từ kịch bản (giữ nguyên các cảnh và ảnh đã chọn).",
         "extract": "Tạo lời đọc",
         "extracting": "Đang tạo lời đọc…"
+      },
+      "assembly": {
+        "trayTitle": "Các đoạn ({count})",
+        "hint": "Đang ghép {count} đoạn thành kịch bản…",
+        "stepLabel": "Ghép kịch bản",
+        "stepNote": "{done}/{total} đoạn đã vào trang",
+        "skip": "Bỏ qua",
+        "written": "Kịch bản xong",
+        "analyzed": "Phân tích xong"
+      },
+      "writingView": {
+        "docName": "Kịch bản",
+        "statusThinking": "AI đang suy nghĩ",
+        "statusWriting": "AI đang viết",
+        "statusMeasuring": "Đang đo độ dài",
+        "sourcesTitle": "Nguồn",
+        "sourcesWaiting": "Đang gom những gì AI sẽ dựa vào…",
+        "source": {
+          "idea": "Ý tưởng",
+          "brief": "Yêu cầu của bạn",
+          "template": "Video mẫu",
+          "skill": "Skill phong cách",
+          "documents": "Tài liệu",
+          "length": "Thời lượng",
+          "genre": "Thể loại"
+        },
+        "lengthValue": "Tối thiểu {minutes} phút",
+        "templateValue": "Mẫu có {count} cảnh",
+        "progressTitle": "Tiến độ viết",
+        "stage": {
+          "read": "Đọc nguồn",
+          "write": "Viết bản {n}",
+          "rewrite": "Viết lại (bản {n})",
+          "measure": "Đo độ dài"
+        },
+        "noteThinking": "Đang suy nghĩ, chưa có chữ nào",
+        "noteWriting": "Đang viết",
+        "checkOk": "Bản {n}: {have} ký tự lời đọc — đạt ({min}–{max})",
+        "checkShort": "Bản {n}: {have}/{min} ký tự lời đọc — thiếu {gap} so với mức tối thiểu. App tự cho AI viết lại từ đầu.",
+        "checkShortFinal": "Bản {n}: {have}/{min} ký tự lời đọc — vẫn thiếu {gap}, giữ bản này",
+        "checkLong": "Bản {n}: {have} ký tự lời đọc — dư {gap} so với mức tối đa {max}. App tự cho AI viết lại từ đầu.",
+        "checkLongFinal": "Bản {n}: {have} ký tự lời đọc — vẫn dư {gap} so với mức tối đa {max}, giữ bản này.",
+        "statsTitle": "Thống kê",
+        "chars": "Ký tự",
+        "paragraphs": "Đoạn",
+        "duration": "Thời lượng đọc",
+        "goalTitle": "Lời đọc so với mục tiêu",
+        "emptyText": "Chữ AI viết sẽ hiện ra ở đây.",
+        "thinkingHint": "AI đang suy nghĩ trước khi viết — chữ hiện ra ngay khi AI bắt đầu viết.",
+        "templateHint": "AI đang viết kịch bản và chia cảnh cùng lúc — với mẫu phong cách, chữ hiện ra khi xong.",
+        "writingHint": "AI đang viết kịch bản — thường mất 20–60 giây.",
+        "measuringHint": "Đang đo độ dài bản vừa viết so với mục tiêu.",
+        "rewriting": "Bản {n} chưa đạt độ dài — AI đọc lại và đang viết bản {next}. Dưới đây là bản {n}.",
+        "askTitle": "Đề bài",
+        "checkLongTolerated": "Bản {n}: {have} ký tự lời đọc — dư {gap} so với {max} nhưng trong mức chấp nhận, giữ luôn (không tốn thêm lần viết).",
+        "checkNotBetter": "Bản {n}: {have} ký tự lời đọc — không gần mục tiêu hơn, giữ bản {keep} và dừng (viết thêm khó tốt hơn)."
+      },
+      "analysisView": {
+        "sceneChip": "Cảnh {n}",
+        "saved": "đã lưu",
+        "passagesTitle": "Đoạn kịch bản",
+        "passagesWaiting": "Đang cắt kịch bản thành các đoạn…",
+        "passage": "Đoạn {n}",
+        "passageWaiting": "chờ",
+        "passageWorking": "đang phân tích",
+        "passageDone": "xong",
+        "passageFigures": "{chars} ký tự · {scenes} cảnh",
+        "boardTitle": "Cảnh",
+        "scenesCount": "{count} cảnh",
+        "scenesWaiting": "Cảnh đầu tiên sẽ hiện ra khi AI bắt đầu trả lời.",
+        "seconds": "{count} giây",
+        "progressTitle": "Tiến độ phân tích",
+        "stage": {
+          "read": "Đọc kịch bản",
+          "roster": "Tìm nhân vật, đồ vật chung",
+          "scenes": "Chia thành cảnh",
+          "saving": "Lưu kết quả"
+        },
+        "readNote": "{chars} ký tự, chia thành {count} đoạn",
+        "rosterNote": "{characters} nhân vật, {objects} đồ vật",
+        "scenesNote": "{done}/{total} đoạn xong · {scenes} cảnh",
+        "rosterTitle": "Nhân vật và đồ vật",
+        "character": "nhân vật",
+        "object": "đồ vật",
+        "statsTitle": "Thống kê",
+        "statScenes": "Cảnh",
+        "statDuration": "Thời lượng ước tính",
+        "statCharacters": "Nhân vật",
+        "rosterHint": "AI đang đọc cả kịch bản để chốt nhân vật và đồ vật dùng chung.",
+        "sceneHint": "AI đang chia kịch bản thành cảnh — mỗi cảnh hiện ra khi AI viết xong.",
+        "savingHint": "Đang lưu các cảnh và hoàn thiện nhân vật."
       }
     },
     "skills": {
@@ -1596,6 +1715,20 @@
       }
     },
     "assets": {
+      "ws": {
+        "progress": "{done}/{total} ảnh",
+        "style": "Phong cách",
+        "realPhotos": "Ảnh thật",
+        "tools": "Công cụ",
+        "scenes": "Cảnh",
+        "all": "Tất cả {count}",
+        "missing": "Thiếu {count}",
+        "picture": "Ảnh đang chọn",
+        "sceneNeeds": "Cảnh còn thiếu",
+        "source": "Nguồn",
+        "pickHint": "Bấm một ô ảnh để xem và đổi; bấm đúp hoặc 🔍 để tìm ảnh. ↑ ↓ chuyển cảnh.",
+        "sceneDone": "Cảnh này đã đủ ảnh."
+      },
       "title": "Tài nguyên cho từng cảnh",
       "description": "Research và chọn tư liệu mỗi cảnh cần — từ thư viện của bạn, kho stock miễn phí, hoặc research web bằng AI. Lựa chọn được lưu theo video.",
       "badgeLegendLabel": "Giải thích các nhãn",
@@ -1691,6 +1824,34 @@
       "graphicsSkillNone": "Không dùng",
       "graphicsSkillHint": "Áp dụng cho mọi ảnh AI tạo trong bước này. Skill cần nền trong suốt → dùng nguồn OpenAI (Cloudflare không hỗ trợ).",
       "pictureCheck": {
+        "ws": {
+          "wrong": "ảnh sai",
+          "ok": "ảnh đúng",
+          "unchecked": "ảnh chưa kiểm",
+          "fromSaved": "Đọc từ lần kiểm trước — chưa gọi AI",
+          "runToCheck": "Bấm Kiểm để xem các ảnh chưa kiểm",
+          "wrongTitle": "Ảnh sai với mô tả",
+          "applied": "Đã sửa bảng nhân vật theo ảnh",
+          "noReferences": "Chưa có ảnh mẫu nào được khoá. Một lần kiểm sẽ chọn ảnh rõ nhất của mỗi nhân vật làm ảnh mẫu.",
+          "close": "Đóng"
+        },
+        "live": {
+          "title": "AI đang kiểm ảnh",
+          "scenes": "Từng ảnh với mô tả ({done}/{total} cảnh)",
+          "looks": "Dáng vẻ từng nhân vật",
+          "references": "Chọn ảnh mẫu cho nhân vật",
+          "scene": "Cảnh {n}",
+          "wrong": "sai",
+          "ok": "đúng",
+          "gathering": "Đang gom các ảnh cần kiểm…",
+          "nothingNew": "Mọi ảnh đã kiểm từ trước với đúng mô tả này — chỉ so lại dáng vẻ nhân vật.",
+          "finale": "Kiểm ảnh xong",
+          "hintScenes": "AI đang xem từng ảnh cạnh mô tả, bảng nhân vật và câu chuyện của cảnh.",
+          "hintLooks": "AI đang xếp mọi ảnh của một nhân vật cạnh nhau để tìm chỗ đổi áo, đổi kính, đổi tóc.",
+          "hintReferences": "Đang chọn ảnh rõ nhất làm ảnh mẫu cho nhân vật chưa có.",
+          "wrongChip": "Cảnh {n} · sai {count}",
+          "lookChip": "{name} · lệch {count}"
+        },
         "openButton": "Kiểm ảnh với mô tả",
         "title": "Kiểm ảnh với mô tả",
         "description": "AI xem từng ảnh đã chọn cạnh mô tả, bảng nhân vật và câu chuyện của cảnh, rồi xếp mọi ảnh của cùng một nhân vật cạnh nhau để tìm chỗ đổi áo, đổi kính, thiếu người, chữ hiện sai khung. Chỉ ảnh mới chọn hoặc đổi mô tả mới được kiểm lại; bấm Dựng ở bước 3 cũng tự kiểm.",
@@ -1734,6 +1895,9 @@
         "pick": "Chọn ảnh này để khôi phục",
         "nowCaption": "Hiện tại",
         "backupCaption": "Trong bản sao lưu",
+        "remove": "Xoá",
+        "removeTitle": "Xoá clip này?",
+        "removeHint": "Xoá \"{name}\" khỏi thư viện cùng file của nó. Video đang dùng clip này sẽ không còn nền.",
         "none": "chưa có",
         "where": "Cảnh {scene} · shot {shot}",
         "restore": "Khôi phục {count} ảnh",
@@ -1750,6 +1914,45 @@
         "cleanDescription": "Xoá {count} bản sao lưu đầy đủ cũ, giữ 3 bản mới nhất. Không thể hoàn lại."
       },
       "batchPrompt": {
+        "thumbnailBadge": "Ảnh cảnh mẫu",
+        "thumbnailHint": "Vẽ trước các ảnh khác của shot — chỉ để tham chiếu, không vào video",
+        "ws": {
+          "workflow": "Quy trình",
+          "scenesTitle": "Cảnh {from}–{to}",
+          "requests": "Ảnh cần tạo",
+          "images": "ảnh",
+          "notPlanned": "{count} cảnh chưa được lên shot. AI sẽ chia từng cảnh thành shot và các ảnh cần vẽ, rồi viết prompt cho từng ảnh.",
+          "sceneShots": "{count} shot",
+          "sceneNoShots": "chưa có shot",
+          "status": "{scenes} cảnh · {prompts}/{total} prompt · {images}/{total} ảnh",
+          "keepOpen": "Giữ hộp này mở để AI chạy tiếp các lượt sau."
+        },
+        "live": {
+          "logTitle": "Nhật ký lượt chạy",
+          "lastRun": "Lượt vừa chạy",
+          "logPlanning": "Lên shot cảnh {from}–{to}",
+          "logPlanned": "{shots} shot · {pictures} ảnh cần vẽ",
+          "logWriting": "Viết prompt {keys}",
+          "logWritten": "{count} prompt xong",
+          "runPlan": "Đang lên shot cảnh {from}–{to}",
+          "runWrite": "Đang viết prompt {keys}",
+          "runDone": "Lượt chạy xong",
+          "pictures": "{count} ảnh",
+          "runPlanned": "Đã lên shot xong",
+          "nextWrite": "Chuẩn bị viết prompt cho các ảnh mới…",
+          "importTitle": "Đang nhập ảnh {done}/{total}",
+          "importHint": "Agent đang đặt từng ảnh vào đúng ô của nó — app tự tách nền, cắt sát viền và lưu trong lúc đó.",
+          "importFinale": "Đã nhập {count} ảnh",
+          "planTitle": "Lên shot ({done}/{total} cảnh)",
+          "planWaiting": "chờ",
+          "planWorking": "đang lên shot",
+          "planDone": "xong",
+          "writing": "AI đang viết prompt…",
+          "finale": "Viết xong prompt",
+          "sceneChip": "Cảnh {n}",
+          "hintPlan": "AI đang chia từng cảnh thành shot và các ảnh cần vẽ.",
+          "hintWrite": "AI đang viết prompt cho {count} ảnh cùng lúc."
+        },
         "openButton": "Tạo ảnh qua ChatGPT",
         "title": "Tạo ảnh hàng loạt qua ChatGPT",
         "description": "Tải gói (prompt + phong cách + ảnh mẫu) cho một khoảng cảnh để ChatGPT tạo lần lượt từng ảnh, rồi thả ảnh về đây để tự gán vào cảnh.",
@@ -2021,14 +2224,37 @@
       "dropActive": "Thả file để thêm",
       "dropHint": "Ảnh · Video · Âm thanh",
       "uploadSubmit": "{count, plural, =0 {Tải lên} other {Tải lên # file}}",
-      "removeFile": "Bỏ file"
+      "removeFile": "Bỏ file",
+      "telegram": {
+        "button": "Nhập sticker Telegram",
+        "title": "Nhập sticker Telegram",
+        "description": "Dán link bộ sticker, app tải cả bộ vào thư viện và gắn nhãn meme-ghep để dùng làm meme khi dựng video.",
+        "link": "Link bộ sticker",
+        "linkHint": "Trong Telegram: chuột phải sticker → View Sticker Set → Share → copy link.",
+        "token": "Bot token",
+        "tokenHint": "Nhắn @BotFather → /newbot → copy token. Chỉ cần nhập lần đầu, app lưu lại (mã hoá).",
+        "tokenKept": "Đã lưu token",
+        "tokenKeptHint": "Đã có token. Để trống để dùng token đã lưu.",
+        "import": "Nhập bộ sticker",
+        "importing": "Đang tải…",
+        "close": "Đóng",
+        "done": "Bộ \"{title}\": thêm {added}, đã có {kept}, bỏ qua {skipped} sticker động, lỗi {failed}."
+      },
+      "folders": {
+        "title": "Thư mục",
+        "background": "Video nền",
+        "music": "Nhạc nền",
+        "meme": "Meme",
+        "audio": "Âm thanh",
+        "other": "Khác",
+        "project": "Dự án"
+      }
     },
     "workspace": {
       "noVideoTitle": "Chọn một video để làm việc",
       "noVideoDescription": "Mở một video từ dự án của bạn, hoặc tạo video mới.",
       "notFound": "Video không tồn tại hoặc đã bị xoá.",
-      "goToProjects": "Đến trang Dự án",
-      "switchVideo": "Video khác trong danh mục"
+      "goToProjects": "Đến trang Dự án"
     },
     "editPlan": {
       "picks": {
@@ -2045,6 +2271,8 @@
         "scene": "Cảnh {n}",
         "shot": "Shot {n}",
         "frames": "Ảnh của từng shot trong cảnh",
+        "prevShot": "Shot trước",
+        "nextShot": "Shot sau",
         "enlarge": "Xem ảnh lớn",
         "prev": "Cảnh trước",
         "next": "Cảnh sau",
@@ -2107,6 +2335,18 @@
           "image-prompt": "Viết lại prompt ảnh ({count})",
           "asset": "Tạo lại / thay ảnh ({count})",
           "builder": "Bộ dựng chưa tự làm được — báo lập trình ({count})"
+        },
+        "steps": {
+          "script": "Sửa kịch bản ở bước 1 ({count})",
+          "shots": "Lên shot lại ở bước 2 ({count})",
+          "picture": "Vẽ lại / thay ảnh ở bước 2 ({count})",
+          "edit": "Lỗi dựng — bộ dựng chưa tự sửa được ({count})"
+        },
+        "actions": {
+          "script": "Mở bước Kịch bản",
+          "shots": "Lên shot lại cảnh {scenes}",
+          "picture": "Mở danh sách ảnh cần vẽ lại",
+          "pictureStep": "Mở bước Tài nguyên"
         }
       },
       "stats": {
@@ -2274,6 +2514,12 @@
         "toScene": "Đến cảnh",
         "button": "Xuất sang CapCut",
         "working": "Đang xuất… (có thể mất một phút)",
+        "mp4Reviewing": "AI đang soát bản MP4 (chữ, chuyển cảnh, âm thanh thật)…",
+        "mp4Reviewed": "AI đã soát MP4: {found, plural, =0 {không thấy lỗi mới} other {# lỗi mới vào hộp lỗi}} · {frames} khung · {lufs} LUFS · {silences, plural, =0 {không có chỗ im} other {# chỗ im}}",
+        "mp4OpenIssues": "Xem hộp lỗi",
+        "mp4ReviewFailed": "Chưa soát được MP4: {error}",
+        "mp4": "MP4: {file}",
+        "mp4Missing": "Chưa ra file MP4: {note}",
         "done": "Đã tạo dự án “{name}” ({duration}). Tắt hẳn CapCut rồi mở lại để thấy dự án. Khi xuất video trong CapCut, chọn độ phân giải 1080p (CapCut có thể để mặc định 480p)."
       },
       "table": {
@@ -2381,6 +2627,7 @@
         "buildMore": "Dựng thêm cảnh mới",
         "workingPercent": "Đang dựng… {percent}%",
         "exporting": "Đang ghi bản nháp CapCut…",
+        "exportingMp4": "Đang xuất sang CapCut và ghi MP4…",
         "exportingTitle": "Đang xuất sang CapCut",
         "working": "Đang dựng…",
         "builtAt": "Bản dựng lúc {time}",
@@ -2410,12 +2657,23 @@
           "freshHint": "Hỏi lại AI mọi cảnh trong khoảng đã chọn, kể cả cảnh đã dựng và không đổi — dùng khi kết quả sai mà bản lưu cứ giữ nguyên như vậy. Giọng đọc không đọc lại.",
           "capcut": "Xuất sang CapCut ngay sau khi dựng",
           "capcutHint": "Sửa video làm ở CapCut: bản dựng vào thẳng một bản nháp CapCut mới (V<n>), giữ các sửa CapCut trước đó. Tắt khi chỉ dựng thử.",
-          "restart": "Đóng và mở lại CapCut",
-          "restartHint": "Để bản nháp mới nằm đầu danh sách CapCut. CapCut được yêu cầu đóng theo cách thường (không ép tắt), và không đụng tới khi bản cũ còn chỉnh tay chưa kéo về.",
+          "restart": "Mở bản nháp mới trong CapCut",
+          "restartHint": "Chạy ngầm, CapCut nằm sau cửa sổ anh đang dùng. Dự án đang mở trong CapCut được đóng (CapCut đã tự lưu) để CapCut thấy bản nháp mới, không cần tắt mở lại; không đụng tới khi bản cũ còn chỉnh tay chưa kéo về.",
+          "mp4": "Xuất luôn MP4 bằng CapCut",
+          "mp4AutoReview": "AI tự soát MP4 sau khi xuất",
+          "mp4AutoReviewHint": "Xuất xong, AI xem bản MP4 thật (chữ, chuyển cảnh, âm thanh) và ghi lỗi vào hộp lỗi. Mỗi lần soát tốn credit AI.",
+          "mp4Resolution": "Chất lượng MP4",
+          "mp4Hint": "Mở bản nháp rồi bấm Xuất trong CapCut (theo cài đặt xuất lần trước của CapCut), chờ ghi xong thì đóng hộp xuất (không làm bản 9:16). Tệp vào CapCut/Videos và thư mục videos của Sunbee.",
           "cancel": "Huỷ",
           "start": "Bắt đầu dựng",
           "autoFix": "AI tự sửa sau khi dựng",
           "autoFixHint": "Bật: AI xem lại bản dựng và tự sửa mọi chỗ nó thấy (tối đa 3 vòng), lỗi ảnh nặng tự gửi sang bước 2. Tắt: mỗi vòng hiện danh sách lỗi, anh chọn rồi xác nhận mới sửa.",
+          "swarm": "Bầy con trỏ (trang trí)",
+          "swarmHint": "Một đàn con trỏ chuột có tên (kiểu nhiều người cùng làm trên Figma) bay vào từ hai bên, xoay quanh giữa khung rồi toả ra, khoảng 3,4 giây ở đầu các cảnh chọn dưới đây. Không gọi AI, không tốn credit; mỗi con trỏ là một lớp ảnh có keyframe, sửa được trong CapCut.",
+          "swarmScenes": "Cảnh có bầy con trỏ",
+          "swarmPlaceholder": "Ví dụ: 1, 12, 30-32",
+          "swarmScenesHint": "Ở đầu cảnh: {scenes}",
+          "swarmUnreadable": "Chưa đọc được cảnh nào — gõ số cảnh, cách nhau bằng dấu phẩy (1, 12, 30-32).",
           "approveAll": "Duyệt tất cả",
           "approveNone": "Bỏ duyệt",
           "approveTitle": "Duyệt cảnh",
@@ -2491,6 +2749,33 @@
         "frameStale": "Khung của ảnh CŨ: ảnh cảnh này đã đổi và đang chờ tạo lại — lỗi này đã lỗi thời, bấm \"Đã xử lý\"",
         "frameAlt": "Khung hình của shot lúc AI thấy lỗi",
         "resolve": "Đã xử lý",
+        "skip": "Bỏ qua",
+        "surfaceEdits": {
+          "title": "Dải bàn bị xoá hai lần trong {count} ảnh — lần sau xoá vào người",
+          "hint": "Lần đầu đã xoá đúng dải bàn; lần sau bàn không còn nên bút xoá ăn vào áo, thân. Trả ảnh về lần xoá đầu (người còn nguyên, đã hết bàn) rồi dựng lại. Từ nay bút xoá chỉ nhận dải dài, mỏng làm bàn.",
+          "revertAll": "Trả lại cả {count} ảnh",
+          "revert": "Trả ảnh trước khi sửa",
+          "before": "Trước khi sửa",
+          "after": "Đang dùng"
+        },
+        "exportFix": {
+          "bar": "{count, plural, other {# lỗi}} từ video đã xuất: AI xem lại từng lỗi trên bản dựng mới nhất rồi tự sửa (dời hình/chữ, bỏ shot, thêm/bỏ/dời âm), đưa ảnh sai sang bước 2 hoặc đóng lỗi báo nhầm.",
+          "all": "AI tự sửa {count, plural, other {# lỗi}}",
+          "one": "AI tự sửa",
+          "running": "AI đang xem {count, plural, other {# lỗi}}…",
+          "report": "AI đã sửa {fixed}/{total} lỗi",
+          "rebuild": "Dựng lại để áp dụng",
+          "rebuildHint": "Cách sửa đã lưu thành sửa tay của video (giữ qua mọi lần dựng). Dựng lại rồi xuất CapCut để thấy trong video.",
+          "close": "Đóng",
+          "result": {
+            "fixed": "Đã sửa",
+            "picture": "Cần ảnh mới",
+            "notThere": "Không còn lỗi",
+            "rule": "Lỗi luật dựng",
+            "failed": "Chưa sửa được",
+            "noShot": "Bỏ qua"
+          }
+        },
         "reopen": "Mở lại",
         "showDone": "Hiện cả lỗi đã xử lý",
         "hideDone": "Ẩn lỗi đã xử lý",
@@ -2507,7 +2792,20 @@
           "closeAll": "Đóng các lỗi cũ",
           "hint": "Ghi từ ảnh và kế hoạch shot cũ của cảnh đã lên shot lại, nên không còn đúng (số shot cũng có thể đã khác). Đóng đi; ảnh mới dựng xong mà còn lỗi thì AI sẽ báo lại."
         },
+        "kinds": {
+          "issues": "Lỗi AI thấy trong bản dựng",
+          "showAll": "Xem tất cả",
+          "filterHint": "Bấm một loại để chỉ xem loại đó."
+        },
         "duplicates": {
+          "live": {
+            "scanning": "Đang soát shot {done}/{total}",
+            "found": "{count} phần tử trùng",
+            "cached": "đã soát trước",
+            "clean": "không trùng",
+            "finale": "Soát xong {count} shot",
+            "fixedFinale": "Đã xoá trùng ở {count} ảnh"
+          },
           "title": "AI soát phần tử trùng",
           "hint": "AI nhìn ảnh nền và các lớp ghép đè của từng shot, tìm thứ hiện hai lần vô lý (hai micro, hai điện thoại…) và đề xuất xoá bản nào. Xoá trong nền thì app vẽ lại tường/bàn phía sau. Chưa sửa gì cho tới khi bấm Xoá. Mỗi cặp ảnh chỉ soát một lần (lần sau đọc lại kết quả cũ).",
           "look": "AI soát",
@@ -2524,6 +2822,32 @@
           "done": "Đã sửa {ok} ảnh và dùng cho video — dựng lại để xem."
         },
         "batchFix": {
+          "autoGroup": "{count} ảnh AI có thể tự tìm chỗ vẽ sai và xoá (cho {lines} dòng lỗi — một ảnh nền dùng lại ở nhiều shot chỉ sửa một lần, ảnh mới thay ở mọi shot)",
+          "autoRun": "AI tự sửa {count} ảnh",
+          "autoThings": "phần vẽ sai",
+          "live": {
+            "title": "Sửa ảnh hàng loạt — bỏ {things}",
+            "fixedCount": "đã sửa",
+            "skippedCount": "để xem tay",
+            "starting": "Chuẩn bị…",
+            "reading": "Đọc ảnh và lưới khung hình…",
+            "looking": "AI đang tìm {things} cần bỏ…",
+            "found": "Tìm thấy: {parts}",
+            "erasing": "Bút xoá đang bỏ phần đó trong mọi khung…",
+            "share": "Mất tối đa {share}% một khung",
+            "limit": "giới hạn {limit}%",
+            "saving": "Lưu và chọn ảnh mới cho mọi ô đang dùng ảnh này…",
+            "fixed": "Đã sửa và chọn ảnh mới",
+            "queue": "Ảnh trong lượt ({done}/{total})",
+            "finale": "Sửa xong {count} ảnh",
+            "steps": {
+              "read": "Đọc ảnh",
+              "look": "AI tìm",
+              "erase": "Bút xoá",
+              "check": "Kiểm",
+              "save": "Lưu"
+            }
+          },
           "group": "{count} ảnh có sprite vẽ kèm {things} (cùng một lỗi)",
           "run": "Sửa tự động {count} ảnh",
           "title": "Sửa tự động {count} ảnh?",
@@ -2534,12 +2858,26 @@
           "stopping": "Đang dừng sau ảnh này…",
           "done": "Đã sửa {fixed}/{total} ảnh — dựng lại để xem.",
           "skipped": {
+            "over": "bỏ qua — AI không xoá: {detail}. Nếu phần sai nằm đè lên nhân vật thì xoá sẽ thủng: tạo lại ảnh này (Viết lại & tải prompt).",
+            "notFixed": "bỏ qua — xoá xong AI xem lại thấy lỗi vẫn còn ({detail}). Không lưu ảnh đó; tạo lại ảnh này (Viết lại & tải prompt).",
             "none": "bỏ qua, AI không chọn được phần cần xoá {detail}",
+            "surface": "bỏ qua — AI định xoá {detail} nhưng không thấy dải bàn dài, mỏng nào (bàn đã xoá rồi, hoặc đó là áo/người) — không xoá gì.",
             "tooBig": "bỏ qua, vùng xoá lớn bất thường ({detail} khung) — xem tay bằng \"Sửa ảnh\"",
             "error": "bỏ qua, lỗi: {detail}"
           }
         },
         "toMake": {
+          "edited": "Ảnh đang dùng là bản đã sửa: {note}",
+          "editedSurface": "Dải bàn đã bị xoá HAI lần ({note}) — lần sau xoá vào người. Trả ảnh trước lần sửa này (giữ lần xoá bàn đầu) rồi dựng lại.",
+          "autoFix": "AI tự sửa",
+          "autoFixHint": "AI đọc lỗi, tự chọn đúng phần vẽ thừa/sai rồi xoá ở mọi khung, lưu thành ảnh mới. Lỗi không xoá được (sai dáng, sai chỗ, thiếu thứ gì) thì bỏ qua để anh xem.",
+          "markDone": "Đã xử lý",
+          "markSkip": "Bỏ qua",
+          "unmark": "Bỏ đánh dấu",
+          "marked": {
+            "done": "Đã xử lý",
+            "skipped": "Đã bỏ qua"
+          },
           "title": "Ảnh cần tạo hoặc xem lại ({count})",
           "hint": "Đọc từ dữ liệu của video (kết quả kiểm ảnh đã lưu), không gọi AI. \"Chưa có ảnh\", \"Sai với mô tả\" và \"AI soát gửi lại\" cần tạo ảnh; \"Nên xem lại\" chỉ là gợi ý (sprite người ngồi ghép lên nền phòng có đồ).",
           "reason": {
@@ -2572,7 +2910,9 @@
           "replanHint": "Chỉ cho mục \"Nên xem lại\": AI chia lại shot và ảnh của cảnh theo luật mới (người ngồi sofa có sẵn thì vẽ sẵn cả nhóm). Ảnh nào đổi mô tả phải vẽ lại — chỉ bấm khi thấy các cảnh đó lệch.",
           "pack": "Tải gói ảnh cảnh {list}",
           "review": "Viết lại & tải prompt ({count} ảnh cần tạo lại)",
-          "replan": "Lên shot lại cảnh {list}"
+          "replan": "Lên shot lại cảnh {list}",
+          "replanOne": "AI lên shot lại cảnh {scene}",
+          "replanOneHint": "Xoá không sửa được lỗi này. AI chia lại shot và ảnh của cảnh này theo luật mới, mở bước 2 ở thẻ mới và viết prompt ảnh mới; anh tạo lại ảnh đó."
         },
         "tabsLabel": "Loại lỗi",
         "tabs": {
@@ -2585,6 +2925,38 @@
         }
       },
       "exportReview": {
+        "ws": {
+          "list": "Video đã xuất",
+          "scenes": "cảnh {from}–{to}",
+          "deleteAsk": "Xoá hẳn file này?",
+          "cancel": "Huỷ",
+          "delete": "Xoá",
+          "howItWorks": "AI lấy vài khung mỗi shot, xếp 4 khung một tấm, đọc từng tấm cạnh câu thoại lúc đó, và đo âm thanh bằng máy (độ to, đoạn im lặng). Không đổi gì trong video.",
+          "pickOne": "Chọn một video bên trái."
+        },
+        "live": {
+          "steps": {
+            "frames": "Tách khung",
+            "sound": "Đo âm thanh",
+            "looking": "AI xem",
+            "saving": "Ghi lỗi"
+          },
+          "sheets": "Khung hình ({done}/{total} tấm)",
+          "sound": "Âm thanh",
+          "target": "đích {lufs} LUFS",
+          "silences": "{count} đoạn im",
+          "found": "Lỗi tìm thấy",
+          "calls": "{done}/{total} lượt AI xem",
+          "foundChip": "{count} lỗi",
+          "result": "Đã xem {frames} khung ({duration} s), ghi {found} lỗi vào hộp lỗi.",
+          "finale": "Xem xong video",
+          "hint": {
+            "frames": "Đang tách khung hình từ video, 4 khung một tấm…",
+            "sound": "Đang đo độ to và tìm đoạn im lặng…",
+            "looking": "AI đang xem từng tấm khung cạnh câu thoại lúc đó…",
+            "saving": "Đang ghi lỗi tìm thấy vào hộp lỗi…"
+          }
+        },
         "open": "AI xem video đã xuất",
         "title": "AI xem video đã xuất",
         "description": "AI xem các khung của video anh đã xuất từ CapCut (vài khung mỗi shot) và đo âm thanh bằng máy. Không đổi gì trong video: lỗi tìm thấy được ghi vào hộp lỗi \"Lỗi AI chưa sửa được\".",
@@ -2603,6 +2975,22 @@
         "start": "AI xem video này",
         "again": "Xem lại",
         "close": "Đóng"
+      },
+      "score": {
+        "title": "Điểm bản dựng",
+        "golden": "Khớp khung chuẩn {matching}/{total}",
+        "noGolden": "Chưa có khung chuẩn",
+        "faults": "Lỗi mở: kịch bản {script} · shot {shots} · ảnh {picture} · dựng {edit}",
+        "conflicts": "{count} shot có luật sửa đè nhau",
+        "render": "Bản CapCut: {matching}/{total} shot khớp plan",
+        "renderWorst": "lệch nhất {shots}",
+        "same": "Bằng bản trước",
+        "better": "Ít hơn bản trước {count} lỗi",
+        "worse": "Nhiều hơn bản trước {count} lỗi"
+      },
+      "handover": {
+        "title": "Chưa nên giao bản dựng này",
+        "anyway": "Vẫn xuất"
       }
     }
   },
@@ -2856,6 +3244,218 @@
     "notGenreSkill": "Không gắn thể loại",
     "byGenre": "theo thể loại",
     "genreHint": "Chọn skill riêng của thể loại khi viết kịch bản và dựng. Đổi được sau; dạng video thì không."
+  },
+  "agentEditor": {
+    "wsImport": "Nhập",
+    "wsEdit": "Chỉnh sửa",
+    "wsExport": "Xuất",
+    "project": "V4 · Nếu lịch sử tình dục công khai",
+    "edited": "Đã chỉnh sửa",
+    "export": "Xuất",
+    "exported": "Đã xuất bản nháp V12 sang CapCut",
+    "agents": "agent",
+    "binTab": "Kho: Cảnh {name}",
+    "effectsTab": "Hiệu ứng",
+    "librariesTab": "Thư viện",
+    "binPath": "{name} › Tài nguyên",
+    "binSelected": "1 / 13 mục đã chọn",
+    "sceneName": "Cảnh {n}.png",
+    "character1": "Tùng_sprite.png",
+    "character2": "Linh_sprite.png",
+    "titleCard": "Tiêu đề",
+    "sound1": "Whoosh.wav",
+    "sound2": "Pop meme.wav",
+    "music": "Nhạc nền vui.mp3",
+    "ambience": "Âm nền phòng.wav",
+    "sourceTab": "Nguồn: (không có)",
+    "programTab": "Chương trình: {name} · Bản dựng",
+    "fit": "Vừa khung",
+    "full": "Đầy đủ",
+    "sideProgress": "Tiến độ AI",
+    "sideControls": "Điều khiển hiệu ứng",
+    "progressTitle": "Tiến độ dựng",
+    "done": "Xong",
+    "stage": {
+      "voice": "Đọc giọng cảnh còn thiếu",
+      "pictures": "Đặt hình theo giọng",
+      "labels": "AI gắn nhãn các hình",
+      "layers": "AI đặt vị trí các lớp",
+      "motion": "Chuyển động & chuyển cảnh",
+      "sounds": "AI chọn hiệu ứng âm thanh",
+      "music": "AI chọn nhạc nền",
+      "ambience": "AI chọn âm nền",
+      "levels": "Cân âm lượng",
+      "text": "AI chọn hiệu ứng chữ",
+      "review": "AI xem lại khung hình",
+      "export": "Xuất bản nháp CapCut"
+    },
+    "track": {
+      "subtitle": "Phụ đề",
+      "text": "Chữ",
+      "layer": "Lớp",
+      "video": "Hình",
+      "voice": "Giọng",
+      "sfx": "SFX",
+      "music": "Nhạc",
+      "ambience": "Âm nền"
+    },
+    "controls": {
+      "title": "Điều khiển hiệu ứng",
+      "position": "Vị trí",
+      "scale": "Tỉ lệ",
+      "volume": "Âm lượng",
+      "none": "(chưa chọn)"
+    },
+    "timelineTab": "{name} · Bản dựng",
+    "buildDone": "Dựng xong video",
+    "edit": {
+      "inspector": "Điều chỉnh clip",
+      "play": "Phát (Space)",
+      "pause": "Dừng (Space)",
+      "zoomIn": "Phóng to timeline",
+      "zoomOut": "Thu nhỏ timeline",
+      "mp4AutoReview": "AI tự soát MP4 sau khi xuất",
+      "mp4AutoReviewHint": "Xuất xong, AI xem bản MP4 thật (chữ, chuyển cảnh, âm thanh) và ghi lỗi vào hộp lỗi. Mỗi lần soát tốn credit AI.",
+      "mp4Quality": "Chất lượng MP4 (CapCut xuất ở độ phân giải này)",
+      "sceneClose": "Đóng thẻ cảnh",
+      "aiMenu": "AI",
+      "aiMenuTitle": "AI soát và sửa",
+      "exportCapcutHint": "Tạo bản nháp CapCut mới (V<n>) và mở trong CapCut để sửa tiếp — không ra tệp video.",
+      "exportMp4Hint": "Tạo bản nháp CapCut rồi để CapCut xuất ra tệp MP4 (chạy ngầm, xong tự đóng hộp xuất).",
+      "mp4Recommended": "Nên dùng",
+      "mp4Hints": {
+        "480P": "Nhẹ, xem thử",
+        "720P": "Gọn, đăng nhanh",
+        "1080P": "Full HD",
+        "2K": "Nét hơn, nặng",
+        "4K": "Rất nặng"
+      },
+      "exportMp4": "Xuất MP4",
+      "discard": "Bỏ sửa",
+      "binHint": "Gắn vào câu thoại đang ở đầu phát (cảnh {scene}, {time}).",
+      "binSelected": "Cảnh {n} / {total}",
+      "sourceCapcut": "CapCut V{version}",
+      "sourceBuild": "Bản dựng",
+      "sourceOutside": "Đoạn này chưa có trong bản xuất CapCut, đang phát bản dựng.",
+      "sourceToBuild": "Đang phát bản xuất CapCut. Bấm để xem bản dựng của Sunbee (gồm cả sửa chưa lưu).",
+      "sourceToCapcut": "Đang phát bản dựng của Sunbee. Bấm để phát bản xuất CapCut.",
+      "sourceStale": "Bản xuất cũ hơn bản dựng hiện tại.",
+      "editedUnsaved": "Có sửa chưa lưu",
+      "pickHint": "Bấm Phát hoặc Space để xem và nghe video. Bấm vào một clip trên timeline để sửa: hiệu ứng âm thanh, nhạc, chữ, phụ đề. Lưu xong thì video được dựng lại với các sửa đó.",
+      "unsaved": "Sửa chưa lưu ({count})",
+      "noEdits": "Chưa có sửa nào.",
+      "scene": "Cảnh {n}",
+      "level": "Âm lượng",
+      "words": "Chữ",
+      "kind": {
+        "sfx": "Hiệu ứng âm thanh",
+        "cue": "Nhạc nền (một đoạn)",
+        "bed": "Nhạc nền cả video",
+        "subtitle": "Phụ đề",
+        "text": "Chữ trên màn hình",
+        "add": "Âm thanh thêm",
+        "musicAdd": "Nhạc thêm",
+        "picture": "Hình cảnh",
+        "layer": "Nhân vật / đồ vật",
+        "voice": "Giọng đọc",
+        "ambience": "Âm nền"
+      },
+      "hint": {
+        "picture": "Ảnh nền do bước 2 làm. Muốn đổi ảnh thì sửa ở bước 2 rồi dựng lại.",
+        "layer": "Nhân vật và đồ vật do bước 2 làm, bộ dựng đặt vị trí. Muốn đổi ảnh thì sửa ở bước 2.",
+        "voice": "Muốn đổi giọng đọc thì dùng nút Giọng đọc phía trên.",
+        "ambience": "Âm nền do bộ dựng chọn theo nơi chốn của cảnh."
+      }
+    },
+    "frameArranging": "Đang xếp cảnh {scene} · shot {shot}/{shots}",
+    "frameDone": "✓ Cảnh {scene} · shot {shot}/{shots} hoàn chỉnh",
+    "picture": "Cảnh",
+    "character": "Nhân vật",
+    "voice": "Giọng đọc",
+    "title1": "Chuyện tưởng tượng",
+    "title2": "Ba giây im lặng",
+    "sub1": "Xin chào các bạn.",
+    "sub2": "Trước khi bắt đầu…",
+    "sub3": "Đây là chuyện tưởng tượng.",
+    "sub4": "Tôi có đọc vài thứ trên mạng.",
+    "sub5": "Và rồi…",
+    "tag1": "nền",
+    "tag2": "nhân vật",
+    "tag3": "đồ vật",
+    "working": "đang làm"
+  },
+  "swarmTest": {
+    "modeEditor": "Editor video",
+    "modeEditorHint": "Đội agent dựng một video trong editor theo đúng thứ tự bộ dựng của bước 3: đặt hình từng cảnh, gắn nhãn, đặt lớp, đọc giọng, âm thanh, nhạc, cân âm lượng, chữ, rồi phát lại.",
+    "pickScenes": "Chọn ảnh cảnh (tối đa 6)…",
+    "parts": {
+      "backdrop": "Nền",
+      "title": "Tiêu đề",
+      "body": "Đoạn mô tả",
+      "button": "Nút",
+      "buttonText": "Chữ trên nút",
+      "card": "Thẻ cảnh",
+      "picture": "Ảnh cảnh",
+      "cardTitle": "Tên cảnh",
+      "tile": "Ô màu",
+      "caption": "Phụ đề"
+    },
+    "roles": {
+      "layout": "Bố cục",
+      "copy": "Nội dung",
+      "review": "Kiểm tra"
+    },
+    "hud": {
+      "scanning": "Đang quét trang…",
+      "cursors": "con trỏ",
+      "layers": "lớp"
+    },
+    "mode": "Kiểu",
+    "modeBuild": "Dựng giả",
+    "modeOrbit": "Bay vòng",
+    "modeBuildHint": "Như extension: con trỏ lượn quanh giữa khung, rồi chia nhau dựng từng phần — kéo khung (viền xanh, núm góc, nhãn kích thước), gõ chữ, thả ảnh, đường gióng đỏ — xong thì bay đi. Ảnh nền chọn ở dưới được dựng làm lớp nền.",
+    "modeOrbitHint": "Bản bước 3 đang dùng: bay vào, xoay vòng quanh nhân vật, tản ra.",
+    "names": "Hiện tên",
+    "mock": {
+      "title": "Sunbee đang dựng cảnh",
+      "line1": "Bầy con trỏ vẽ khung, gõ chữ, thả ảnh",
+      "line2": "như cả nhóm cùng làm trên một bản thiết kế.",
+      "button": "Bắt đầu",
+      "card": "Cảnh 12 · 3,4 s",
+      "caption": "Xin chào các bạn."
+    },
+    "title": "Thử bầy con trỏ",
+    "intro": "Xem trước hiệu ứng \"Bầy con trỏ\" của bước 3, chạy ngay trong trình duyệt: cùng chuyển động và cùng kiểu con trỏ mà bộ dựng đưa vào CapCut. Kéo các thanh để thử, không lưu gì.",
+    "play": "Phát",
+    "pause": "Dừng",
+    "replay": "Phát lại",
+    "speed": "Tốc độ",
+    "loop": "Lặp lại",
+    "sameAsBuild": "Khi mọi thanh ở mặc định, đây chính là thứ bản dựng đặt vào video (chỉ khác thứ tự tên và đường bay, vì bản dựng lấy theo video + cảnh).",
+    "ratio": "Khung hình",
+    "background": "Nền",
+    "pickPicture": "Chọn ảnh nền…",
+    "count": "Số con trỏ",
+    "duration": "Thời lượng",
+    "ring": "Cỡ vòng xoay",
+    "spin": "Tốc độ xoay",
+    "size": "Cỡ con trỏ",
+    "seed": "Đường bay",
+    "shuffle": "Đổi đường bay",
+    "seedHint": "Cùng số thì cùng đường bay và cùng tên.",
+    "reset": "Về mặc định của bản dựng",
+    "summary": "Đang thử: {count} con trỏ · {duration} s · vòng ×{ring} · xoay ×{spin} · cỡ ×{size}. Muốn dùng thông số này khi dựng thì gửi dòng này cho Claude.",
+    "progress": {
+      "title": "Tiến độ dựng",
+      "parts": "phần",
+      "working": "đang làm",
+      "claimed": "Đã nhận",
+      "drawing": "Đang vẽ",
+      "typing": "Đang gõ",
+      "filling": "Đang tô",
+      "review": "Đang kiểm",
+      "done": "Xong"
+    }
   },
   "imageTools": {
     "title": "Công cụ ảnh",
@@ -3124,7 +3724,8 @@
       "all": "Tất cả bài",
       "saved": "Đã lưu",
       "unsorted": "Chưa phân loại",
-      "autoBadge": "Tự tìm"
+      "autoBadge": "Tự tìm",
+      "built": "Video đã dựng"
     },
     "posts": {
       "title": "Bài viral",
@@ -3134,7 +3735,7 @@
       "import": "Thêm bài từ link",
       "importPlaceholder": "https://www.threads.com/@tên/post/mã",
       "importing": "Đang đọc bài…",
-      "likes": "Thích",
+      "likes": "Lượt tim",
       "replies": "Bình luận",
       "reposts": "Đăng lại",
       "shares": "Chia sẻ",
@@ -3163,7 +3764,23 @@
       "viewImage": "Xem ảnh lớn",
       "imageOf": "Ảnh {n} trong bài của @{user}",
       "viewDetail": "Xem chi tiết",
-      "backToPost": "Quay lại bài"
+      "backToPost": "Quay lại bài",
+      "makeVideo": "Làm video",
+      "previousImage": "Ảnh trước",
+      "nextImage": "Ảnh sau",
+      "commentsTitle": "Bình luận",
+      "commentsHint": "Chưa đọc bình luận. Bấm nút để đọc.",
+      "refreshOld": "Cập nhật bài cũ",
+      "refreshOldHint": "Đọc lại mọi bài chưa làm video: số tym, bình luận, ảnh… theo dữ liệu mới nhất.",
+      "refreshProgress": "Đang cập nhật {done}/{total}",
+      "refreshDone": "Đã cập nhật {count} bài ({failed} bài không đọc được).",
+      "refreshNone": "Mọi bài đều đã có video, không còn gì để cập nhật.",
+      "update": "Cập nhật",
+      "updateHint": "Đọc lại bài từ Threads: số tim, bình luận, ảnh như hiện giờ. Lần đọc trước: {time}",
+      "updating": "Đang cập nhật…",
+      "openVideo": "Mở video trên Threads",
+      "commentImage": "Ảnh trong bình luận của {user}",
+      "playVideo": "Phát video"
     },
     "auto": {
       "title": "Tự động cập nhật",
@@ -3176,6 +3793,469 @@
       "range": "Hiển thị {from}–{to} / {total} bài",
       "previous": "Trước",
       "next": "Sau"
+    },
+    "make": {
+      "pageTitle": "Làm video từ bài Threads",
+      "pageDescription": "Chụp thẻ bài Threads, chọn độ dài, rồi dựng video dọc có giọng đọc.",
+      "notFound": "Không tìm thấy bài này.",
+      "backToList": "Về danh sách bài",
+      "source": {
+        "label": "Bài nguồn",
+        "open": "Mở bài"
+      },
+      "steps": {
+        "cards": "Thẻ",
+        "cardsHint": "Chụp và chọn thẻ",
+        "settings": "Cài đặt",
+        "settingsHint": "Giọng, meme, đoạn kết",
+        "build": "Dựng",
+        "buildHint": "Dựng, xem và xuất video"
+      },
+      "nav": {
+        "back": "Quay lại",
+        "next": "Tiếp tục",
+        "needCards": "Chụp thẻ và chọn ít nhất một thẻ để tiếp tục."
+      },
+      "cards": {
+        "emptyTitle": "Chụp các thẻ của bài này",
+        "emptyBody": "App mở Threads bằng tài khoản đã đăng nhập, chụp bản điện thoại ở giao diện sáng. Mỗi ảnh chụp là một thẻ hiện trong video.",
+        "how1": "Đọc bình luận của bài nếu chưa đọc.",
+        "how2": "Chụp bài gốc, các phần tác giả viết tiếp và những bình luận nhiều like nhất.",
+        "how3": "Tự chọn các thẻ vừa với độ dài video bạn muốn.",
+        "capture": "Chụp thẻ",
+        "retry": "Thử lại",
+        "recapture": "Chụp lại",
+        "recaptureTitle": "Chụp lại các thẻ?",
+        "recaptureDescription": "Các thẻ hiện có được thay bằng ảnh chụp mới, chụp đủ để lấp {n} giây.",
+        "capturing": "Đang chụp thẻ",
+        "starting": "Đang bắt đầu…",
+        "progress": "{done} / {total} thẻ",
+        "keepOpen": "Trình duyệt Threads chạy ẩn trong lúc chụp. Đừng đóng ứng dụng.",
+        "length": "Độ dài video",
+        "lengthOption": "{n} giây",
+        "estimate": "≈ {n} giây",
+        "ofTarget": "trên {n} giây muốn có",
+        "fit": {
+          "fit": "Vừa độ dài",
+          "over": "Dài hơn {n} giây",
+          "under": "Còn trống khoảng {n} giây"
+        },
+        "totals": "{included} / {total} thẻ trong video · {chars} ký tự sẽ đọc",
+        "listTitle": "Các thẻ",
+        "autoPick": "Chọn lại theo độ dài",
+        "kind": {
+          "post": "Bài gốc",
+          "author": "Tác giả",
+          "comment": "Bình luận"
+        },
+        "chars": "{n} ký tự",
+        "readSeconds": "≈ {n} giây đọc",
+        "tooTall": "Thẻ cao, sẽ được thu nhỏ",
+        "include": "Đưa thẻ vào video",
+        "moveUp": "Đẩy lên",
+        "moveDown": "Đẩy xuống",
+        "showInPreview": "Xem trước trong khung điện thoại",
+        "cardImage": "Ảnh chụp bài của @{user}",
+        "save": {
+          "saving": "Đang lưu…",
+          "saved": "Đã lưu",
+          "error": "Chưa lưu được"
+        },
+        "preview": {
+          "empty": "Chưa có thẻ nào",
+          "shrunk": "Thẻ này cao hơn khung nên video sẽ thu nhỏ nó cho vừa.",
+          "notInVideo": "Thẻ này chưa vào video",
+          "cardOf": "Thẻ {n} / {total}",
+          "previous": "Thẻ trước",
+          "next": "Thẻ sau",
+          "seconds": "≈ {n} giây đọc",
+          "backgroundSample": "Nền mẫu: {name}. Video nền chọn ở bước Cài đặt.",
+          "backgroundNone": "Chưa có video nền trong Thư viện media. Video nền chọn ở bước Cài đặt.",
+          "hint": "Bấm vào thẻ để chọn, kéo để di chuyển, kéo mép để đổi chiều rộng chung. Phím mũi tên để nhích.",
+          "cardLabel": "Thẻ của @{user}: kéo để di chuyển",
+          "resize": "Kéo để đổi chiều rộng của mọi thẻ",
+          "outside": "Thẻ vượt khỏi khung"
+        },
+        "includedTitle": "Trong video",
+        "includedMeta": "{n} thẻ · ≈ {seconds} giây",
+        "includedEmpty": "Chưa có thẻ nào trong video. Thêm một thẻ ở danh sách bên dưới.",
+        "othersTitle": "Thẻ khác",
+        "othersMeta": "{n} thẻ chưa đưa vào",
+        "add": "Thêm",
+        "remove": "Bỏ",
+        "timeline": "Các thẻ trong video theo thời gian",
+        "targetMark": "Mốc {n} giây",
+        "live": {
+          "title": "Đang chụp thẻ",
+          "progressTitle": "Tiến trình",
+          "steps": {
+            "comments": "Đọc bình luận",
+            "capture": "Chụp thẻ",
+            "saving": "Lưu các thẻ"
+          },
+          "notes": {
+            "comments": "{n} bình luận",
+            "capture": "{done} / {total} thẻ"
+          },
+          "statsTitle": "Số liệu",
+          "stats": {
+            "cards": "Thẻ đã chụp",
+            "comments": "Bình luận đã đọc",
+            "time": "Thời gian"
+          },
+          "slotsTitle": "Các thẻ của bài",
+          "readingComments": "Đang đọc bình luận của bài…",
+          "slot": {
+            "waiting": "Đang chờ",
+            "working": "Đang chụp…",
+            "missing": "Không thấy trên trang"
+          },
+          "hint": {
+            "comments": "Đang đọc bình luận để chọn phần tác giả viết tiếp và các bình luận nhiều like nhất.",
+            "capture": "Trình duyệt điện thoại đang chụp từng thẻ, giao diện sáng.",
+            "saving": "Đang lưu các thẻ và chọn theo độ dài.",
+            "done": "Đã chụp xong {n} thẻ."
+          },
+          "doNotLeave": "Đừng đóng ứng dụng trong lúc chụp.",
+          "agent": {
+            "reader": "Reader",
+            "camera": "Camera",
+            "saver": "Saver",
+            "waiting": "chờ tới lượt",
+            "readerWait": "đang đọc bình luận",
+            "readerDetail": "đã đọc {n} bình luận",
+            "cameraWait": "tìm thẻ trên trang",
+            "cameraDetail": "chụp {done}/{total} thẻ",
+            "saverWait": "chờ ảnh đầu tiên",
+            "saverDetail": "đã lưu {n} ảnh"
+          }
+        },
+        "secondsShort": "≈ {n} giây",
+        "captureMore": "Chụp thêm bình luận",
+        "needMore": "Đã đưa hết thẻ vào video mà vẫn còn trống. Chụp lại để lấy thêm bình luận cho {n} giây.",
+        "timelineTitle": "Dòng thời gian",
+        "emptyBudget": "Với {seconds} giây, app sẽ chụp đủ thẻ để đọc khoảng {chars} ký tự: bài gốc, các phần tác giả viết tiếp, rồi bình luận nhiều like nhất.",
+        "inspector": {
+          "title": "Chi tiết thẻ",
+          "empty": "Chọn một thẻ ở danh sách bên trái.",
+          "words": "Chữ sẽ đọc",
+          "chars": "Số ký tự",
+          "duration": "Thời gian đọc",
+          "size": "Kích thước ảnh",
+          "position": "Vị trí",
+          "notInVideo": "Chưa vào video",
+          "seconds": "≈ {n} giây",
+          "tooTall": "Thẻ này cao hơn khung nên video sẽ thu nhỏ nó cho vừa.",
+          "add": "Đưa vào video",
+          "remove": "Bỏ khỏi video",
+          "recapture": "Chụp lại thẻ này",
+          "recapturing": "Đang chụp lại thẻ…",
+          "recaptureHint": "Chụp lại riêng ảnh của thẻ này (ảnh bị che, bị mờ hay chụp hỏng). Các thẻ khác, vị trí, meme và âm thanh giữ nguyên.",
+          "earlier": "Đẩy lên",
+          "later": "Đẩy xuống",
+          "open": "Mở bài trên Threads",
+          "layout": "Bố cục",
+          "width": "Chiều rộng",
+          "widthNote": "Chung cho mọi thẻ. Chiều cao của mỗi thẻ tự theo chữ của nó.",
+          "place": "Vị trí",
+          "heightLabel": "Chiều cao",
+          "centre": "Căn giữa ngang",
+          "resetPlace": "Vị trí mặc định",
+          "placeAll": "Áp dụng vị trí này cho mọi thẻ",
+          "outside": "Thẻ này vượt khỏi khung ở phía dưới. Kéo lên hoặc giảm chiều rộng.",
+          "blurNames": "Làm mờ tên người đăng",
+          "blurRecapture": "Có thẻ chụp từ trước chưa biết chỗ tên: bấm Chụp lại để làm mờ được.",
+          "radius": "Bo góc",
+          "centerVertical": "Căn giữa dọc mọi thẻ",
+          "backdropTitle": "Video nền và nhạc",
+          "memeTitle": "Meme của thẻ",
+          "spoken": "Giọng đọc thành:"
+        },
+        "binTitle": "Thẻ",
+        "monitorTitle": "Xem trước",
+        "working": {
+          "voice": "Đang tạo giọng đọc {done}/{total}…",
+          "style": "AI đang chọn thể loại, giọng và nhạc…",
+          "memes": "AI đang chọn meme và tiếng hiệu ứng…",
+          "ready": "Đang ghép video…"
+        },
+        "memesPicking": "AI đang chọn meme…",
+        "memesPicked": "{count} meme",
+        "player": {
+          "play": "Phát video",
+          "pause": "Dừng",
+          "controls": "Hiện hoặc ẩn thanh phát",
+          "seek": "Tua",
+          "edit": "Sửa thẻ",
+          "background": "Nền",
+          "none": "Không dùng",
+          "blur": "Độ nhoè",
+          "music": "Nhạc",
+          "noClips": "Thư viện chưa có video nền nào: tải một video dọc vào Thư viện media.",
+          "change": "Đổi",
+          "mute": "Tắt tiếng",
+          "unmute": "Bật tiếng",
+          "blurOff": "Tắt",
+          "musicVolume": "Âm lượng nhạc",
+          "voiceVolume": "Giọng đọc"
+        },
+        "picker": {
+          "none": "Không dùng",
+          "background": {
+            "title": "Chọn video nền",
+            "hint": "Clip dọc chạy lặp suốt video phía sau thẻ, được làm nhoè. Lấy từ thư mục Video nền của thư viện hoặc kho online (tải về khi chọn); rê chuột lên để xem thử.",
+            "upload": "Tải video lên",
+            "empty": "Thư mục Video nền chưa có clip nào. Tải một video dọc lên để dùng làm nền.",
+            "online": "Kho online ({count} clip) — chỉ lưu ảnh thu nhỏ, bấm để tải clip về thư mục Video nền và dùng:",
+            "more": "Xem thêm ({count})",
+            "download": "TẢI KHI CHỌN",
+            "groups": {
+              "all": "Tất cả",
+              "abstract": "Trừu tượng & màu",
+              "nature": "Thiên nhiên",
+              "city": "Thành phố",
+              "mood": "Tâm trạng (mưa, đêm…)",
+              "food": "Ăn uống",
+              "pets": "Thú cưng",
+              "travel": "Du lịch & đường đi",
+              "crafts": "Thủ công & DIY",
+              "cleaning": "Dọn dẹp",
+              "satisfying": "Đã mắt",
+              "gaming": "Chơi game",
+              "daily": "Đời thường",
+              "other": "Khác"
+            }
+          },
+          "music": {
+            "title": "Chọn nhạc nền",
+            "hint": "Một bản nhạc nhỏ tiếng dưới giọng đọc. Lấy từ thư mục Nhạc nền của thư viện; bấm nút tròn để nghe thử.",
+            "upload": "Tải nhạc lên",
+            "listen": "Nghe thử",
+            "empty": "Thư mục Nhạc nền chưa có bản nào. Tải nhạc lên để dùng."
+          }
+        },
+        "tabs": {
+          "card": "Thẻ",
+          "video": "Video",
+          "build": "Dựng",
+          "buildNow": "Dựng video",
+          "needVoice": "Chọn giọng đọc ở tab Video trước",
+          "backdrop": "Nền và nhạc"
+        },
+        "meme": {
+          "byAi": "AI chọn theo cảm xúc",
+          "byYou": "Bạn chọn",
+          "off": "Bạn đã bỏ meme ở thẻ này",
+          "picking": "AI đang chọn…",
+          "none": "Không có meme",
+          "change": "Đổi meme",
+          "remove": "Bỏ meme",
+          "backToAi": "Để AI chọn",
+          "dialogTitle": "Chọn meme cho thẻ này",
+          "dialogHint": "Meme dùng để ghép trong thư viện. Bấm một meme để đặt lên thẻ đang mở.",
+          "search": "Tìm theo tên, tình huống, cảm xúc…"
+        },
+        "editor": {
+          "previous": "Thẻ trước",
+          "next": "Thẻ sau",
+          "cardOf": "Thẻ {n}/{total}",
+          "notInVideo": "Không trong video",
+          "zoomIn": "Phóng to",
+          "zoomOut": "Thu nhỏ",
+          "zoomFit": "Vừa khung",
+          "pop": "Tiếng pop khi thẻ hiện",
+          "tracks": {
+            "meme": "Meme",
+            "card": "Thẻ",
+            "voice": "Giọng đọc",
+            "sfx": "Hiệu ứng",
+            "music": "Nhạc nền"
+          },
+          "changeMeme": "bấm để đổi hoặc bỏ, kéo sang thẻ khác để chuyển",
+          "changeSound": "bấm để đổi hoặc bỏ",
+          "moveCard": "bấm để mở, kéo để đổi chỗ (meme và tiếng đi theo)",
+          "music": "Nhạc nền",
+          "reading": "Đang đọc {done}/{total}",
+          "download": "Tải video đã dựng",
+          "preparingVoice": "Đang chuẩn bị giọng đọc, xong sẽ tự phát (bấm lần nữa để thôi chờ)",
+          "readVoice": "Đọc giọng",
+          "readVoiceHint": "Đọc {n} đoạn chưa có giọng bằng giọng đã chọn (chạy trên máy, không tốn phí). Bấm phát cũng tự đọc. Bản dựng dùng lại các đoạn này.",
+          "changeVoice": "bấm để đổi giọng",
+          "addSound": "bấm để thêm hoặc đổi tiếng hiệu ứng"
+        },
+        "sound": {
+          "dialogTitle": "Tiếng hiệu ứng của thẻ",
+          "dialogHint": "Vang ngay sau khi đọc xong câu của thẻ (meme không có tiếng thì vang cùng meme). Bấm nút tròn để nghe thử, bấm tên để chọn.",
+          "search": "Tìm theo tên, tình huống…",
+          "listen": "Nghe thử",
+          "remove": "Bỏ tiếng",
+          "backToAi": "Để AI chọn"
+        },
+        "acts": {
+          "pickPicture": "chọn ảnh",
+          "dragPicture": "kéo ảnh",
+          "dropPicture": "thả vào timeline",
+          "openSound": "mở âm thanh",
+          "volume": "chỉnh âm lượng",
+          "pickClip": "chọn clip",
+          "addEffect": "thêm hiệu ứng",
+          "volumeLabel": "Âm lượng",
+          "effects": {
+            "fade": "Mờ dần",
+            "slideUp": "Trượt lên",
+            "zoomIn": "Phóng nhẹ",
+            "shake": "Rung nhẹ"
+          }
+        },
+        "voicePick": {
+          "title": "Đổi giọng đọc đoạn này",
+          "hint": "Đoạn: \"{words}\". Bấm nút tròn để nghe giọng đọc thử đoạn này, bấm tên để dùng giọng đó.",
+          "auto": "Tự động (giọng app chọn)",
+          "listen": "Nghe thử"
+        }
+      },
+      "settings": {
+        "voice": {
+          "title": "Giọng đọc",
+          "hint": "Giọng này đọc lời của mọi thẻ. Giọng hài hước hợp với kiểu video này.",
+          "none": "Chưa có giọng nào.",
+          "open": "Thêm giọng",
+          "listen": "Nghe thử",
+          "add": "Thêm",
+          "more": "Thêm từ thư viện giọng ({count})"
+        },
+        "background": {
+          "title": "Video nền",
+          "hint": "Một clip dọc chạy suốt video, được làm nhoè để không tranh với thẻ. Không chọn thì nền tối trơn.",
+          "none": "Thư viện chưa có video nào.",
+          "open": "Tải video lên",
+          "blur": "Độ nhoè"
+        },
+        "memes": {
+          "title": "Meme chèn",
+          "hint": "AI đọc từng thẻ và chỉ chèn meme ở chỗ tình huống cần (câu chốt, cảm xúc mạnh: sốc, cạn lời, khinh, cười lớn…), không theo thời gian. Mặc định AI chọn trong cả thư mục Meme; muốn giới hạn thì chọn vài cái.",
+          "none": "Thư viện chưa có ảnh nào.",
+          "open": "Tải ảnh lên",
+          "count": "{count} ảnh",
+          "auto": "Tự chọn theo cảm xúc",
+          "every": "Cứ khoảng bao lâu một meme",
+          "allOf": "AI chọn trong cả {total} meme",
+          "someOf": "AI chỉ dùng {count}/{total} meme bạn chọn",
+          "choose": "Chọn meme",
+          "dialogTitle": "Meme AI được dùng",
+          "dialogHint": "Không chọn cái nào = AI chọn trong cả thư mục Meme. Chọn vài cái = AI chỉ dùng những cái đó. Đổi meme của một thẻ ở cột Thẻ.",
+          "search": "Tìm theo tên, tình huống, cảm xúc…",
+          "useAll": "Dùng tất cả"
+        },
+        "music": {
+          "title": "Nhạc nền",
+          "hint": "Một bản nhạc nhỏ tiếng dưới giọng đọc (không bắt buộc).",
+          "none": "Thư viện chưa có nhạc nào.",
+          "off": "Không dùng nhạc"
+        },
+        "commenterVoices": {
+          "main": "Giọng chính (đọc bài gốc và phần tác giả):",
+          "pool": "Người bình luận lần lượt nhận giọng trong {count}/{total} giọng đã chọn (bấm để bật/tắt):",
+          "noOthers": "Thư viện chỉ có một giọng: thêm giọng ở Thư viện → Giọng đọc để người bình luận có giọng riêng.",
+          "title": "Nhiều giọng cho người bình luận",
+          "hint": "Bài gốc và phần tác giả kể tiếp giữ giọng đọc chính; mỗi người bình luận đọc bằng một giọng khác trong thư viện giọng (cùng một người luôn cùng một giọng), như nhiều người đang kể."
+        },
+        "authorBadge": {
+          "title": "Ghi tên tác giả",
+          "hint": "Một nhãn nhỏ bo góc \"cre: @tên\" của người đăng bài sát góc dưới bên phải suốt video, để ghi công tác giả (hiện cả khi đang làm mờ tên trên thẻ)."
+        },
+        "cardSound": {
+          "title": "Âm khi thẻ hiện",
+          "hint": "Tiếng pop ngắn mỗi khi thẻ hiện ra, nhỏ hơn khi câu trả lời của chuỗi hiện thêm. Nhỏ hơn giọng đọc."
+        },
+        "outro": {
+          "title": "Đoạn kết",
+          "hint": "3 giây cuối: màn đen có tên kênh để kêu gọi theo dõi.",
+          "channel": "Tên kênh",
+          "placeholder": "tên kênh"
+        },
+        "summary": {
+          "title": "Video sẽ gồm",
+          "cards": "Số thẻ",
+          "reading": "Thời gian đọc",
+          "voice": "Giọng",
+          "notChosen": "Chưa chọn",
+          "background": "Nền",
+          "plain": "Tối trơn",
+          "memes": "Meme",
+          "outro": "Đoạn kết",
+          "off": "Không",
+          "needVoice": "Chọn giọng đọc để sang bước Dựng."
+        },
+        "auto": {
+          "running": "AI đang đọc bài để chọn thể loại, giọng đọc và nhạc nền…",
+          "done": "AI tự chọn thể loại, giọng và nhạc theo bài: {reason} Chọn tay thì AI không đổi nữa. Chỉ video hài mới chèn meme."
+        },
+        "genre": {
+          "title": "Thể loại video",
+          "hint": "Giống thể loại ở Video Studio. Chỉ video hài hước mới chèn meme."
+        }
+      },
+      "build": {
+        "title": "Dựng và xuất video",
+        "intro": "App đọc lời từng thẻ bằng giọng đã chọn, rồi ghép thẻ, nền, meme và tiếng thành một video dọc 1080×1920. Thẻ chuỗi hiện dần theo lời đọc.",
+        "start": "Dựng video",
+        "again": "Dựng lại",
+        "running": "Đang dựng…",
+        "phases": {
+          "voice": "Đọc lời cho từng thẻ",
+          "compose": "Ghép hình và tiếng",
+          "saving": "Lưu video"
+        },
+        "summary": {
+          "title": "Sắp dựng",
+          "cards": "Số thẻ",
+          "reading": "Thời gian đọc",
+          "memes": "Meme",
+          "size": "Khung hình"
+        },
+        "note": "Lời đã đọc được giữ lại: dựng lại chỉ đọc phần mới hoặc bị đổi. Video dài một phút thường dựng trong khoảng một phút.",
+        "watch": "Xem video",
+        "runningAt": "Đang dựng {n}%"
+      },
+      "result": {
+        "title": "Video đã dựng",
+        "none": "Chưa có video nào được dựng.",
+        "goBuild": "Sang bước Dựng",
+        "length": "Độ dài",
+        "size": "Khung hình",
+        "builtAt": "Dựng lúc",
+        "download": "Tải video",
+        "rebuild": "Dựng lại"
+      },
+      "capcut": {
+        "start": "Xuất sang CapCut",
+        "running": "Đang xuất…",
+        "hint": "Tạo một project CapCut từ video này (nền, thẻ, meme, giọng đọc, tiếng hiệu ứng, nhạc trên từng track riêng) để chỉnh tiếp bằng tay trong CapCut.",
+        "done": "Đã tạo project CapCut {name} ({seconds} giây) — mở CapCut để xem (nếu CapCut đang mở, tắt rồi mở lại để thấy project mới).",
+        "failed": "Không xuất được sang CapCut: {error}"
+      }
+    },
+    "player": {
+      "play": "Phát",
+      "pause": "Tạm dừng",
+      "mute": "Tắt tiếng",
+      "unmute": "Bật tiếng",
+      "fullscreen": "Toàn màn hình",
+      "seek": "Tua video"
+    },
+    "built": {
+      "title": "Video đã dựng",
+      "empty": "Chưa có video nào được dựng.",
+      "emptyHint": "Chọn một bài Threads, bấm Làm video và dựng xong thì video hiện ở đây.",
+      "cards": "{count} thẻ",
+      "play": "Xem video",
+      "download": "Tải về",
+      "rebuild": "Dựng lại",
+      "open": "Mở bài trên Threads",
+      "delete": "Xoá video",
+      "deleteTitle": "Xoá video này?",
+      "deleteDescription": "File video bị xoá. Thẻ và cài đặt của bài vẫn còn, bạn dựng lại được."
     }
   },
   "voiceLibrary": {
@@ -3220,6 +4300,26 @@
     "noMatch": "Không có giọng nào khớp.",
     "row": {
       "builtIn": "Giọng có sẵn"
+    },
+    "cuesHint": "Gõ [cười], [thở dài] hoặc [hắng giọng] vào câu để nghe giọng cười, thở dài, hắng giọng thật.",
+    "moods": {
+      "button": "Giọng theo cảm xúc",
+      "title": "Giọng theo cảm xúc — {name}",
+      "description": "Khi lời đọc vui, buồn, căng thẳng…, đọc bằng giọng được thu đúng cảm xúc đó. Không chọn thì giọng này đọc, chỉ đổi độ sôi nổi.",
+      "self": "Giọng này",
+      "listen": "Nghe thử",
+      "save": "Lưu",
+      "sampleLine": "Trời ơi, thật không thể tin được luôn đó!",
+      "hint": "Cách làm: thu mẫu 5–10 giây đọc đúng cảm xúc (của bạn hoặc người đã đồng ý), thêm làm giọng mới bằng nút Thêm giọng, rồi chọn ở đây.",
+      "count": "{count, plural, other {# cảm xúc}}",
+      "names": {
+        "neutral": "Bình thường",
+        "excited": "Hào hứng, vui",
+        "calm": "Nhẹ nhàng, kể chuyện",
+        "sad": "Buồn, trầm",
+        "tense": "Căng thẳng",
+        "angry": "Bực bội"
+      }
     }
   },
   "soundEffects": {

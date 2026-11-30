@@ -36,6 +36,23 @@ export const CLAUDE_SONNET_MODEL = ANALYZE_MODELS.claude[0]!.id;
 export const SPOKEN_CHARS_PER_SECOND = 17.7;
 /** How far over the minimum a script may run before it is too long. */
 export const SPOKEN_MAX_OVER = 1.2;
+/**
+ * A script this much over the maximum is still kept: writing it again costs a whole script, and a little too long is
+ * trimmed in a minute. Too SHORT has no such room — "it must run over, never under".
+ */
+export const SPOKEN_OVER_TOLERANCE = 1.1;
+
+/**
+ * The window a script's narration must land in, for a target length: `min` (never under), `max` (the ask), `limit`
+ * (the most that is still kept without writing again) and `aim` (what the AI is told to aim at). The AI counts
+ * characters by feel and runs 10–30% over what it aims at (V4 26/11: asked for 1,100–1,300, wrote 1,346, 1,527,
+ * 1,589), so it is told to aim at the minimum, not at the middle or the top of the window.
+ */
+export function spokenWindowFor(seconds: number) {
+  const min = spokenCharsFor(seconds);
+  const max = Math.round((min * SPOKEN_MAX_OVER) / 100) * 100;
+  return { min, max, limit: Math.round(max * SPOKEN_OVER_TOLERANCE), aim: min };
+}
 
 /** The fewest characters of narration a video of this length needs, rounded up to a hundred. */
 export function spokenCharsFor(seconds: number): number {
@@ -53,9 +70,12 @@ export function spokenCharsOf(scriptText: string): number {
 
 /** The target-length line of a script-writing request: a minimum in seconds and in spoken characters. */
 export function targetLengthLine(seconds: number): string {
-  const min = spokenCharsFor(seconds);
+  const { min, max, aim } = spokenWindowFor(seconds);
   const minutes = (seconds / 60).toFixed(1).replace(/\.0$/, "");
-  return `Thời lượng: TỐI THIỂU ${seconds} giây (${minutes} phút) — kịch bản phải dài HƠN hoặc BẰNG mức đó, không bao giờ ngắn hơn. Lời đọc phải có từ ${min} đến ${Math.round((min * SPOKEN_MAX_OVER) / 100) * 100} ký tự (chỉ tính phần được đọc thành tiếng; KHÔNG tính ghi chú hình [..] và tiêu đề đoạn). Dưới ${min} ký tự lời đọc là thiếu và sẽ bị yêu cầu viết lại.`;
+  return (
+    `Thời lượng: TỐI THIỂU ${seconds} giây (${minutes} phút) — kịch bản phải dài HƠN hoặc BẰNG mức đó, không bao giờ ngắn hơn. Lời đọc phải có từ ${min} đến ${max} ký tự (chỉ tính phần được đọc thành tiếng; KHÔNG tính ghi chú hình [..] và tiêu đề đoạn). Dưới ${min} ký tự lời đọc là thiếu và sẽ bị yêu cầu viết lại.\n` +
+    `Mục tiêu khi viết: khoảng ${aim} ký tự lời đọc, sát mức tối thiểu. Bạn có xu hướng viết DƯ 10–30% so với con số mình nhắm, nên hãy nhắm vào mức tối thiểu chứ không phải giữa hay đầu trên của khoảng; viết gọn, mỗi ý một lần, không kéo dài câu cho đủ chữ.`
+  );
 }
 
 /** The everyday model of a provider (Sonnet for Claude): picks, tagging, prompts, descriptions… */

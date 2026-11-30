@@ -39,6 +39,11 @@ void test("subtitle lines stay within the limit (a few characters over beats a b
   assert.ok(lines.includes("Một tí."), "a short punchline keeps its own line");
 });
 
+void test("a subtitle line never starts mid-quote (V4 26/11/2026)", () => {
+  const lines = subtitleLines('Tức là mấy câu kinh điển như "Anh chưa yêu ai bao giờ" hay "Em ngây thơ lắm" sẽ biến mất.');
+  for (const line of lines) assert.equal((line.match(/"/g) ?? []).length % 2, 0, `a quote cut in "${line}"`);
+});
+
 void test("a line break in the narration ends a subtitle line", () => {
   assert.deepEqual(subtitleLines("Tuần đầu tiên: hỗn loạn\n\nTuần đầu chắc chắn là loạn nhất."), [
     "Tuần đầu tiên: hỗn loạn",

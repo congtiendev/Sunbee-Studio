@@ -97,12 +97,13 @@ const NUNITO = { resourceId: "6807743644842332685", name: "Nunito" };
 const CAPCUT_TEXT_SIZE_PER_HEIGHT = 120;
 const CAPCUT_STROKE_PER_SIZE = 0.75;
 /**
- * Words on the picture (titles, labels, key words): CapCut draws them at ~0.74 of the size the
- * layout plans and the preview renders (measured on exported drafts: "BẠN ĐI LÀM" 0.365 vs 0.505
- * of the width, "LƯU Ý" 0.31 vs 0.42) — scaled up so they come out the size they were laid out at.
- * Subtitles keep their own calibration.
+ * Words on the picture (titles, labels, key words): CapCut's size is scaled by this so they come out the size the layout
+ * planned and the preview renders (`review/frames.ts` EM_PER_SIZE = 1.07). Re-measured on V29's MP4 (27/11/2026, Hepta
+ * Slab ExtraBold at plan size 0.075): at the old 1.35 the titles came out 1.19–1.30× the builder's width estimate
+ * ("SỨC KHỎE" was cut by the frame's edge while the plan kept it inside); the old calibration (0.74) was made with an
+ * earlier, narrower `textWidth` and counted the same width twice. Subtitles keep their own calibration.
  */
-const POPUP_TEXT_GAIN = 1.35;
+const POPUP_TEXT_GAIN = 1.07;
 /** Eased keyframe moves become this many linear steps. */
 const EASE_STEPS = 6;
 /** Subtitles may not overlap in CapCut: a line ends this long before the next starts. */

@@ -1,5 +1,6 @@
-import type { Timeline, VisualClip } from "../../../shared/timeline.js";
+import { DECOR_LAYER, transformAt, type Timeline, type VisualClip } from "../../../shared/timeline.js";
 import type { Diag } from "./finish-plan.js";
+import { textWidth } from "./build-timeline.js";
 
 /**
  * Checks on the finished picture, frame by frame, of what a viewer would see wrong — whatever step caused it
@@ -20,6 +21,8 @@ interface Layer {
   box: { left: number; right: number; top: number; bottom: number };
   /** A figure walking in or out of the frame. */
   walking?: boolean;
+  /** All its clips (a sprite: one per frame), to follow it through the camera's moves. */
+  clips: VisualClip[];
 }
 
 /** Hanging off the top or a side by more than this share of the frame (a deliberate edge cut bleeds ~1%). */
@@ -37,16 +40,35 @@ const SPARSE_ITEMS = 0.06;
 const SPARSE_LARGEST = 0.025;
 /** A layer covering more than this share of the frame while other layers are on screen hides them. */
 const COVERS = 0.55;
+/** Two words on screen together this long, their boxes sharing more than this part of the smaller one: one hides the other. */
+const TEXT_TOGETHER_MS = 200;
+const TEXT_ON_TEXT = 0.25;
+/** The library face's width against the plain estimate (Coiny reads 1.1×; see text-fonts.ts). */
+const TEXT_FACE = 1.1;
+/** How often a layer is looked at through its time, and how long it must hang out before it counts (an entrance or
+ * exit sliding in from the edge lasts ≤ 233 ms; a push-in that carries words off the edge lasts the whole shot). */
+const SAMPLE_MS = 100;
+const OFF_FRAME_MS = 400;
+/** A figure held on one drawing this long must move (a breath is ~2% in size); under these it is a statue. */
+const HELD_MS = 900; // (1200 → 900 on 28/11/2026: "sprite chỉ dừng chuyển động ở giây cuối", a stand-still under 1.2 s still showed.)
+const HELD_FIGURE_HEIGHT = 0.4;
+const HELD_SCALE_PP = 0.012;
+const HELD_YX_PP = 0.006;
+/** Words may not bleed at all: a letter cut by the edge reads wrong (a picture's deliberate bleed is OFF_FRAME). */
+const TEXT_OFF_FRAME = 0.005;
 
 export function checkFrame(timeline: Timeline, diag: Diag): void {
   const { canvas } = timeline;
   const media = new Map(timeline.media.map((m) => [m.id, m]));
   const layers = new Map<string, Layer>();
   for (const clip of timeline.visual) {
+    // Decoration over the whole picture (the swarm of cursors) flies through the edges on purpose.
+    if (clip.layer >= DECOR_LAYER) continue;
     const key = `${clip.layer}:${clip.id.replace(/-\d+$/, "")}`;
     const known = layers.get(key);
     if (known) {
       known.mediaIds.add(clip.mediaId);
+      known.clips.push(clip);
       if (clip.walking) known.walking = true;
       continue;
     }
@@ -65,6 +87,7 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
       sceneIndex: clip.origin?.sceneIndex,
       shotOrder: clip.origin?.shotOrder,
       box: { left: x - hw, right: x + hw, top: y - hh, bottom: y + hh },
+      clips: [clip],
       ...(clip.walking ? { walking: true } : {}),
     });
   }
@@ -73,16 +96,56 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
   const where = (l: Layer) => ({ sceneIndex: l.sceneIndex, shotOrder: l.shotOrder, layerIds: [l.clip.id] });
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+  /**
+   * How far a thing hangs out of the frame through its whole time — the camera's push-in and an entrance's overshoot
+   * included, not only where it rests (V4 s14/3, 27/11/2026: "SỨC KHỎE" sat inside the frame at rest, the push-in
+   * carried it off the right edge and nothing reported it). The worst overhang held for at least OFF_FRAME_MS, and on
+   * which side.
+   */
+  const hangsOut = (
+    clips: { startMs: number; durationMs: number; transform: VisualClip["transform"]; keyframes?: VisualClip["keyframes"] }[],
+    half: (clip: (typeof clips)[number], scale: number) => { hw: number; hh: number },
+    limit = OFF_FRAME,
+  ) => {
+    let heldMs = 0;
+    let worst = 0;
+    let side = "";
+    for (const clip of clips) {
+      for (let t = 0; t <= clip.durationMs; t += SAMPLE_MS) {
+        const at = transformAt(clip as VisualClip, t);
+        if (at.opacity < 0.5) continue;
+        const { hw, hh } = half(clip, at.scale);
+        const sides = { trái: -1 - (at.x - hw), phải: at.x + hw - 1, trên: -1 - (at.y - hh) };
+        const [name, by] = Object.entries(sides).sort((a, b) => b[1] - a[1])[0]!;
+        const over = by / 2;
+        if (over <= limit) continue;
+        heldMs += Math.min(SAMPLE_MS, clip.durationMs - t || SAMPLE_MS);
+        if (over > worst) {
+          worst = over;
+          side = name;
+        }
+      }
+    }
+    return heldMs >= OFF_FRAME_MS ? { over: worst, side } : null;
+  };
+
   for (const l of cutouts) {
-    const { left, right, top, bottom } = l.box;
-    const over = Math.max(-1 - left, right - 1, -1 - top) / 2;
+    const { bottom, top } = l.box;
     // (A figure walking in or out is beyond the edge at the start or the end of its time: that is the walk.)
-    if (over > OFF_FRAME && !l.walking) {
+    const out = l.walking
+      ? null
+      : hangsOut(l.clips, (clip, scale) => {
+          const m = media.get((clip as VisualClip).mediaId);
+          if (!m?.width || !m.height) return { hw: 0, hh: 0 };
+          const contain = Math.min(canvas.width / m.width, canvas.height / m.height);
+          return { hw: ((m.width * contain) / canvas.width) * scale, hh: ((m.height * contain) / canvas.height) * scale };
+        });
+    if (out) {
       diag({
         ruleId: "GEO_OFF_FRAME",
         severity: "warning",
         ...where(l),
-        message: `Một lớp tràn ra ngoài khung ${pct(over)} (mép ${-1 - top > Math.max(-1 - left, right - 1) ? "trên" : right - 1 > -1 - left ? "phải" : "trái"}) — vị trí/cỡ của nó trong kế hoạch shot sai: lên shot lại cảnh này.`,
+        message: `Một lớp tràn ra ngoài khung ${pct(out.over)} (mép ${out.side}) — vị trí/cỡ của nó trong kế hoạch shot sai, hoặc máy đẩy vào mang nó ra ngoài: lên shot lại cảnh này.`,
         owner: "scene-prompt",
       });
     }
@@ -158,6 +221,47 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
     }
   }
 
+  // A figure (a person standing or cut on the bottom edge) held on one drawing for a while must still move: a breath, a
+  // sway (V4 27/11/2026, user: "sprite chuyển động không được đứng đơ"). Measured over each stretch of ≥ HELD_MS on the
+  // same drawing, through its keyframes.
+  for (const l of cutouts) {
+    if (!l.clips.some((c) => c.person)) continue;
+    if (!(l.box.bottom >= 0.9 && (l.box.bottom - l.box.top) / 2 >= HELD_FIGURE_HEIGHT)) continue;
+    const sorted = [...l.clips].sort((a, b) => a.startMs - b.startMs);
+    const runs: { from: number; to: number; clips: VisualClip[] }[] = [];
+    for (const c of sorted) {
+      const last = runs.at(-1);
+      if (last && last.clips.at(-1)!.mediaId === c.mediaId && c.startMs - last.to <= 80) {
+        last.to = c.startMs + c.durationMs;
+        last.clips.push(c);
+      } else runs.push({ from: c.startMs, to: c.startMs + c.durationMs, clips: [c] });
+    }
+    for (const run of runs) {
+      if (run.to - run.from < HELD_MS) continue;
+      const range = (key: "scale" | "x" | "y") => {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let at = run.from + 300; at <= run.to; at += SAMPLE_MS) {
+          const clip = run.clips.find((c) => c.startMs <= at && at < c.startMs + c.durationMs) ?? run.clips.at(-1)!;
+          const v = transformAt(clip, at - clip.startMs)[key];
+          lo = Math.min(lo, v);
+          hi = Math.max(hi, v);
+        }
+        return Number.isFinite(lo) ? hi - lo : 0;
+      };
+      const scalePP = range("scale") / Math.max(0.01, l.clip.transform.scale);
+      if (scalePP >= HELD_SCALE_PP || range("y") >= HELD_YX_PP || range("x") >= HELD_YX_PP) continue;
+      diag({
+        ruleId: "MOT_HELD_STILL",
+        severity: "warning",
+        ...where(l),
+        message: `Nhân vật đứng yên ${((run.to - run.from) / 1000).toFixed(1)} s trên một khung hình mà gần như không nhúc nhích (thở ${pct(scalePP)}) — trông như tượng: cần nhịp thở/lắc nhẹ, hoặc sprite có khung nghỉ để chạy tiếp.`,
+        owner: "builder",
+      });
+      break;
+    }
+  }
+
   // A layer covering most of the frame while others are on screen hides them.
   for (const shot of shotsInOrder) {
     const here = cutouts.filter((l) => l.shot === shot);
@@ -192,6 +296,63 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
         severity: "warning",
         ...where(items[0]!),
         message: `${items.length} hình minh hoạ chỉ phủ ${pct(shown)} khung (lớn nhất ${pct(largest)}) trong khi khung còn trống — phóng to cho lấp phía trống (luật bố cục: item to 1,4–3 lần, danh sách rộng 40–55% khung).`,
+        owner: "builder",
+      });
+    }
+  }
+
+  // Two on-screen words on one spot at the same time: the one on top hides the middle of the other and its ends
+  // stick out (V4 26/11/2026: "SỚM" laid over "NHIỀU" read "ISỚMI" in the export).
+  const shownTexts = (timeline.texts ?? []).filter((t) => t.text.trim());
+  const textBox = (t: (typeof shownTexts)[number]) => {
+    const lines = t.text.split("\n");
+    const hw = (Math.max(...lines.map(textWidth)) * TEXT_FACE * t.style.size * t.transform.scale * canvas.height) / canvas.width;
+    const hh = lines.length * t.style.size * 1.1 * t.transform.scale;
+    return { x: t.transform.x, y: t.transform.y, hw, hh };
+  };
+  // On-screen words cut by the frame's edge at any moment (the push-in counted).
+  for (const t of shownTexts) {
+    const lines = t.text.split("\n");
+    const widest = Math.max(...lines.map(textWidth));
+    const out = hangsOut([t], (_clip, scale) => ({
+      hw: (widest * TEXT_FACE * t.style.size * scale * canvas.height) / canvas.width,
+      hh: lines.length * t.style.size * 1.1 * scale,
+    }), TEXT_OFF_FRAME);
+    if (!out) continue;
+    diag({
+      ruleId: "GEO_OFF_FRAME",
+      severity: "warning",
+      sceneIndex: t.origin?.sceneIndex,
+      shotOrder: t.origin?.shotOrder,
+      layerIds: [t.id],
+      message: `Chữ "${t.text.replace(/\n/g, " / ").slice(0, 30)}" bị mép ${out.side} khung cắt mất ${pct(out.over)} (kể cả lúc máy đẩy vào) — chữ phải nằm trọn trong khung.`,
+      owner: "builder",
+    });
+  }
+  const reported = new Set<string>();
+  for (let i = 0; i < shownTexts.length; i++) {
+    for (let j = i + 1; j < shownTexts.length; j++) {
+      const a = shownTexts[i]!;
+      const b = shownTexts[j]!;
+      const together = Math.min(a.startMs + a.durationMs, b.startMs + b.durationMs) - Math.max(a.startMs, b.startMs);
+      if (together < TEXT_TOGETHER_MS) continue;
+      const ba = textBox(a);
+      const bb = textBox(b);
+      const ox = Math.min(ba.x + ba.hw, bb.x + bb.hw) - Math.max(ba.x - ba.hw, bb.x - bb.hw);
+      const oy = Math.min(ba.y + ba.hh, bb.y + bb.hh) - Math.max(ba.y - ba.hh, bb.y - bb.hh);
+      if (ox <= 0 || oy <= 0) continue;
+      const smaller = Math.min(ba.hw * ba.hh, bb.hw * bb.hh) * 4;
+      if ((ox * oy) / smaller < TEXT_ON_TEXT) continue;
+      const key = `${b.origin?.sceneIndex}-${b.origin?.shotOrder}|${a.text}|${b.text}`;
+      if (reported.has(key)) continue;
+      reported.add(key);
+      diag({
+        ruleId: "GEO_TEXT_ON_TEXT",
+        severity: "warning",
+        sceneIndex: b.origin?.sceneIndex,
+        shotOrder: b.origin?.shotOrder,
+        layerIds: [a.id, b.id],
+        message: `Chữ "${b.text.replace(/\n/g, " / ").slice(0, 30)}" nằm đè lên chữ "${a.text.replace(/\n/g, " / ").slice(0, 30)}" cùng lúc — hai chữ phải có chỗ riêng (xếp hàng hoặc mỗi chữ một dòng).`,
         owner: "builder",
       });
     }

@@ -50,9 +50,11 @@ void test("a plan that follows the rules is left exactly as it is, and the input
 void test("the skill's rules are read from its files, whole sections only, without the notes about the code", () => {
   const rules = editSkillRules();
   assert.ok(rules, "the capcut-editing folder is in the repo");
-  assert.ok(rules!.includes("Luật nhà Sunbee"), "the house rules are in");
-  assert.ok(rules!.includes("Cách chọn — hỏi theo thứ tự"), "how a transition is chosen is in");
-  assert.ok(rules!.includes("Mười loại SFX"), "the sound types are in");
-  assert.ok(!rules!.includes("áp vào Sunbee (hiện trạng"), "the appendix on the code is not");
+  // (capcut-editing/rules.md, giai đoạn 8: the plan reads §1, 2, 6, 7, 9, 10.)
+  assert.ok(rules!.includes("## 2. Số chung của nhà"), "the house numbers are in");
+  assert.ok(rules!.includes("## 6. Chuyển cảnh"), "how a transition is chosen is in");
+  assert.ok(rules!.includes("## 7. Chọn âm thanh"), "how a sound is chosen is in");
+  assert.ok(!rules!.includes("## 3. Bố cục"), "a section the plan doesn't read is not");
+  assert.ok(!/\b20\d\d\b/.test(rules!), "no dated history");
   assert.deepEqual(sectionsOf("x\n## A\none\n## B\ntwo").map((s) => [s.heading, s.body.trim()]), [["## A", "one"], ["## B", "two"]]);
 });

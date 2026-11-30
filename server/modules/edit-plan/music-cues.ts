@@ -109,7 +109,7 @@ export async function musicCuesFor(
     setting: s.setting.slice(0, 200),
     drone: s.drone,
   }));
-  const options = tracks.map((t) => ({ id: t.id, name: t.name, durationSec: t.duration }));
+  const options = tracks.map((t) => ({ id: t.id, name: t.name, durationSec: t.duration, ...(t.use ? { use: t.use } : {}) }));
   // The music rules are read each time; a change to them is a change to the cached answer.
   const skillRules = editSkillRules("music");
   const key = createHash("sha1")

@@ -165,6 +165,8 @@ export default function BatchImageImport({
   frameAspect,
   batches = [],
   onRollback,
+  onImportStart,
+  onImportEnd,
 }: {
   /** The video frame's width / height: a whole-frame background must be shaped like it. */
   frameAspect?: number;
@@ -188,6 +190,10 @@ export default function BatchImageImport({
   onAssign: (key: string, file: File, batchId?: string) => Promise<void>;
   /** After a batch of assignments, e.g. to reload the step's picks once. */
   onDone: () => void;
+  /** The pictures about to be set, in order (before the first): the dialog shows them as a queue. */
+  onImportStart?: (items: { key: string; file: File }[]) => void;
+  /** The last one was set (or the import stopped). */
+  onImportEnd?: () => void;
   disabled?: boolean;
 }) {
   const t = useTranslations("videoStudio.assets.batchPrompt");
@@ -344,14 +350,19 @@ export default function BatchImageImport({
 
       let assigned = 0;
       let skipped = 0;
-      for (const [i, { image, key }] of matched.entries()) {
-        if (!chosen.includes(i)) {
-          skipped++;
-          continue;
+      onImportStart?.(matched.filter((_, i) => chosen.includes(i)).map(({ image, key }) => ({ key, file: image.file })));
+      try {
+        for (const [i, { image, key }] of matched.entries()) {
+          if (!chosen.includes(i)) {
+            skipped++;
+            continue;
+          }
+          await assign(key, image.file, batchId);
+          assigned++;
+          onDone();
         }
-        await assign(key, image.file, batchId);
-        assigned++;
-        onDone();
+      } finally {
+        onImportEnd?.();
       }
       setPending((prev) =>
         [...prev, ...unmatched].sort((a, b) => a.order - b.order),
@@ -368,11 +379,16 @@ export default function BatchImageImport({
 
   const assignOne = (image: IncomingImage, key: string) =>
     run(async () => {
-      await (image.via?.onAssign ?? onAssign)(
-        key,
-        image.file,
-        image.batchId ?? crypto.randomUUID(),
-      );
+      onImportStart?.([{ key, file: image.file }]);
+      try {
+        await (image.via?.onAssign ?? onAssign)(
+          key,
+          image.file,
+          image.batchId ?? crypto.randomUUID(),
+        );
+      } finally {
+        onImportEnd?.();
+      }
       drop([image.id]);
     });
 
@@ -387,6 +403,7 @@ export default function BatchImageImport({
         .map((image, i) => [image, missing[i]!.key] as const);
       const batchId = crypto.randomUUID();
       const done: string[] = [];
+      onImportStart?.(pairs.map(([image, key]) => ({ key, file: image.file })));
       try {
         for (const [image, key] of pairs) {
           await onAssign(key, image.file, batchId);
@@ -394,6 +411,7 @@ export default function BatchImageImport({
         }
       } finally {
         drop(done);
+        onImportEnd?.();
       }
     });
 

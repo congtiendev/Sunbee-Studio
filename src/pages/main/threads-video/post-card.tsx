@@ -1,19 +1,17 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useTranslations } from "@/i18n";
 import {
-  ArrowLeftRightIcon,
   ChatIcon,
-  LikeIcon,
-  LinkIcon,
-  ShareIcon,
+  HeartIcon,
   StarFilledIcon,
   StarIcon,
   TrashBinIcon,
 } from "@/icons";
 import { cn } from "@/utils";
-import type { ThreadsPost } from "@shared/threads-video";
+import { cleanCardText, type ThreadsPost } from "@shared/threads-video";
+import { PlayBadge } from "./media-lightbox";
+import { useState } from "react";
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact" });
 
@@ -77,21 +75,35 @@ export function sourceLabel(
 
 export function Avatar({
   username,
+  src,
   className,
 }: {
   username: string;
+  /** The profile picture; the initials on a colour stand in until it loads, and when there is none. */
+  src?: string;
   className?: string;
 }) {
+  const [failed, setFailed] = useState(false);
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-full bg-gradient-to-br text-xs font-semibold text-white",
+        "relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-gradient-to-br text-xs font-semibold text-white",
         tintOf(username).avatar,
         className,
       )}
       aria-hidden="true"
     >
       {initialsOf(username)}
+      {src && !failed && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
     </span>
   );
 }
@@ -107,7 +119,7 @@ function Stat({
 }) {
   return (
     <span
-      className="inline-flex items-center gap-1 text-xs text-gray-500 tabular-nums dark:text-gray-400"
+      className="inline-flex items-center gap-1.5 text-sm text-gray-500 tabular-nums dark:text-gray-400"
       title={`${label}: ${value.toLocaleString()}`}
     >
       {icon}
@@ -116,32 +128,61 @@ function Stat({
   );
 }
 
-/** The four numbers of a post, with their icons. */
+/** The two numbers that count on Threads: hearts and comments. */
 export function PostStats({ post }: { post: ThreadsPost }) {
   const t = useTranslations("threadsVideo.posts");
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <Stat
-        icon={<LikeIcon className="size-4" />}
+        icon={<HeartIcon className="size-[18px]" />}
         label={t("likes")}
         value={post.likes}
       />
       <Stat
-        icon={<ChatIcon className="size-4" />}
+        icon={<ChatIcon className="size-[18px]" />}
         label={t("replies")}
         value={post.replies}
       />
-      <Stat
-        icon={<ArrowLeftRightIcon className="size-4" />}
-        label={t("reposts")}
-        value={post.reposts}
-      />
-      <Stat
-        icon={<ShareIcon className="size-4" />}
-        label={t("shares")}
-        value={post.shares}
-      />
     </div>
+  );
+}
+
+/** Laid over the bottom of a card's picture: who wrote the post and when, and (top left) the topic it is filed under. */
+function PictureInfo({
+  post,
+  topicName,
+}: {
+  post: ThreadsPost;
+  topicName?: string;
+}) {
+  const t = useTranslations("threadsVideo.posts");
+  return (
+    <>
+      <span className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/75 via-black/35 to-transparent" />
+      {topicName && (
+        <span className="absolute start-2 top-2 max-w-[70%] truncate rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white backdrop-blur-sm">
+          {topicName}
+        </span>
+      )}
+      <span className="absolute inset-x-3 bottom-2.5 flex items-center gap-2.5 text-start">
+        <Avatar
+          username={post.username}
+          src={post.avatarUrl}
+          className="size-8 ring-2 ring-white/70"
+        />
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-sm font-semibold text-white drop-shadow">
+            @{post.username}
+          </span>
+          <span className="truncate text-xs text-white/75">
+            {post.postedAt
+              ? new Date(post.postedAt).toLocaleDateString()
+              : t("fromLink")}
+            {post.source !== "link" && ` · ${t("rank", { n: post.rank })}`}
+          </span>
+        </span>
+      </span>
+    </>
   );
 }
 
@@ -165,12 +206,19 @@ export function PostCard({
 }) {
   const t = useTranslations("threadsVideo.posts");
   const cover = post.imageUrls[0];
+  /** The words without the page's labels and the photo counter ("1", "/", "2") that a read leaves among them. */
+  const words = cleanCardText(post.text);
   const tint = tintOf(post.username);
 
   return (
     <Card
+      // A click anywhere on the card opens the post; its own buttons and links (save, open, delete) do their own thing.
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("button, a")) return;
+        onOpen();
+      }}
       className={cn(
-        "group/post h-full gap-0 overflow-hidden p-0 transition-shadow hover:shadow-theme-md sm:p-0",
+        "group/post h-full cursor-pointer gap-0 overflow-hidden p-0 transition-shadow hover:shadow-theme-md sm:p-0",
         post.saved && "ring-2 ring-amber-300/70 dark:ring-amber-400/40",
       )}
     >
@@ -189,7 +237,10 @@ export function PostCard({
             referrerPolicy="no-referrer"
             className="size-full object-cover transition-transform duration-300 group-hover/post:scale-105"
           />
-          <span className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/40 to-transparent" />
+          {post.media?.[0]?.kind === "video" && (
+            <PlayBadge className="bg-transparent" />
+          )}
+          <PictureInfo post={post} topicName={topicName} />
           {post.imageUrls.length > 1 && (
             <span className="absolute end-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums">
               +{post.imageUrls.length - 1}
@@ -202,97 +253,60 @@ export function PostCard({
           onClick={onOpen}
           title={t("viewDetail")}
           className={cn(
-            "flex aspect-[4/3] w-full cursor-pointer items-center bg-gradient-to-br p-5 text-start",
+            "relative flex aspect-[4/3] w-full cursor-pointer items-center overflow-hidden bg-gradient-to-br p-5 pt-9 pb-16 text-start",
             tint.quote,
           )}
         >
-          <span className="line-clamp-6 text-base leading-relaxed font-medium break-words whitespace-pre-line text-gray-800 dark:text-gray-100">
-            {post.text || "…"}
+          <span className="line-clamp-5 text-base leading-relaxed font-medium break-words whitespace-pre-line text-gray-800 dark:text-gray-100">
+            {words || "…"}
           </span>
+          <PictureInfo post={post} topicName={topicName} />
         </button>
       )}
 
       <div className="flex flex-1 flex-col gap-3 p-4">
-        <div className="flex items-center gap-2.5">
-          <Avatar username={post.username} className="size-9" />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-semibold text-gray-800 dark:text-white/90">
-              @{post.username}
-            </span>
-            <span className="text-xs text-gray-400 dark:text-gray-500">
-              {post.postedAt
-                ? new Date(post.postedAt).toLocaleDateString()
-                : t("fromLink")}
-              {post.source !== "link" && ` · ${t("rank", { n: post.rank })}`}
-            </span>
-          </div>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title={post.saved ? t("unsave") : t("save")}
-            aria-pressed={post.saved === true}
-            onClick={onToggleSaved}
-            className={
-              post.saved
-                ? "text-amber-500 hover:text-amber-600 dark:text-amber-400"
-                : undefined
-            }
-          >
-            {post.saved ? <StarFilledIcon /> : <StarIcon />}
-            <span className="sr-only">
-              {post.saved ? t("unsave") : t("save")}
-            </span>
-          </Button>
-        </div>
-
-        {topicName && (
-          <Badge variant="light" color="primary" size="sm" className="w-fit">
-            {topicName}
-          </Badge>
-        )}
-
         {/* With a picture the words are the caption; without one they are already the card's face. */}
-        {cover && post.text && (
+        {cover && words && (
           <p className="line-clamp-3 text-sm break-words whitespace-pre-line text-gray-700 dark:text-gray-300">
-            {post.text}
+            {words}
           </p>
         )}
 
-        <div className="mt-auto flex flex-col gap-3">
+        <div className="mt-auto flex items-center justify-between gap-2">
           <PostStats post={post} />
-          <div className="flex items-center gap-1.5 border-t border-gray-100 pt-3 dark:border-white/5">
-            <Button
-              size="xs"
-              variant="outline"
-              className="flex-1"
-              onClick={onOpen}
-            >
-              {t("viewDetail")}
-              {post.commentsCrawledAt && (
-                <span className="text-gray-400 tabular-nums">
-                  · {post.comments?.length ?? 0}
+          <div className="flex items-center gap-1.5">
+            <span className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title={post.saved ? t("unsave") : t("save")}
+                aria-pressed={post.saved === true}
+                onClick={onToggleSaved}
+                className={
+                  post.saved
+                    ? "text-amber-500 hover:text-amber-600 dark:text-amber-400"
+                    : undefined
+                }
+              >
+                {post.saved ? (
+                  <StarFilledIcon className="size-[18px]" />
+                ) : (
+                  <StarIcon className="size-[18px]" />
+                )}
+                <span className="sr-only">
+                  {post.saved ? t("unsave") : t("save")}
                 </span>
-              )}
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t("open")}
-              nativeButton={false}
-              render={<a href={post.url} target="_blank" rel="noreferrer" />}
-            >
-              <LinkIcon />
-              <span className="sr-only">{t("open")}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t("delete")}
-              onClick={onDelete}
-            >
-              <TrashBinIcon />
-              <span className="sr-only">{t("delete")}</span>
-            </Button>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title={t("delete")}
+                onClick={onDelete}
+              >
+                <TrashBinIcon className="size-[18px]" />
+                <span className="sr-only">{t("delete")}</span>
+              </Button>
+            </span>
           </div>
         </div>
       </div>

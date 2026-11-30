@@ -1,74 +1,29 @@
 import { pickGenreSkill } from "@shared/skill-resolution";
 import { SkeletonPanel } from "@/components/shared/skeleton-blocks";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Progress } from "@/components/ui/progress-bar";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useTranslations } from "@/i18n";
-import {
-  BrushIcon,
-  CameraIcon,
-  ArrowLeftRightIcon,
-  ChevronDownIcon,
-  InfoIcon,
-  ListIcon,
-  MusicIcon,
-  PlayIcon,
-  SearchIcon,
-  StarFilledIcon,
-  TextIcon,
-  TrashBinIcon,
-  type IconProps,
-} from "@/icons";
+import { CameraIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { pathParams } from "@/lib/paths";
 import { useSearchParams } from "react-router";
-import { cn } from "@/utils";
 import type {
   AssetCandidate,
   ResearchSourceInfo,
   SceneResource,
-  SceneShot,
   ScriptAnalysisRecord,
   ScriptScene,
   StyleTemplate,
 } from "@shared/types";
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentType,
-} from "react";
-import {
-  DEFAULT_FRAME_RATIO,
-  FRAME_RATIOS,
-  isFrameRatio,
-} from "@shared/frame-ratio";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DEFAULT_FRAME_RATIO } from "@shared/frame-ratio";
 import {
   DEFAULT_REAL_BACKGROUND_PERCENT,
   descriptionKey,
   realBackgroundGroups,
 } from "@shared/real-backgrounds";
-import {
-  canSwapSource,
-  sourceOf,
-  type AssetSource,
-} from "@shared/asset-source";
+import { type AssetSource } from "@shared/asset-source";
 import { DEFAULT_REAL_ITEM_PERCENT, realItemGroups } from "@shared/real-items";
 import {
   isEditorText,
@@ -76,7 +31,6 @@ import {
   isRealPhoto,
   isRealPhotoItem,
   needsImage,
-  solidBackdropColor,
   type FrameRatio,
   type RequiredAsset,
 } from "@shared/types";
@@ -85,57 +39,16 @@ import { useStepSave } from "../step-save";
 import BatchPromptDialog from "./batch-prompt-dialog";
 import PictureCheckDialog from "./picture-check-dialog";
 import RestorePicksDialog from "./restore-picks-dialog";
-import CandidatePreview from "./candidate-preview";
-import GraphicsSkillSelect, {
-  NO_GRAPHICS_SKILL,
-} from "./graphics-skill-select";
+import { AssetsWorkspace } from "./assets-workspace";
+import { NO_GRAPHICS_SKILL } from "./graphics-skill-select";
 import RealBackgroundsDialog, {
   type RealPhotoRow,
 } from "./real-backgrounds-dialog";
 import ResearchSheet, { type ResearchTarget } from "./research-sheet";
-import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
-import { RowActionButton } from "@/pages/main/library/sound-effects/sound-row";
-import { roleGradient } from "../scene-cover";
 import { blobToDataUrl, sceneContextOf } from "./scene-context";
-
-/** Cover art of an asset not picked yet (like the sound library's category art): by what it is. */
-const ASSET_COVERS: Record<
-  string,
-  { gradient: string; Icon: ComponentType<IconProps> }
-> = {
-  image: { gradient: "from-sky-400 to-indigo-500", Icon: CameraIcon },
-  video: { gradient: "from-violet-400 to-fuchsia-500", Icon: PlayIcon },
-  audio: { gradient: "from-brand-400 to-brand-600", Icon: MusicIcon },
-  graphic: { gradient: "from-amber-300 to-orange-400", Icon: BrushIcon },
-  text: { gradient: "from-emerald-400 to-teal-500", Icon: TextIcon },
-};
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-/** A scene's assets under the shot each is for (scenes without shots: one group). */
-function assetGroupsOf(scene: ScriptScene) {
-  const items = scene.requiredAssets.map((asset, assetIndex) => ({
-    asset,
-    assetIndex,
-  }));
-  const shots = scene.shots ?? [];
-  if (shots.length === 0)
-    return [{ key: "all", shot: undefined as SceneShot | undefined, items }];
-  const byShot = shots
-    .map((shot) => ({
-      key: `shot-${shot.order}`,
-      shot: shot as SceneShot | undefined,
-      items: items.filter((item) => item.asset.shot === shot.order),
-    }))
-    .filter((group) => group.items.length > 0);
-  const rest = items.filter(
-    (item) => !shots.some((shot) => shot.order === item.asset.shot),
-  );
-  return rest.length
-    ? [...byShot, { key: "rest", shot: undefined, items: rest }]
-    : byShot;
 }
 
 /** Step 2 — research and pick the media every scene needs. */
@@ -145,7 +58,6 @@ export default function AssetsStep({
   onSaveChange,
 }: StepComponentProps) {
   const t = useTranslations("videoStudio.assets");
-  const tScript = useTranslations("videoStudio.script");
 
   const [version, setVersion] = useState<ScriptAnalysisRecord | null>(null);
   const [sources, setSources] = useState<ResearchSourceInfo[]>([]);
@@ -250,15 +162,6 @@ export default function AssetsStep({
     to: AssetSource;
   } | null>(null);
   const [swapping, setSwapping] = useState<string | null>(null);
-  // Which scenes are expanded — a long script easily has hundreds of asset
-  // rows, so scenes already fully picked start collapsed and only the ones
-  // still needing work open by default.
-  const [openScenes, setOpenScenes] = useState<ReadonlySet<number>>(
-    () => new Set(),
-  );
-  const [onlyIncomplete, setOnlyIncomplete] = useState(false);
-  const [scrollTarget, setScrollTarget] = useState<number | null>(null);
-  const sceneRefs = useRef(new Map<number, HTMLElement>());
 
   useEffect(() => {
     let active = true;
@@ -488,44 +391,6 @@ export default function AssetsStep({
       )
     );
   };
-  const sceneFilled = (scene: ScriptScene) =>
-    filledCountOf(scene) === scene.requiredAssets.length;
-
-  // Scenes start collapsed — early on almost none are filled yet, so
-  // "open every unfinished one" would mean opening nearly all of them (slow
-  // to render, nothing left to toggle). Jumping to a scene or "Mở tất cả"
-  // opens what's actually needed.
-  useEffect(() => {
-    if (!version) return;
-    setOpenScenes(new Set());
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on first load of this version
-  }, [version?.id]);
-
-  useEffect(() => {
-    if (scrollTarget === null) return;
-    sceneRefs.current.get(scrollTarget)?.scrollIntoView({
-      behavior: "smooth",
-      block: "start",
-    });
-    setScrollTarget(null);
-  }, [scrollTarget, openScenes, onlyIncomplete]);
-
-  const toggleScene = (index: number) =>
-    setOpenScenes((prev) => {
-      const next = new Set(prev);
-      if (next.has(index)) next.delete(index);
-      else next.add(index);
-      return next;
-    });
-
-  const jumpToScene = (index: number) => {
-    setOnlyIncomplete(false);
-    setOpenScenes((prev) =>
-      prev.has(index) ? prev : new Set(prev).add(index),
-    );
-    setScrollTarget(index);
-  };
-
   const select = async (candidate: AssetCandidate) => {
     if (!target) return;
     try {
@@ -785,7 +650,10 @@ export default function AssetsStep({
 
   /** The version again (the picture check may have locked reference pictures or a look into its roster). */
   const reloadVersion = () =>
-    Promise.all([apiClient.script.history(videoId), apiClient.videos.get(videoId)])
+    Promise.all([
+      apiClient.script.history(videoId),
+      apiClient.videos.get(videoId),
+    ])
       .then(([history, video]) =>
         setVersion(
           history.find(
@@ -885,662 +753,193 @@ export default function AssetsStep({
     );
   }
 
-  const shownScenes = version.scenes.filter(
-    (scene) => !onlyIncomplete || !sceneFilled(scene),
+  /** A share of pictures typed in the real-photo panel: applied on leaving the field or Enter. */
+  const percentField = (
+    label: string,
+    draft: string,
+    setDraft: (v: string) => void,
+    saved: number,
+    apply: (value: number) => void,
+  ) => (
+    <label className="flex items-center gap-2 text-[11px] text-[#B5B5B5]">
+      {label}
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        max={100}
+        step={5}
+        disabled={applyingReal}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const value = Math.min(100, Math.max(0, Math.round(Number(draft))));
+          if (!Number.isFinite(value) || draft.trim() === "") {
+            setDraft(String(saved));
+            return;
+          }
+          setDraft(String(value));
+          if (value !== saved) apply(value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+        className="h-7 w-16 rounded-md border border-[#3A3A3A] bg-[#151515] px-2 text-center text-xs text-[#F2F2F2] outline-none focus:border-[#4BA3FF]"
+        aria-label={label}
+      />
+      %
+    </label>
+  );
+  const realRow = (
+    on: boolean,
+    label: string,
+    hint: string,
+    toggle: (next: boolean) => void,
+    extra: ReactNode,
+  ) => (
+    <div className="space-y-2 rounded-md bg-[#1C1C1C] p-2.5">
+      <div className="flex items-center gap-2">
+        <Switch
+          size="sm"
+          checked={on}
+          disabled={applyingReal}
+          aria-label={label}
+          onCheckedChange={toggle}
+        />
+        <span className="flex-1 text-xs font-semibold text-[#F2F2F2]">
+          {label}
+        </span>
+      </div>
+      <p className="text-[10.5px] leading-snug text-[#8A8A8A]">{hint}</p>
+      {on && extra}
+    </div>
+  );
+  const panelButton = (
+    label: ReactNode,
+    onClick: () => void,
+    disabled = false,
+    title?: string,
+  ) => (
+    <button
+      type="button"
+      disabled={disabled}
+      title={title}
+      onClick={onClick}
+      className="flex h-7 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#2A2A2A] px-2 text-[11px] font-semibold text-[#E5E5E5] hover:bg-[#353535] disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {label}
+    </button>
+  );
+  const realPanel = (
+    <div className="space-y-2">
+      {realRow(
+        realBackgrounds,
+        t("realBackgrounds.switchLabel"),
+        t("realBackgrounds.switchHint"),
+        (next) =>
+          next ? void applyRealBackgrounds(true) : setConfirmRealOff(true),
+        <div className="space-y-2">
+          {percentField(
+            t("realBackgrounds.percentLabel"),
+            realPercentDraft,
+            setRealPercentDraft,
+            realPercent,
+            (v) => void applyRealBackgrounds(true, v),
+          )}
+          {panelButton(
+            <>
+              <CameraIcon className="size-3.5" />
+              {t("realBackgrounds.openButton", {
+                missing: realMissing,
+                total: realGroups.length,
+              })}
+            </>,
+            () => setRealDialogOpen(true),
+          )}
+        </div>,
+      )}
+      {realRow(
+        realItems,
+        t("realItems.switchLabel"),
+        t("realItems.switchHint"),
+        (next) => (next ? void applyRealItems(true) : setConfirmItemsOff(true)),
+        <div className="space-y-2">
+          {percentField(
+            t("realItems.percentLabel"),
+            realItemPercentDraft,
+            setRealItemPercentDraft,
+            realItemPercent,
+            (v) => void applyRealItems(true, v),
+          )}
+          {panelButton(
+            <>
+              <CameraIcon className="size-3.5" />
+              {t("realItems.openButton", {
+                missing: itemsMissing,
+                total: itemGroups.length,
+              })}
+            </>,
+            () => setItemsDialogOpen(true),
+          )}
+        </div>,
+      )}
+      {realPhotosTodo > 0 &&
+        (autoPhotos
+          ? panelButton(
+              <>
+                <Spinner />
+                {t("autoPhotos.running", {
+                  done: autoPhotos.done,
+                  total: autoPhotos.total,
+                })}
+              </>,
+              () => (autoPhotosStop.current = true),
+            )
+          : panelButton(
+              <>
+                <CameraIcon className="size-3.5" />
+                {t("autoPhotos.button", { count: realPhotosTodo })}
+              </>,
+              () => void insertRealPhotos(),
+              !photoSource,
+              photoSource ? undefined : t("autoPhotos.noSource"),
+            ))}
+    </div>
   );
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm text-gray-500 dark:text-gray-400">
-          {t("description")}
-        </p>
-        <Tooltip>
-          <TooltipTrigger
-            type="button"
-            aria-label={t("badgeLegendLabel")}
-            className="mt-0.5 text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-          >
-            <InfoIcon className="size-4" />
-          </TooltipTrigger>
-          <TooltipContent className="max-w-80 whitespace-normal">
-            {t("badgeLegendHint")}
-          </TooltipContent>
-        </Tooltip>
-      </div>
-
-      {/* What applies to every asset of this step: the drawing style, the frame, the batch prompts. */}
-      <div className="flex flex-wrap items-end gap-3">
-        <GraphicsSkillSelect
-          skills={imageSkills}
-          value={graphicsSkillId}
-          onChange={setGraphicsSkillId}
-          className="flex-1 basis-80"
-        />
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-400">
-            {t("frameRatioLabel")}
-          </span>
-          <CategoryChips
-            value={frameRatio}
-            onChange={(next) => {
-              if (isFrameRatio(next)) setFrameRatio(next);
-            }}
-            items={FRAME_RATIOS.map((ratio) => ({
-              value: ratio,
-              label: ratio,
-            }))}
-          />
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="gap-1.5 rounded-full"
-          onClick={() => setBatchPromptOpen(true)}
-        >
-          <ListIcon className="size-4" />
-          {t("batchPrompt.openButton")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="gap-1.5 rounded-full"
-          onClick={() => setRestoreOpen(true)}
-        >
-          {t("restorePicks.openButton")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          className="gap-1.5 rounded-full"
-          onClick={() => setCheckOpen(true)}
-          title={autoCheck?.running ? t("pictureCheck.autoChecking") : undefined}
-        >
-          {autoCheck?.running ? <Spinner /> : null}
-          {t("pictureCheck.openButton")}
-          {autoCheck && !autoCheck.running && autoCheck.wrong > 0 && (
-            <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-500/20 dark:text-red-300">
-              {t("pictureCheck.wrongBadge", { count: autoCheck.wrong })}
-            </span>
-          )}
-        </Button>
-        <div className="flex items-center gap-2 self-end rounded-full border border-gray-200 px-3 py-1.5 dark:border-gray-800">
-          {applyingReal ? <Spinner /> : null}
-          <Switch
-            size="sm"
-            checked={realBackgrounds}
-            disabled={applyingReal}
-            aria-label={t("realBackgrounds.switchLabel")}
-            onCheckedChange={(next) => {
-              if (next) void applyRealBackgrounds(true);
-              else setConfirmRealOff(true);
-            }}
-          />
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            {t("realBackgrounds.switchLabel")}
-          </span>
-          <Tooltip>
-            <TooltipTrigger
-              type="button"
-              aria-label={t("realBackgrounds.switchHint")}
-              className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-            >
-              <InfoIcon className="size-4" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-80 whitespace-normal">
-              {t("realBackgrounds.switchHint")}
-            </TooltipContent>
-          </Tooltip>
-        </div>
-        {realBackgrounds && (
-          <label className="flex items-center gap-2 self-end text-sm font-medium text-gray-700 dark:text-gray-300">
-            {t("realBackgrounds.percentLabel")}
-            <Input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={100}
-              step={5}
-              disabled={applyingReal}
-              value={realPercentDraft}
-              onChange={(event) => setRealPercentDraft(event.target.value)}
-              onBlur={() => {
-                const value = Math.min(
-                  100,
-                  Math.max(0, Math.round(Number(realPercentDraft))),
-                );
-                if (!Number.isFinite(value) || realPercentDraft.trim() === "") {
-                  setRealPercentDraft(String(realPercent));
-                  return;
-                }
-                setRealPercentDraft(String(value));
-                if (value !== realPercent)
-                  void applyRealBackgrounds(true, value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              className="h-9 w-20 px-3 text-center"
-              aria-label={t("realBackgrounds.percentLabel")}
-            />
-            %
-          </label>
-        )}
-        {realBackgrounds && (
-          <Button
-            type="button"
-            variant="outline"
-            className="gap-1.5 rounded-full"
-            onClick={() => setRealDialogOpen(true)}
-          >
-            <CameraIcon className="size-4" />
-            {t("realBackgrounds.openButton", {
-              missing: realMissing,
-              total: realGroups.length,
-            })}
-          </Button>
-        )}
-        <div className="flex items-center gap-2 self-end rounded-full border border-gray-200 px-3 py-1.5 dark:border-gray-800">
-          <Switch
-            size="sm"
-            checked={realItems}
-            disabled={applyingReal}
-            aria-label={t("realItems.switchLabel")}
-            onCheckedChange={(next) => {
-              if (next) void applyRealItems(true);
-              else setConfirmItemsOff(true);
-            }}
-          />
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-            {t("realItems.switchLabel")}
-          </span>
-          <Tooltip>
-            <TooltipTrigger
-              type="button"
-              aria-label={t("realItems.switchHint")}
-              className="text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-            >
-              <InfoIcon className="size-4" />
-            </TooltipTrigger>
-            <TooltipContent className="max-w-80 whitespace-normal">
-              {t("realItems.switchHint")}
-            </TooltipContent>
-          </Tooltip>
-        </div>
-        {realItems && (
-          <label className="flex items-center gap-2 self-end text-sm font-medium text-gray-700 dark:text-gray-300">
-            {t("realItems.percentLabel")}
-            <Input
-              type="number"
-              inputMode="numeric"
-              min={0}
-              max={100}
-              step={5}
-              disabled={applyingReal}
-              value={realItemPercentDraft}
-              onChange={(event) => setRealItemPercentDraft(event.target.value)}
-              onBlur={() => {
-                const value = Math.min(
-                  100,
-                  Math.max(0, Math.round(Number(realItemPercentDraft))),
-                );
-                if (
-                  !Number.isFinite(value) ||
-                  realItemPercentDraft.trim() === ""
-                ) {
-                  setRealItemPercentDraft(String(realItemPercent));
-                  return;
-                }
-                setRealItemPercentDraft(String(value));
-                if (value !== realItemPercent) void applyRealItems(true, value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.currentTarget.blur();
-              }}
-              className="h-9 w-20 px-3 text-center"
-              aria-label={t("realItems.percentLabel")}
-            />
-            %
-          </label>
-        )}
-        {realItems && (
-          <Button
-            type="button"
-            variant="outline"
-            className="gap-1.5 rounded-full"
-            onClick={() => setItemsDialogOpen(true)}
-          >
-            <CameraIcon className="size-4" />
-            {t("realItems.openButton", {
-              missing: itemsMissing,
-              total: itemGroups.length,
-            })}
-          </Button>
-        )}
-        {realPhotosTodo > 0 &&
-          (autoPhotos ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-1.5 rounded-full"
-              onClick={() => (autoPhotosStop.current = true)}
-            >
-              <Spinner />
-              {t("autoPhotos.running", {
-                done: autoPhotos.done,
-                total: autoPhotos.total,
-              })}
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-1.5 rounded-full"
-              disabled={!photoSource}
-              title={photoSource ? undefined : t("autoPhotos.noSource")}
-              onClick={() => void insertRealPhotos()}
-            >
-              <CameraIcon className="size-4" />
-              {t("autoPhotos.button", { count: realPhotosTodo })}
-            </Button>
-          ))}
-      </div>
-
-      {realNote && (
-        <p className="text-sm text-gray-600 dark:text-gray-400">{realNote}</p>
-      )}
-      {itemNote && (
-        <p className="text-sm text-gray-600 dark:text-gray-400">{itemNote}</p>
-      )}
-
-      {/* Progress, filters and a chip per scene to jump to it. */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-            {t("progressLabel")}{" "}
-            <span className="font-medium text-gray-500 tabular-nums dark:text-gray-400">
-              {filledSlots}/{totalSlots}
-            </span>
-          </h3>
-          <div className="flex gap-3 text-xs font-medium">
-            <button
-              type="button"
-              className="cursor-pointer text-brand-500 hover:underline dark:text-brand-400"
-              onClick={() =>
-                setOpenScenes(new Set(shownScenes.map((sc) => sc.index)))
-              }
-            >
-              {t("expandAll")}
-            </button>
-            <button
-              type="button"
-              className="cursor-pointer text-gray-500 hover:underline dark:text-gray-400"
-              onClick={() => setOpenScenes(new Set())}
-            >
-              {t("collapseAll")}
-            </button>
-          </div>
-        </div>
-        <Progress
-          value={totalSlots ? Math.round((filledSlots / totalSlots) * 100) : 0}
-        />
-        <CategoryChips
-          value={onlyIncomplete ? "todo" : "all"}
-          onChange={(value) => setOnlyIncomplete(value === "todo")}
-          items={[
-            {
-              value: "all",
-              label: t("allScenes"),
-              count: version.scenes.length,
-            },
-            {
-              value: "todo",
-              label: t("onlyIncomplete"),
-              count: version.scenes.filter((sc) => !sceneFilled(sc)).length,
-            },
-          ]}
-        />
-        <div className="-mx-1 no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1">
-          {shownScenes.map((scene) => {
-            const filled = sceneFilled(scene);
-            const hasAssets = scene.requiredAssets.length > 0;
-            return (
-              <button
-                key={scene.index}
-                type="button"
-                onClick={() => jumpToScene(scene.index)}
-                className={cn(
-                  "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap tabular-nums transition-colors",
-                  hasAssets && filled
-                    ? "bg-brand-500/15 text-brand-700 hover:bg-brand-500/25 dark:text-brand-300"
-                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]",
-                )}
-              >
-                {t("scene", { index: scene.index })}
-                {hasAssets && (
-                  <span className="opacity-70">
-                    {filledCountOf(scene)}/{scene.requiredAssets.length}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {error && (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
-
-      <div className="flex flex-col gap-1">
-        {shownScenes.map((scene) => {
-          const open = openScenes.has(scene.index);
-          const filledCount = filledCountOf(scene);
-          const done =
-            scene.requiredAssets.length > 0 &&
-            filledCount === scene.requiredAssets.length;
-          return (
-            <section
-              key={scene.index}
-              ref={(el) => {
-                if (el) sceneRefs.current.set(scene.index, el);
-                else sceneRefs.current.delete(scene.index);
-              }}
-              className={cn(
-                "rounded-xl transition-colors",
-                open
-                  ? "bg-gray-50 dark:bg-white/[0.03]"
-                  : "hover:bg-gray-50 dark:hover:bg-white/[0.03]",
-              )}
-            >
-              <Collapsible
-                open={open}
-                onOpenChange={() => toggleScene(scene.index)}
-              >
-                {/* The scene as a row: its numbered cover, what it's about, how far along. */}
-                <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-start outline-hidden focus-visible:ring-3 focus-visible:ring-brand-500/30">
-                  <span
-                    className={cn(
-                      "relative flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-base font-semibold text-white tabular-nums shadow-theme-xs",
-                      roleGradient(scene.narrativeRole),
-                    )}
-                  >
-                    {scene.index}
-                    {scene.heroMoment && (
-                      <StarFilledIcon className="absolute -end-1 -top-1 size-4 text-yellow-400 drop-shadow" />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-gray-800 dark:text-white/90">
-                      {t("scene", { index: scene.index })} ·{" "}
-                      {tScript(`narrativeRoles.${scene.narrativeRole}`)} ·{" "}
-                      {scene.estimatedDurationSec}s
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
-                      {scene.content}
-                    </span>
-                  </span>
-                  {scene.requiredAssets.length > 0 && (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium tabular-nums",
-                        done
-                          ? "bg-brand-500/15 text-brand-700 dark:text-brand-300"
-                          : "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-                      )}
-                    >
-                      {filledCount}/{scene.requiredAssets.length}
-                    </span>
-                  )}
-                  <ChevronDownIcon
-                    className={cn(
-                      "size-4 shrink-0 text-gray-400 transition-transform",
-                      open && "rotate-180",
-                    )}
-                  />
-                </CollapsibleTrigger>
-
-                <CollapsibleContent>
-                  {scene.requiredAssets.length === 0 ? (
-                    <p className="px-4 pb-3 text-xs text-gray-400 dark:text-gray-500">
-                      {t("noAssets")}
-                    </p>
-                  ) : (
-                    <div className="space-y-3 px-2 pb-3">
-                      {assetGroupsOf(scene).map((group) => (
-                        <div key={group.key}>
-                          {group.shot ? (
-                            <p className="mx-2 mt-1 mb-1 text-xs text-gray-600 dark:text-gray-300">
-                              <span className="font-semibold text-gray-800 dark:text-white/90">
-                                {t("shotHeader", {
-                                  order: group.shot.order,
-                                  total: scene.shots?.length ?? 1,
-                                })}
-                              </span>
-                              {" · "}
-                              {tScript(
-                                `shotSizes.${group.shot.shotSize}`,
-                              )} · {t(`shotAngles.${group.shot.angle}`)} ·{" "}
-                              {group.shot.durationSec}s — {group.shot.subject}
-                              {group.shot.technique?.trim() && (
-                                <span className="ms-1 font-medium text-brand-600 dark:text-brand-400">
-                                  · {t("techniqueLabel")}:{" "}
-                                  {group.shot.technique}
-                                </span>
-                              )}
-                            </p>
-                          ) : (
-                            (scene.shots?.length ?? 0) > 0 && (
-                              <p className="mx-2 mt-1 mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">
-                                {t("otherAssets")}
-                              </p>
-                            )
-                          )}
-                          <ul className="flex flex-col">
-                            {group.items.map(({ asset, assetIndex }) => {
-                              const pick = bySlot.get(asset.id);
-                              const outdated =
-                                pick &&
-                                pick.assetDescription !== asset.description;
-                              // Editor text and plain-colour backgrounds: the edit makes them, nothing to pick.
-                              const text =
-                                isEditorText(asset) ||
-                                Boolean(solidBackdropColor(asset));
-                              const cover =
-                                ASSET_COVERS[text ? "text" : asset.type] ??
-                                ASSET_COVERS.image!;
-                              const CoverIcon = cover.Icon;
-                              const open = () =>
-                                setTarget({ scene, assetIndex, asset });
-                              return (
-                                <li
-                                  key={asset.id}
-                                  className="group flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-white dark:hover:bg-white/[0.04]"
-                                >
-                                  {/* Its cover: the picked picture, or what kind of thing is still needed. */}
-                                  <button
-                                    type="button"
-                                    disabled={text}
-                                    onClick={open}
-                                    title={
-                                      text
-                                        ? undefined
-                                        : t(pick ? "change" : "research.open")
-                                    }
-                                    className="relative size-14 shrink-0 cursor-pointer overflow-hidden rounded-lg shadow-theme-xs disabled:cursor-default"
-                                  >
-                                    {pick ? (
-                                      <CandidatePreview
-                                        candidate={pick.candidate}
-                                        compact
-                                        className="size-full"
-                                      />
-                                    ) : (
-                                      <span
-                                        className={cn(
-                                          "flex size-full items-center justify-center bg-linear-to-br text-white",
-                                          cover.gradient,
-                                          !text && "opacity-80",
-                                        )}
-                                      >
-                                        <CoverIcon className="size-5" />
-                                      </span>
-                                    )}
-                                    {!text && (
-                                      <span className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
-                                        <SearchIcon className="size-5" />
-                                      </span>
-                                    )}
-                                  </button>
-                                  <div className="min-w-0 flex-1">
-                                    {text && (
-                                      <p className="text-sm font-semibold whitespace-pre-line text-gray-800 dark:text-white/90">
-                                        {asset.text}
-                                      </p>
-                                    )}
-                                    <p
-                                      className={cn(
-                                        "line-clamp-2 text-sm text-gray-800 dark:text-white/90",
-                                        text &&
-                                          "text-xs text-gray-500 dark:text-gray-400",
-                                      )}
-                                      title={asset.description}
-                                    >
-                                      {asset.description}
-                                    </p>
-                                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                      <Badge
-                                        variant="light"
-                                        color="gray"
-                                        size="sm"
-                                      >
-                                        {tScript(`assetTypes.${asset.type}`)}
-                                      </Badge>
-                                      {text ? (
-                                        <Badge
-                                          variant="light"
-                                          color="success"
-                                          size="sm"
-                                        >
-                                          {t("editorText")}
-                                        </Badge>
-                                      ) : (
-                                        <Badge
-                                          variant="light"
-                                          color={
-                                            isRealPhoto(asset)
-                                              ? "primary"
-                                              : "info"
-                                          }
-                                          size="sm"
-                                        >
-                                          {isRealPhoto(asset)
-                                            ? t("realPhoto")
-                                            : t(`assetSources.${asset.source}`)}
-                                        </Badge>
-                                      )}
-                                      {asset.layer && (
-                                        <Badge
-                                          variant="light"
-                                          color={
-                                            asset.layer === "cutout"
-                                              ? "warning"
-                                              : "gray"
-                                          }
-                                          size="sm"
-                                        >
-                                          {t(`layerBadge.${asset.layer}`)}
-                                        </Badge>
-                                      )}
-                                      <span className="truncate text-xs text-gray-500 dark:text-gray-400">
-                                        {text
-                                          ? t("editorTextHint")
-                                          : pick
-                                            ? `${t(`sources.${pick.candidate.sourceKey}`, { defaultValue: pick.candidate.sourceKey })}${pick.candidate.attribution ? ` · ${pick.candidate.attribution}` : ""}`
-                                            : t("notPicked")}
-                                      </span>
-                                      {asset.sourceLock && (
-                                        <span
-                                          className="text-xs text-gray-400 dark:text-gray-500"
-                                          title={t("swap.pinned")}
-                                        >
-                                          ✋
-                                        </span>
-                                      )}
-                                      {outdated && (
-                                        <span className="text-xs text-amber-600 dark:text-amber-400">
-                                          {t("outdated")}
-                                        </span>
-                                      )}
-                                    </div>
-                                    {asset.placement && (
-                                      <p
-                                        className="mt-0.5 truncate text-xs text-gray-400 dark:text-gray-500"
-                                        title={asset.placement}
-                                      >
-                                        {t("placementLabel")}: {asset.placement}
-                                      </p>
-                                    )}
-                                  </div>
-                                  {!text && (
-                                    <div className="flex shrink-0 items-center gap-1">
-                                      {canSwapSource(asset) && (
-                                        <RowActionButton
-                                          label={t(
-                                            sourceOf(asset) === "real"
-                                              ? "swap.toDrawn"
-                                              : "swap.toReal",
-                                          )}
-                                          disabled={swapping === asset.id}
-                                          onClick={() =>
-                                            askSwap(
-                                              asset,
-                                              sourceOf(asset) === "real"
-                                                ? "drawn"
-                                                : "real",
-                                              Boolean(pick),
-                                            )
-                                          }
-                                        >
-                                          <ArrowLeftRightIcon className="size-5" />
-                                        </RowActionButton>
-                                      )}
-                                      <RowActionButton
-                                        label={t(
-                                          pick ? "change" : "research.open",
-                                        )}
-                                        active={!pick}
-                                        onClick={open}
-                                      >
-                                        <SearchIcon className="size-5" />
-                                      </RowActionButton>
-                                      {pick && (
-                                        <RowActionButton
-                                          label={t("remove")}
-                                          disabled={clearing === asset.id}
-                                          onClick={() => void clear(asset.id)}
-                                        >
-                                          <TrashBinIcon className="size-5" />
-                                        </RowActionButton>
-                                      )}
-                                    </div>
-                                  )}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
-            </section>
-          );
-        })}
-      </div>
+    <div>
+      <AssetsWorkspace
+        scenes={version.scenes}
+        bySlot={bySlot}
+        filled={filledSlots}
+        total={totalSlots}
+        filledOf={filledCountOf}
+        frameRatio={frameRatio}
+        onFrameRatio={setFrameRatio}
+        skills={imageSkills}
+        skillId={graphicsSkillId}
+        onSkill={setGraphicsSkillId}
+        onBatchPrompt={() => setBatchPromptOpen(true)}
+        onRestore={() => setRestoreOpen(true)}
+        onCheck={() => setCheckOpen(true)}
+        check={autoCheck}
+        realPanel={realPanel}
+        realBusy={applyingReal || autoPhotos !== null}
+        realMissing={
+          (realBackgrounds ? realMissing : 0) + (realItems ? itemsMissing : 0)
+        }
+        notes={[realNote, itemNote].filter((n): n is string => !!n)}
+        error={error}
+        legend={t("badgeLegendHint")}
+        onResearch={(scene, assetIndex, asset) =>
+          setTarget({ scene, assetIndex, asset })
+        }
+        onSwap={askSwap}
+        swapping={swapping}
+        onClear={(assetId) => void clear(assetId)}
+        clearing={clearing}
+      />
 
       <ResearchSheet
         target={target}
@@ -1569,6 +968,7 @@ export default function AssetsStep({
         frameRatio={frameRatio}
         selections={selections}
         versionId={version.id}
+        hasSharedPlan={Boolean(version.visualPlan)}
         onScenesChanged={setVersion}
         onImported={reloadSelections}
         onPicturesImported={() => void checkAfterImport()}
@@ -1593,6 +993,7 @@ export default function AssetsStep({
         onOpenChange={setCheckOpen}
         videoId={videoId}
         picksVersion={selections}
+        running={autoCheck?.running ?? false}
         onRewrite={rewriteChecked}
         onRosterChanged={() => void reloadVersion()}
       />

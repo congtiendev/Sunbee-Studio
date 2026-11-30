@@ -1,3 +1,4 @@
+import { MOOD_TEMPERATURE, voiceText } from "../../../../shared/voice-delivery.js";
 import { getVoiceEngineBaseUrl } from "../engine-process.js";
 import type { VoiceProvider, VoiceSynthesisRequest } from "./types.js";
 
@@ -22,7 +23,9 @@ export function createLocalVoiceEngine(): VoiceProvider {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          text: req.text,
+          // Every reading goes through the cue algorithm: other [notes] would be read out loud, "haizz" spelled out.
+          text: voiceText(req.text, req.cues),
+          ...(req.mood ? { temperature: MOOD_TEMPERATURE[req.mood] } : {}),
           sample_path: req.sampleAudioPath,
           preset_voice_id: req.presetVoiceId,
           language: req.language ?? "vi",

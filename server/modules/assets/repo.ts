@@ -126,6 +126,18 @@ export function getLibraryAsset(
   return rowToAsset(row);
 }
 
+/** The caller's library items of one file, newest first (an edit's own item, or the item a picture came from). */
+export function libraryAssetsOfFile(
+  userId: string,
+  isAdmin: boolean,
+  fileId: string,
+): LibraryAsset[] {
+  const rows = getDb()
+    .prepare(`${ASSET_SELECT} WHERE a.file_id = ? ORDER BY a.created_at DESC`)
+    .all(fileId) as AssetRow[];
+  return rows.filter((row) => isAdmin || row.user_id === userId).map(rowToAsset);
+}
+
 export function updateLibraryAsset(
   userId: string,
   isAdmin: boolean,

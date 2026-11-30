@@ -1,5 +1,3 @@
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +6,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import AiSettingsFields from "@/components/shared/ai-settings-fields";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { ImageEditorDialog } from "@/components/shared/image-editor-dialog";
 import type { ImageToolsTarget } from "@shared/image-tools";
@@ -21,7 +18,6 @@ import {
 } from "@/components/ui/input-group";
 import { Progress } from "@/components/ui/progress-bar";
 import { Spinner } from "@/components/ui/spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useLocale, useTranslations } from "@/i18n";
 import {
@@ -63,7 +59,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { carry, fly, isVisible, reducedMotion } from "../script/fly-chip";
+import { LiveCursors, crewSize, type LiveAgent } from "../script/live-cursors";
 import BatchImageImport from "./batch-image-import";
+import { DarkAiSettings } from "./dark-ai-settings";
+import { DarkPopover } from "./dark-popover";
+import { PromptRunPanel, type RunLogEntry } from "./prompt-run-panel";
 import RestorePicksDialog from "./restore-picks-dialog";
 import {
   LessonProposalDialog,
@@ -93,11 +94,18 @@ import {
 import { keyOutBackground } from "./key-out-background";
 import { trimToSubject } from "./trim-image";
 import { describeShotForAi, shotOf } from "@shared/shots";
+import {
+  needsThumbnail,
+  shotPictures,
+  shotThumbnailId,
+  thumbnailDescription,
+} from "@shared/shot-thumbnail";
 import type { EditReviewPictureNote } from "@shared/edit-plan";
 import { RENDER_DIMENSIONS } from "@shared/frame-ratio";
 import { isEditorText, isRealPhoto, needsImage } from "@shared/types";
 import { firstSceneToDo } from "@shared/scene-progress";
 import {
+  ANALYZE_MODELS,
   defaultModelFor,
   type AnalyzeProvider,
 } from "@shared/script-cost-estimate";
@@ -128,6 +136,11 @@ interface PromptGroup {
   shotTotal?: number;
   /** The recurring sets it shows (`RequiredAsset.sets`), from every slot. */
   sets: string[];
+  /**
+   * The SCENE THUMBNAIL of a shot (`@shared/shot-thumbnail`): one whole picture of the shot drawn first, the shot's other
+   * pictures drawn to match it. Its one slot is the thumbnail's id (`assetIndex` -1: not one of the scene's pictures).
+   */
+  thumbnail?: boolean;
 }
 
 interface SavedPrompt {
@@ -154,7 +167,54 @@ function groupRequiredAssets(
           (a.asset.shot ?? Infinity) - (b.asset.shot ?? Infinity) ||
           a.assetIndex - b.assetIndex,
       );
+    // Each shot made of two or more pictures gets its scene thumbnail first, ahead of its pictures (its code comes
+    // first too: "assign in order" on import follows the making order).
+    const thumbnailDone = new Set<number>();
+    const addThumbnail = (shotOrder: number | undefined) => {
+      const shot = shotOf(scene, shotOrder);
+      if (!shot || thumbnailDone.has(shot.order)) return;
+      thumbnailDone.add(shot.order);
+      if (!needsThumbnail(scene, shot)) return;
+      const description = thumbnailDescription(scene, shot);
+      const normalized = description.trim().toLowerCase();
+      if (byNormalized.has(normalized)) return;
+      const pictures = shotPictures(scene, shot);
+      const named = new Set(
+        pictures.flatMap((a) =>
+          namedIn(a.description.toLowerCase(), [
+            ...characterRoster.map((c) => c.name),
+            ...objectRoster.map((o) => o.name),
+          ]),
+        ),
+      );
+      const entries = [
+        ...characterRoster.filter((c) => named.has(c.name)),
+        ...objectRoster.filter((o) => named.has(o.name)),
+      ];
+      counter += 1;
+      byNormalized.set(normalized, {
+        key: `p${counter}`,
+        description,
+        category: "background",
+        sceneContext: sceneContextOf(scene, characterRoster, objectRoster),
+        slots: [
+          {
+            sceneIndex: scene.index,
+            assetIndex: -1,
+            assetId: shotThumbnailId(scene, shot),
+          },
+        ],
+        entries,
+        layer: "scene",
+        layerChosen: true,
+        shot,
+        shotTotal: scene.shots?.length,
+        sets: [],
+        thumbnail: true,
+      });
+    };
     inShotOrder.forEach(({ asset, assetIndex }) => {
+      addThumbnail(asset.shot);
       // Prompts are for pictures to generate: not editor text (CapCut writes it), not real photos (researched).
       if (!needsImage(asset) || isRealPhoto(asset)) return;
       const normalized = asset.description.trim().toLowerCase();
@@ -296,40 +356,69 @@ const CHUNK_SIZE = 20;
 const PROMPTS_PER_REQUEST = 3;
 /** Scenes per client request when planning shots & layers — matches the server's own AI-call batching, for smooth progress. */
 
-/** Numbered step of the workflow panel: ① range → ② prompts → ③ import. */
+/** The time now (outside render: rounds of a run are stamped with it). */
+const nowMs = () => Date.now();
+
+/** The dark workspace's panels (as in steps 1–3). */
+const WS_PANEL =
+  "flex min-h-0 flex-col overflow-hidden rounded-lg border border-[#2E2E2E] bg-[#1B1B1B]";
+const WS_HEAD =
+  "flex h-10 shrink-0 items-center gap-2 border-b border-[#2E2E2E] px-3 text-[11px] font-semibold tracking-wide text-[#8A8A8A] uppercase";
+const RUNNING_BAR =
+  "h-0.5 shrink-0 animate-shimmer bg-[linear-gradient(90deg,transparent,#4BA3FF,transparent)] bg-[length:45%_100%] bg-no-repeat";
+
+/** Numbered step of the workflow column, drawn as a timeline: ① range → ② prompts → ③ pack → ④ import. */
 function WorkflowStep({
   number,
   title,
   done = false,
+  active = false,
+  collapsed = false,
   action,
   children,
 }: {
   number: number;
   title: string;
   done?: boolean;
+  /** The step to do now: its number lit. */
+  active?: boolean;
+  /** Another step runs: this one shows its title only. */
+  collapsed?: boolean;
   /** Small control at the end of the step's title row. */
   action?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-3">
-      <div className="flex items-center gap-2">
-        <span
+    <section
+      className={cn(
+        "relative ps-9 transition-opacity duration-300 before:absolute before:start-[11px] before:top-7 before:bottom-1 before:w-px before:bg-[#2E2E2E] last:pb-1 last:before:hidden",
+        collapsed ? "pb-4 opacity-45" : "pb-6",
+      )}
+    >
+      <span
+        className={cn(
+          "absolute start-0 top-0 flex size-6 items-center justify-center rounded-full text-[11px] font-semibold ring-4 ring-[#1B1B1B] transition-colors",
+          done
+            ? "bg-[#3FB950] text-white"
+            : active
+              ? "bg-[#2D8CEB] text-white shadow-[0_0_14px_rgba(45,140,235,0.45)]"
+              : "bg-[#2A2A2A] text-[#B5B5B5]",
+        )}
+      >
+        {done ? <CheckIcon className="size-3.5" /> : number}
+      </span>
+      <div className="flex min-h-6 items-center gap-2">
+        <h3
           className={cn(
-            "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-            done
-              ? "bg-green-500/15 text-green-600 dark:text-green-400"
-              : "bg-gray-100 text-gray-600 dark:bg-white/[0.06] dark:text-gray-300",
+            "text-[13px] font-semibold",
+            done || active ? "text-[#F2F2F2]" : "text-[#B5B5B5]",
           )}
         >
-          {done ? <CheckIcon className="size-3" /> : number}
-        </span>
-        <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
           {title}
         </h3>
         {action && <div className="ms-auto">{action}</div>}
       </div>
-      <div className="space-y-3">{children}</div>
+      {!collapsed && <div className="mt-2.5 space-y-2.5">{children}</div>}
     </section>
   );
 }
@@ -351,6 +440,11 @@ interface BatchPromptDialogProps {
   selections: SceneResource[];
   /** The analyzed version `scenes` come from — the one shots get planned into. */
   versionId: string;
+  /**
+   * The version already has its plan of pictures shared across scenes (`visualPlan`): shot planning need not wait for
+   * a first call to make it, every chunk can start at once.
+   */
+  hasSharedPlan?: boolean;
   /** The video's character sheet images (≤ 20 characters each; null = not made yet), in order. */
   /** Opened from step 3's review: rewrite the prompts of the pictures it sent back and download their pack at once. */
   autoReviewPack?: boolean;
@@ -371,8 +465,26 @@ interface BatchPromptDialogProps {
   onPlanned?: (version: ScriptAnalysisRecord) => void;
 }
 
+/** A picture of an import under way, as the queue shows it. */
+interface ImportItem {
+  key: string;
+  url: string;
+  state: "waiting" | "working" | "done" | "error";
+}
+
+/** The team over the prompt dialog, for the finale: the one who plans the shots, the ones who write the prompts. */
+const PROMPT_TEAM = [
+  { name: "Importer", member: 4 },
+  { name: "Planner", member: 2 },
+  { name: "Writer 1", member: 5 },
+  { name: "Writer 2", member: 6 },
+  { name: "Writer 3", member: 7 },
+];
+
 /** Scenes per shot-planning call (the server plans them as one focused batch). */
 const PLAN_SHOTS_SCENES = 4;
+/** Shot-planning calls running at once after the first one (the queue's workers answer them side by side). */
+const PLAN_SHOTS_PARALLEL = 3;
 
 export default function BatchPromptDialog({
   open,
@@ -386,6 +498,7 @@ export default function BatchPromptDialog({
   frameRatio,
   selections,
   versionId,
+  hasSharedPlan = false,
   onScenesChanged,
   onImported,
   onPicturesImported,
@@ -617,6 +730,86 @@ export default function BatchPromptDialog({
     to: number;
   } | null>(null);
   const [packing, setPacking] = useState(false);
+  // What the AI works on right now, for the cursors over the dialog: the scenes of a shot-planning run, the pictures
+  // whose prompts are being written; and the team's finale once a run has written its prompts.
+  const [planIndices, setPlanIndices] = useState<number[] | null>(null);
+  const [planDone, setPlanDone] = useState(0);
+  const [writingKeys, setWritingKeys] = useState<string[]>([]);
+  const [finale, setFinale] = useState<string | null>(null);
+  // An import under way: the pictures to set, in order — each lifted off the queue by the Importer, carried to its box
+  // (the list shows its tab and scrolls to it) and set down while the app trims, keys out and saves it.
+  const [importQueue, setImportQueue] = useState<ImportItem[]>([]);
+  const importRef = useRef<ImportItem[]>([]);
+  const importActive = useRef(false);
+  /** An import's pictures are checked once its finale is over. */
+  const checkAfterFinale = useRef(false);
+  // Closed before the finale ended: the check still runs.
+  useEffect(() => {
+    if (open || !checkAfterFinale.current) return;
+    checkAfterFinale.current = false;
+    onPicturesImported?.();
+  }, [open, onPicturesImported]);
+  const setQueue = (next: ImportItem[]) => {
+    importRef.current = next;
+    setImportQueue(next);
+  };
+  const markImport = (key: string, state: ImportItem["state"]) =>
+    setQueue(
+      importRef.current.map((item) =>
+        item.key === key && item.state !== "done" ? { ...item, state } : item,
+      ),
+    );
+  const startImport = (items: { key: string; file: File }[]) => {
+    importRef.current.forEach((item) => URL.revokeObjectURL(item.url));
+    importActive.current = items.length > 0;
+    setFinale(null);
+    setQueue(
+      items.map(({ key, file }) => ({
+        key,
+        url: URL.createObjectURL(file),
+        state: "waiting",
+      })),
+    );
+  };
+  const endImport = () => {
+    importActive.current = false;
+    const done = importRef.current.filter(
+      (item) => item.state === "done",
+    ).length;
+    // The step checks the new pictures against their words once the whole import is in (not after its first picture:
+    // the check's results would open over the import still running) — after the team's finale, which it would cover.
+    if (done > 0 && !reducedMotion()) {
+      checkAfterFinale.current = true;
+      setFinale(t("live.importFinale", { count: done }));
+    } else if (done > 0) onPicturesImported?.();
+    const ended = importRef.current;
+    window.setTimeout(() => {
+      if (importRef.current !== ended) return;
+      ended.forEach((item) => URL.revokeObjectURL(item.url));
+      setQueue([]);
+    }, 1400);
+  };
+
+  // The run's log for the workflow column: each round of planning or writing as it starts and ends.
+  const [runLog, setRunLog] = useState<RunLogEntry[]>([]);
+  const [runStart, setRunStart] = useState<number | null>(null);
+  const [writeProgress, setWriteProgress] = useState({ done: 0, total: 0 });
+  const logSeq = useRef(0);
+  /** A shot-planning run hands over to its prompt writing: the same run, the same log. */
+  const runGoesOn = useRef(false);
+  const logStart = (text: string) => {
+    const id = ++logSeq.current;
+    setRunLog((log) => [...log, { id, text, state: "working", at: nowMs() }]);
+    return id;
+  };
+  const logEnd = (id: number, state: "done" | "error", detail?: string) =>
+    setRunLog((log) =>
+      log.map((e) =>
+        e.id === id
+          ? { ...e, state, ...(detail ? { detail } : {}), doneAt: nowMs() }
+          : e,
+      ),
+    );
   /** A shot-planning run ended before its last scene: where it stopped and how many are left. */
   const [planNote, setPlanNote] = useState<string | null>(null);
   /** "Stop" was pressed once while planning: the next press stops. */
@@ -916,6 +1109,23 @@ export default function BatchPromptDialog({
     };
   };
 
+  /** A picture of a shot that has a scene thumbnail: the thumbnail's code (the picture is drawn to match it). */
+  const thumbnailKeyOf = (g: PromptGroup): string | undefined => {
+    if (g.thumbnail) return undefined;
+    for (const slot of g.slots) {
+      const scene = scenes.find((s) => s.index === slot.sceneIndex);
+      const own = scene?.requiredAssets[slot.assetIndex];
+      const shot = scene && shotOf(scene, own?.shot);
+      if (!scene || !shot || !needsThumbnail(scene, shot)) continue;
+      const id = shotThumbnailId(scene, shot);
+      const key = groups.find(
+        (x) => x.thumbnail && x.slots.some((sl) => sl.assetId === id),
+      )?.key;
+      if (key) return key;
+    }
+    return undefined;
+  };
+
   /** Each set's reference picture (the one that shows the set) and where it comes in the making order. */
   const { setReference, orderOf } = useMemo(() => {
     const pictures = picturesInOrder(scenes);
@@ -975,8 +1185,17 @@ export default function BatchPromptDialog({
         : list.filter((g) => !promptReady(g));
     if (pending.length === 0) return writtenAll;
     setGenerating(true);
+    setFinale(null);
     setError(null);
     stopRef.current = false;
+    let failed = false;
+    if (!runGoesOn.current) {
+      setRunLog([]);
+      setRunStart(nowMs());
+    }
+    runGoesOn.current = false;
+    setWriteProgress({ done: 0, total: pending.length });
+    let round = 0;
     try {
       for (
         let i = 0;
@@ -984,6 +1203,12 @@ export default function BatchPromptDialog({
         i += PROMPTS_PER_REQUEST
       ) {
         const batch = pending.slice(i, i + PROMPTS_PER_REQUEST);
+        // The writers go to these pictures (the list shows their tab).
+        setWritingKeys(batch.map((g) => g.key));
+        setTab(batch[0]!.category);
+        round = logStart(
+          t("live.logWriting", { keys: batch.map((g) => g.key).join(", ") }),
+        );
         const items = await Promise.all(
           batch.map(async (g) => ({
             key: g.key,
@@ -991,6 +1216,7 @@ export default function BatchPromptDialog({
             sceneContext: g.sceneContext,
             characterImages: await characterImagesFor(g.entries),
             layer: g.layerChosen ? g.layer : undefined,
+            ...(g.thumbnail ? { thumbnail: true } : {}),
             placement: g.placement,
             shot: g.shot ? describeShotForAi(g.shot, g.shotTotal) : undefined,
             overlays: overlaysOf(g),
@@ -1027,6 +1253,8 @@ export default function BatchPromptDialog({
           results.map((r) => [r.key, { prompt: r.prompt, layer: r.layer }]),
         );
         for (const [key, written] of byKey) writtenAll.set(key, written);
+        logEnd(round, "done", t("live.logWritten", { count: byKey.size }));
+        setWriteProgress((p) => ({ ...p, done: p.done + batch.length }));
         setGroups((prev) =>
           prev.map((g) => {
             const written = byKey.get(g.key);
@@ -1050,12 +1278,17 @@ export default function BatchPromptDialog({
         });
       }
     } catch (err) {
+      failed = true;
+      if (round) logEnd(round, "error");
       setError(errorMessage(err));
       // A request cut short still saved what it wrote before failing — show those.
       await loadSavedPrompts().catch(() => {});
     } finally {
       setGenerating(false);
+      setWritingKeys([]);
     }
+    if (!failed && !stopRef.current && writtenAll.size > 0 && !reducedMotion())
+      setFinale(t("live.finale"));
     return writtenAll;
   };
 
@@ -1072,41 +1305,100 @@ export default function BatchPromptDialog({
     setPlanNote(null);
     stopRef.current = false;
     setStopAsked(false);
-    let latest: ScriptAnalysisRecord | null = null;
+    // Set inside the chunks' calls (a closure), so the type is widened by hand.
+    let latest = null as ScriptAnalysisRecord | null;
     /** Scenes planned so far in this run. */
     let planned = 0;
-    try {
-      for (
-        let i = 0;
-        i < indices.length && !stopRef.current;
-        i += PLAN_SHOTS_SCENES
-      ) {
-        const chunk = indices.slice(i, i + PLAN_SHOTS_SCENES);
-        setPlanning({
-          done: i,
-          total: indices.length,
-          from: chunk[0]!,
-          to: chunk.at(-1)!,
-        });
+    setPlanIndices(indices);
+    setPlanDone(0);
+    setFinale(null);
+    setRunLog([]);
+    setRunStart(nowMs());
+    // Chunks of even size, at most PLAN_SHOTS_SCENES each (5 scenes: 3 + 2, not 4 + 1 — the last one alone made a
+    // second wait as long as the first, 30/11/2026).
+    const count = Math.ceil(indices.length / PLAN_SHOTS_SCENES);
+    const size = Math.ceil(indices.length / Math.max(1, count));
+    const chunks: number[][] = [];
+    for (let i = 0; i < indices.length; i += size)
+      chunks.push(indices.slice(i, i + size));
+    // The first chunk goes alone only when it makes the plan of shared pictures (a fresh run, or none yet).
+    const firstAlone = fresh || !hasSharedPlan;
+    /** Plans one chunk; the first one of a fresh run also rebuilds the shared pictures. */
+    const planChunk = async (chunk: number[], first: boolean) => {
+      setPlanning({
+        done: planned,
+        total: indices.length,
+        from: chunk[0]!,
+        to: chunk.at(-1)!,
+      });
+      const round = logStart(
+        t("live.logPlanning", { from: chunk[0]!, to: chunk.at(-1)! }),
+      );
+      try {
         const res = await apiClient.script.planShots({
           videoId,
           versionId,
           fromScene: chunk[0]!,
           toScene: chunk.at(-1)!,
           ...(fresh
-            ? { fresh: true, ...(i === 0 ? { rebuildShared: true } : {}) }
+            ? { fresh: true, ...(first ? { rebuildShared: true } : {}) }
             : {}),
         });
+        // The call that ends last holds every chunk written so far (each one writes into the version as it is then).
         latest = res.version;
         planned += chunk.length;
+        const mine = res.version.scenes.filter((x) => chunk.includes(x.index));
+        logEnd(
+          round,
+          "done",
+          t("live.logPlanned", {
+            shots: mine.reduce((sum, x) => sum + (x.shots?.length ?? 0), 0),
+            pictures: mine.reduce((sum, x) => sum + x.requiredAssets.length, 0),
+          }),
+        );
+        setPlanDone(planned);
         onScenesChanged(res.version);
+      } catch (err) {
+        logEnd(round, "error");
+        throw err;
       }
+    };
+    try {
+      // The first chunk alone (it reads the whole breakdown once for the pictures shared across scenes), then the
+      // others PLAN_SHOTS_PARALLEL at a time (30/11/2026: one chunk after another took an hour through the AI queue,
+      // where several workers answer at once). Each call writes only its own scenes, so they don't undo each other.
+      let next = 0;
+      if (firstAlone && chunks.length > 0 && !stopRef.current) {
+        await planChunk(chunks[0]!, true);
+        next = 1;
+      }
+      const worker = async () => {
+        while (!stopRef.current && next < chunks.length) {
+          const chunk = chunks[next++]!;
+          await planChunk(chunk, false);
+        }
+      };
+      await Promise.all(
+        Array.from(
+          { length: Math.min(PLAN_SHOTS_PARALLEL, chunks.length - next) },
+          () =>
+            worker().catch((err: unknown) => {
+              // One chunk failed: the others stop taking new chunks, and the error shows.
+              stopRef.current = true;
+              throw err;
+            }),
+        ),
+      );
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setPlanning(null);
       setStopAsked(false);
     }
+    // The last scenes planned fly to the count before the board goes.
+    if (planned > 0 && !reducedMotion())
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    setPlanIndices(null);
     // Ended before the last scene (stopped, or an error): say where, so a run cut short is never taken for a whole one.
     if (planned < indices.length)
       setPlanNote(
@@ -1116,6 +1408,7 @@ export default function BatchPromptDialog({
         }),
       );
     if (!latest || stopRef.current) return;
+    runGoesOn.current = true;
     onImported();
     onPlanned?.(latest);
     // The prompts are written once the new scenes have been handed down (this call still sees the old ones: their
@@ -1249,12 +1542,12 @@ export default function BatchPromptDialog({
   const packGroups = orderedGroups.filter(
     (group) => !imported.has(group.key) || redo.has(group.key),
   );
-  const packReady =
-    packGroups.length > 0 && packGroups.every(promptReady);
+  const packReady = packGroups.length > 0 && packGroups.every(promptReady);
   const packInput = (
     characterImages: PackInput["characterImages"] = [],
     setImages: PackInput["setImages"] = [],
     list: PromptGroup[] = packGroups,
+    thumbnailImages: PackInput["thumbnailImages"] = [],
   ): PackInput => ({
     // Up to the video's last scene (a range typed as 1–100 holds the same scenes as 1–11, and the codes count the same).
     range: {
@@ -1279,6 +1572,8 @@ export default function BatchPromptDialog({
       shotTotal: group.shotTotal,
       sets: group.sets,
       backdropKey: backdropOf(group).key,
+      ...(group.thumbnail ? { thumbnail: true } : {}),
+      ...(thumbnailKeyOf(group) ? { thumbnailKey: thumbnailKeyOf(group) } : {}),
     })),
     skill: graphicsSkill,
     styleImages: referenceImages,
@@ -1286,7 +1581,38 @@ export default function BatchPromptDialog({
     setImages,
     instructionsOverride: instructionsOverride ?? undefined,
     styleAnchor: styleAnchorOf(graphicsSkill?.graphicsStyle),
+    ...(thumbnailImages.length ? { thumbnailImages } : {}),
   });
+
+  /**
+   * Scene thumbnails made before this pack whose shots' pictures are in it: attached as `anh-mau-<code>`, so those
+   * pictures are drawn to match the very thumbnail (a pack of pictures to make again holds no thumbnail of its own).
+   */
+  const thumbnailPicks = (
+    list: PromptGroup[] = packGroups,
+  ): { key: string; url: string }[] => {
+    const inPack = new Set(list.map((g) => g.key));
+    const keys = [
+      ...new Set(
+        list.map(thumbnailKeyOf).filter((k): k is string => Boolean(k)),
+      ),
+    ].filter((key) => !inPack.has(key));
+    return keys.flatMap((key) => {
+      const url = imported.get(key);
+      return url ? [{ key, url }] : [];
+    });
+  };
+  const thumbnailImagesFor = async (
+    list: PromptGroup[] = packGroups,
+  ): Promise<NonNullable<PackInput["thumbnailImages"]>> =>
+    Promise.all(
+      thumbnailPicks(list).map(async ({ key, url }) => ({
+        key,
+        dataUrl: await fetch(url)
+          .then((res) => res.blob())
+          .then(blobToDataUrl),
+      })),
+    );
 
   /**
    * The sets this pack draws again whose reference was already made (an imported picture outside the pack,
@@ -1357,7 +1683,12 @@ export default function BatchPromptDialog({
           dataUrl: c.image,
         }),
       );
-      const input = packInput(characterImages, await setImagesFor(list), list);
+      const input = packInput(
+        characterImages,
+        await setImagesFor(list),
+        list,
+        await thumbnailImagesFor(list),
+      );
       const url = URL.createObjectURL(await buildPackZip(input));
       const a = document.createElement("a");
       a.href = url;
@@ -1525,6 +1856,8 @@ export default function BatchPromptDialog({
               fromScene: chunk[0]!,
               toScene: chunk.at(-1)!,
               fresh: true,
+              // Asked from the box of problems: Sonnet is enough to plan a scene again.
+              lightModel: true,
             });
             latest = res.version;
             onScenesChanged(res.version);
@@ -1644,7 +1977,62 @@ export default function BatchPromptDialog({
     };
   };
 
+  /** Sets a picture — during an import, carried into its box at the same time (the work does not wait for it). */
   const assignImage = async (
+    key: string,
+    file: File,
+    options: Parameters<typeof assignImageNow>[2] = {},
+  ) => {
+    const item = importActive.current
+      ? importRef.current.find((x) => x.key === key && x.state === "waiting")
+      : undefined;
+    if (!item) return assignImageNow(key, file, options);
+    markImport(key, "working");
+    const group = (options.list ?? groups).find((g) => g.key === key);
+    if (group && !options.list) setTab(group.category);
+    try {
+      await Promise.all([
+        assignImageNow(key, file, options),
+        carryInto(key, item.url),
+      ]);
+      markImport(key, "done");
+    } catch (err) {
+      markImport(key, "error");
+      throw err;
+    }
+  };
+
+  /** The Importer's move: the list shows the box, then the picture flies from the queue into it. */
+  const carryInto = async (key: string, url: string) => {
+    if (reducedMotion()) return;
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    const layer = flights.current;
+    const root = layer?.parentElement;
+    if (!layer || !root) return;
+    const box = root.querySelector(`[data-cover="${key}"]`);
+    const scroller = box?.closest("[data-scroll]");
+    if (box && scroller) {
+      const delta =
+        box.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        scroller.clientHeight * 0.35;
+      if (Math.abs(delta) > 8) {
+        scroller.scrollBy({ top: delta, behavior: "smooth" });
+        await new Promise((resolve) => setTimeout(resolve, 380));
+      }
+    }
+    await carry(
+      layer,
+      root.querySelector(`[data-import-thumb="${key}"]`),
+      box ?? root.querySelector("[data-live=import-tray]"),
+      url,
+      key,
+    );
+  };
+
+  const assignImageNow = async (
     key: string,
     file: File,
     options: {
@@ -1711,7 +2099,10 @@ export default function BatchPromptDialog({
   const roleByScene = new Map(scenes.map((s) => [s.index, s.narrativeRole]));
 
   const renderGroup = (group: PromptGroup) => {
-    const image = imported.get(group.key);
+    const importing = importQueue.find(
+      (item) => item.key === group.key && item.state !== "waiting",
+    );
+    const image = importing ? importing.url : imported.get(group.key);
     const toRedo = redo.has(group.key);
     const status = t(
       image
@@ -1725,11 +2116,38 @@ export default function BatchPromptDialog({
     return (
       <div
         key={group.key}
-        className="group flex items-start gap-4 rounded-xl px-3 py-3 transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.04]"
+        data-prompt-row={group.key}
+        className={cn(
+          "group flex items-start gap-4 rounded-lg border border-transparent px-3 py-3 transition-[background-color,border-color,box-shadow] duration-500 hover:border-[#2E2E2E] hover:bg-[#202020]",
+          writingKeys.includes(group.key) &&
+            "bg-brand-500/[0.06] shadow-[inset_0_0_0_1px_rgba(45,140,235,0.45),0_0_22px_rgba(45,140,235,0.12)] dark:bg-brand-500/[0.08]",
+        )}
       >
         {/* Its cover: the image it already has, or its code on its scene's colour. */}
         <div className="flex w-14 shrink-0 flex-col items-center gap-1">
-          <span className="relative block">
+          <span
+            className={cn(
+              "relative block rounded-lg transition-shadow duration-500",
+              importing?.state === "working" &&
+                "shadow-[0_0_0_2px_#2D8CEB,0_0_18px_rgba(45,140,235,0.45)]",
+              importing?.state === "done" && "shadow-[0_0_0_2px_#3FB950]",
+            )}
+            data-cover={group.key}
+            {...(importing?.state === "working"
+              ? { "data-import-current": "" }
+              : {})}
+          >
+            {importing?.state === "working" && (
+              <span className="absolute inset-0 z-10 flex items-center justify-center overflow-hidden rounded-lg bg-black/45">
+                <span className="absolute inset-0 animate-shimmer bg-[linear-gradient(110deg,transparent_30%,rgba(75,163,255,0.35)_50%,transparent_70%)] bg-[length:250%_100%]" />
+                <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              </span>
+            )}
+            {importing?.state === "done" && (
+              <span className="absolute -start-1.5 -bottom-1.5 z-10 flex size-5 animate-in items-center justify-center rounded-full bg-[#3FB950] text-white ring-2 ring-[#1B1B1B] duration-300 zoom-in-0">
+                <CheckIcon className="size-3" />
+              </span>
+            )}
             {image ? (
               <span className="relative block size-14 overflow-hidden rounded-lg shadow-theme-xs">
                 {/* object-contain: a cropped cutout shows whole, so a bad crop is visible. */}
@@ -1805,7 +2223,17 @@ export default function BatchPromptDialog({
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1 pt-0.5">
-              <p className="max-w-5xl text-sm leading-relaxed font-medium text-gray-800 dark:text-white/90">
+              {group.thumbnail && (
+                <span className="mb-1 inline-flex items-center rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
+                  {t("thumbnailBadge")}
+                </span>
+              )}
+              <p
+                className={cn(
+                  "max-w-5xl text-sm leading-relaxed font-medium text-gray-800 dark:text-white/90",
+                  group.thumbnail && "whitespace-pre-line",
+                )}
+              >
                 {group.description}
               </p>
               <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
@@ -1857,26 +2285,32 @@ export default function BatchPromptDialog({
 
           {/* Whole frame vs transparent cutout (anything that moves on its own). */}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {(["scene", "cutout"] as const).map((layer) => (
-              <button
-                key={layer}
-                type="button"
-                disabled={generating}
-                title={t(`layerHint.${layer}`)}
-                aria-pressed={group.layer === layer}
-                onClick={() => chooseLayer(group.key, layer)}
-                className={cn(
-                  "flex h-7 cursor-pointer items-center rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-default disabled:opacity-50",
-                  group.layer === layer
-                    ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
-                    : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]",
-                )}
-              >
-                {layer === "scene"
-                  ? t("layer.scene", { ratio: frameRatio })
-                  : t("layer.cutout")}
-              </button>
-            ))}
+            {group.thumbnail && (
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {t("thumbnailHint")}
+              </span>
+            )}
+            {!group.thumbnail &&
+              (["scene", "cutout"] as const).map((layer) => (
+                <button
+                  key={layer}
+                  type="button"
+                  disabled={generating}
+                  title={t(`layerHint.${layer}`)}
+                  aria-pressed={group.layer === layer}
+                  onClick={() => chooseLayer(group.key, layer)}
+                  className={cn(
+                    "flex h-7 cursor-pointer items-center rounded-full px-3 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-default disabled:opacity-50",
+                    group.layer === layer
+                      ? "bg-gray-900 text-white dark:bg-white dark:text-gray-900"
+                      : "bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]",
+                  )}
+                >
+                  {layer === "scene"
+                    ? t("layer.scene", { ratio: frameRatio })
+                    : t("layer.cutout")}
+                </button>
+              ))}
             {!group.layer && (
               <span className="text-xs text-gray-400 dark:text-gray-500">
                 {t("layerAuto")}
@@ -1893,6 +2327,19 @@ export default function BatchPromptDialog({
             )}
           </div>
 
+          {/* Being written now: where the prompt will be, the writer's cursor on it. */}
+          {writingKeys.includes(group.key) && (
+            <div
+              data-live="prompt-slot"
+              className="relative mt-2 overflow-hidden rounded-2xl bg-gray-50 px-3.5 py-2.5 dark:bg-white/[0.04]"
+            >
+              <div className="absolute inset-x-0 top-0 h-0.5 animate-shimmer bg-[linear-gradient(90deg,transparent,#4BA3FF,transparent)] bg-[length:45%_100%] bg-no-repeat" />
+              <p className="font-mono flex items-center gap-2 text-xs text-brand-600 dark:text-brand-300">
+                <span className="inline-block h-[1.05em] w-[2px] animate-caret-blink bg-brand-500" />
+                {t("live.writing")}
+              </p>
+            </div>
+          )}
           {group.prompt && editing?.key === group.key ? (
             <div className="mt-2 space-y-2">
               <Textarea
@@ -1933,7 +2380,10 @@ export default function BatchPromptDialog({
             </div>
           ) : (
             group.prompt && (
-              <div className="mt-2 rounded-2xl bg-gray-50 px-3.5 py-2.5 transition-colors group-hover:bg-white dark:bg-white/[0.04] dark:group-hover:bg-white/[0.04]">
+              <div
+                key={group.promptUpdatedAt ?? "prompt"}
+                className="mt-2 animate-in rounded-2xl bg-gray-50 px-3.5 py-2.5 transition-colors duration-500 fade-in-0 slide-in-from-top-1 group-hover:bg-white dark:bg-white/[0.04] dark:group-hover:bg-white/[0.04]"
+              >
                 <p
                   className={cn(
                     "font-mono text-xs text-gray-600 dark:text-gray-400",
@@ -1991,48 +2441,241 @@ export default function BatchPromptDialog({
 
   const renderList = (list: PromptGroup[]) =>
     list.length > 0 ? (
-      <div className="flex flex-col gap-1">{list.map(renderGroup)}</div>
+      <div className="flex flex-col gap-1.5">{list.map(renderGroup)}</div>
     ) : (
       <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
         {t("emptyTab")}
       </p>
     );
 
+  /** The scenes of the range stand in for the list while shots are planned, or before any are. */
+  const showBoard =
+    planIndices !== null || (groups.length === 0 && unplanned.length > 0);
+
+  // ---- The team at work over the dialog — only what really runs now: the Planner on the scenes being planned, a
+  // Writer on each picture whose prompt is being written. Each scene planned and each prompt written flies to its count.
+  const flights = useRef<HTMLDivElement>(null);
+  const liveAgents: LiveAgent[] = [];
+  // What a cursor glances at while it waits for the AI (see `LiveAgent.roam`): the scenes and pictures on screen, the
+  // counters, the status line. Planning a range again keeps the prompt list on the right and only a stop button on the
+  // left, so the Planner also stands on those when there is no scene card being planned.
+  const glanceAt = [
+    "[data-plan-scene]",
+    "[data-prompt-row]",
+    "[data-live=prompt-count]",
+    "[data-live=status-line]",
+  ];
+  if (planning) {
+    liveAgents.push({
+      id: "plan",
+      name: "Planner",
+      member: 2,
+      targets: [
+        "[data-plan-scene][data-state=working]",
+        "[data-live=plan-progress]",
+        "[data-live=stop-run]",
+        "[data-live=status-line]",
+      ],
+      walk: true,
+      roam: glanceAt,
+    });
+    // It reads the whole breakdown once for the pictures shared between scenes, then plans a few scenes at a time.
+    liveAgents.push({
+      id: "plan-read",
+      name: "Reader",
+      member: 3,
+      targets: ["[data-live=status-line]", "[data-live=prompt-count]"],
+      roam: glanceAt,
+    });
+  }
+  writingKeys.forEach((key, i) =>
+    liveAgents.push({
+      id: `write-${key}`,
+      name: `Writer ${i + 1}`,
+      member: 5 + i,
+      targets: [
+        `[data-prompt-row="${key}"] [data-live=prompt-slot]`,
+        `[data-prompt-row="${key}"]`,
+        "[data-live=stop-run]",
+        "[data-live=status-line]",
+      ],
+      roam: glanceAt,
+    }),
+  );
+  if (
+    importQueue.some(
+      (item) => item.state === "waiting" || item.state === "working",
+    )
+  )
+    liveAgents.push({
+      id: "import",
+      name: "Importer",
+      member: 4,
+      targets: [
+        "[data-live=carry]",
+        "[data-import-current]",
+        "[data-import-next]",
+      ],
+      holds: "[data-live=carry]",
+    });
+  // The queue keeps the next picture in view.
+  const nextImport = importQueue.find((item) => item.state === "waiting")?.key;
+  useEffect(() => {
+    const tray = flights.current?.parentElement?.querySelector(
+      "[data-live=import-tray]",
+    );
+    const thumb = nextImport
+      ? tray?.querySelector(`[data-import-thumb="${nextImport}"]`)
+      : null;
+    if (!tray || !thumb) return;
+    const delta =
+      thumb.getBoundingClientRect().left -
+      tray.getBoundingClientRect().left -
+      24;
+    if (Math.abs(delta) > 8) tray.scrollBy({ left: delta, behavior: "smooth" });
+  }, [nextImport]);
+  const seenPlanDone = useRef(0);
+  useEffect(() => {
+    const layer = flights.current;
+    const before = seenPlanDone.current;
+    seenPlanDone.current = planDone;
+    const root = layer?.parentElement;
+    if (!layer || !root || !planIndices || planDone <= before) return;
+    planIndices
+      .slice(before, planDone)
+      .slice(0, 4)
+      .forEach((n, k) => {
+        const card = root.querySelector(`[data-plan-scene="${n}"]`);
+        if (card && isVisible(card, root))
+          fly(
+            layer,
+            card,
+            root.querySelector("[data-live=plan-progress]") ??
+              root.querySelector("[data-live=prompt-count]"),
+            t("live.sceneChip", { n }),
+            "#2D8CEB",
+            k * 150,
+          );
+      });
+  }, [planDone, planIndices, t]);
+  const lastWriting = useRef<string[]>([]);
+  useEffect(() => {
+    const layer = flights.current;
+    const prev = lastWriting.current;
+    lastWriting.current = writingKeys;
+    const root = layer?.parentElement;
+    if (!layer || !root) return;
+    prev
+      .filter(
+        (key) =>
+          !writingKeys.includes(key) &&
+          groups.some((g) => g.key === key && g.prompt),
+      )
+      .forEach((key, i) => {
+        const row = root.querySelector(`[data-prompt-row="${key}"]`);
+        if (row && isVisible(row, root))
+          fly(
+            layer,
+            row,
+            root.querySelector("[data-live=prompt-count]"),
+            key,
+            "#2D8CEB",
+            i * 140,
+          );
+      });
+    // The next pictures being written come into view.
+    const next = writingKeys[0]
+      ? root.querySelector(`[data-prompt-row="${writingKeys[0]}"]`)
+      : null;
+    const scroller = next?.closest("[data-scroll]");
+    if (next && scroller) {
+      const delta =
+        next.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top -
+        scroller.clientHeight * 0.25;
+      if (Math.abs(delta) > 8)
+        scroller.scrollBy({ top: delta, behavior: "smooth" });
+    }
+  }, [writingKeys, groups]);
+  const planFrom = planning?.from;
+  useEffect(() => {
+    const root = flights.current?.parentElement;
+    const card = root?.querySelector("[data-plan-scene][data-state=working]");
+    const scroller = card?.closest("[data-scroll]");
+    if (!card || !scroller) return;
+    const delta =
+      card.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      8;
+    if (Math.abs(delta) > 8)
+      scroller.scrollBy({ top: delta, behavior: "smooth" });
+  }, [planFrom]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[90vh] flex-col sm:max-w-[min(1400px,94vw)]">
-        <DialogHeader className="pe-10">
-          <DialogTitle>{t("title")}</DialogTitle>
-          <DialogDescription>{t("description")}</DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-wrap items-end gap-3">
-          <AiSettingsFields
-            providerLabel={t("aiProviderLabel")}
-            provider={aiProvider}
-            onProviderChange={setAiProvider}
-            model={aiModel}
-            onModelChange={setAiModel}
-            availableProviders={availableAiProviders}
-            effort={aiEffort}
-            onEffortChange={setAiEffort}
-          />
+      {/* The workspace's dark look whatever the app's theme (the `dark` class turns on every `dark:` style inside). */}
+      <DialogContent className="dark flex h-[92vh] flex-col gap-0 overflow-hidden border-[#2A2A2A]! bg-[#121212]! p-0 text-[#D4D4D4] sm:max-w-[min(1500px,96vw)]">
+        {/* Top bar: what this is, the AI that plans and writes */}
+        <div className="flex shrink-0 items-center gap-3 border-b border-[#2A2A2A] py-3 ps-4 pe-14">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-[#2D8CEB] to-[#1D63B0] text-white shadow-[0_4px_14px_rgba(45,140,235,0.35)]">
+            <SparkIcon className="size-4.5" />
+          </span>
+          <DialogHeader className="min-w-0 flex-1 gap-0.5 text-start">
+            <DialogTitle className="text-[15px] font-semibold text-[#F2F2F2]">
+              {t("title")}
+            </DialogTitle>
+            <DialogDescription className="truncate text-xs text-[#8A8A8A]">
+              {t("description")}
+            </DialogDescription>
+          </DialogHeader>
+          <DarkPopover
+            label={
+              <span className="flex items-center gap-1.5">
+                <span className="size-1.5 rounded-full bg-[#3FB950]" />
+                {ANALYZE_MODELS[aiProvider].find((m) => m.id === aiModel)
+                  ?.label ?? aiModel}
+                <span className="font-normal text-[#8A8A8A]">
+                  ·{" "}
+                  {tScript(
+                    aiEffort === "low"
+                      ? "effortLow"
+                      : aiEffort === "medium"
+                        ? "effortMedium"
+                        : "effortHigh",
+                  )}
+                </span>
+              </span>
+            }
+            title={t("aiProviderLabel")}
+            width={320}
+          >
+            {() => (
+              <DarkAiSettings
+                title={t("aiProviderLabel").replace(/:\s*$/, "")}
+                provider={aiProvider}
+                onProviderChange={setAiProvider}
+                model={aiModel}
+                onModelChange={setAiModel}
+                availableProviders={availableAiProviders}
+                effort={aiEffort}
+                onEffortChange={setAiEffort}
+              />
+            )}
+          </DarkPopover>
         </div>
 
-        {error && (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {guideCopied && !error && (
-          <Alert>
-            <AlertDescription>{t("guideCopied")}</AlertDescription>
-          </Alert>
+        {(error || (guideCopied && !error)) && (
+          <div className="shrink-0 space-y-1 border-b border-[#2A2A2A] px-4 py-2 text-xs">
+            {error && <p className="text-[#FF8A8E]">{error}</p>}
+            {guideCopied && !error && (
+              <p className="text-[#7DB9F5]">{t("guideCopied")}</p>
+            )}
+          </div>
         )}
 
         {/* Pictures the review of the built video sent back: their prompts are written again with what was wrong. */}
         {fixNotesByKey.size > 0 && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-amber-50 px-4 py-2.5 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+          <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-[#2A2A2A] bg-[#F5B83D]/10 px-4 py-2 text-xs text-[#F5C76A]">
             <span className="me-auto min-w-0">
               {reviewToRewrite.length > 0
                 ? t("reviewBanner", {
@@ -2044,7 +2687,7 @@ export default function BatchPromptDialog({
             <Button
               type="button"
               size="sm"
-              className="rounded-full"
+              className="h-7 rounded-md"
               disabled={generating || packing}
               onClick={() => void rewriteAndDownloadReview()}
             >
@@ -2056,565 +2699,935 @@ export default function BatchPromptDialog({
           </div>
         )}
 
-        <div className="flex custom-scrollbar min-h-0 flex-1 flex-col gap-6 overflow-y-auto md:flex-row md:gap-8 md:overflow-hidden">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(300px,360px)_minmax(0,1fr)] gap-2 p-2">
           {/* Workflow: ① range → ② prompts → ③ pack → ④ import. */}
-          <aside className="shrink-0 space-y-7 md:custom-scrollbar md:w-80 md:overflow-y-auto md:pe-1 xl:w-96">
-            <WorkflowStep
-              number={1}
-              title={t("stepRange")}
-              action={
-                <button
-                  type="button"
-                  disabled={isWholeRange || generating || planning !== null}
-                  onClick={() => applyRange({ from: minScene, to: maxScene })}
-                  className="cursor-pointer text-xs font-medium text-brand-500 hover:underline disabled:pointer-events-none disabled:text-gray-400 dark:text-brand-400 dark:disabled:text-gray-500"
-                >
-                  {t("rangeAll")}
-                </button>
-              }
-            >
-              {/* One control for the range: "Cảnh [1] → [69]", Apply shows up once edited. */}
-              <form
-                className="flex items-center gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  applyRange();
-                }}
-              >
-                <InputGroup className="h-10 flex-1">
-                  <InputGroupAddon>
-                    <InputGroupText className="text-xs">
-                      {t("rangeScenes")}
-                    </InputGroupText>
-                  </InputGroupAddon>
-                  <InputGroupInput
-                    inputMode="numeric"
-                    aria-label={t("rangeFromLabel")}
-                    value={fromDraft}
-                    onChange={(e) =>
-                      setFromDraft(e.target.value.replace(/\D/g, ""))
-                    }
-                    className="px-1 text-center tabular-nums"
-                  />
-                  <span className="text-gray-400 rtl:rotate-180" aria-hidden>
-                    →
-                  </span>
-                  <InputGroupInput
-                    inputMode="numeric"
-                    aria-label={t("rangeToLabel")}
-                    value={toDraft}
-                    onChange={(e) =>
-                      setToDraft(e.target.value.replace(/\D/g, ""))
-                    }
-                    className="px-1 text-center tabular-nums"
-                  />
-                </InputGroup>
-                {draftChanged && (
-                  <Button
-                    type="submit"
-                    size="sm"
-                    className="h-10 rounded-full"
-                    disabled={generating || planning !== null}
+          <aside className={WS_PANEL}>
+            <div className={WS_HEAD}>{t("ws.workflow")}</div>
+            <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 [&_[data-slot=button]]:rounded-md">
+              <WorkflowStep
+                number={1}
+                title={t("stepRange")}
+                collapsed={planIndices !== null || generating}
+                action={
+                  <button
+                    type="button"
+                    disabled={isWholeRange || generating || planning !== null}
+                    onClick={() => applyRange({ from: minScene, to: maxScene })}
+                    className="cursor-pointer text-xs font-medium text-brand-500 hover:underline disabled:pointer-events-none disabled:text-gray-400 dark:text-brand-400 dark:disabled:text-gray-500"
                   >
-                    {t("applyRange")}
-                  </Button>
-                )}
-              </form>
-
-              {chunks.length > 0 && (
-                <CategoryChips
-                  value={draftChanged ? "" : `${range.from}-${range.to}`}
-                  onChange={(value) => {
-                    const chunk = chunks.find(
-                      (c) => `${c.from}-${c.to}` === value,
-                    );
-                    if (chunk) applyRange(chunk);
-                  }}
-                  items={chunks.map((chunk) => ({
-                    value: `${chunk.from}-${chunk.to}`,
-                    label: `${chunk.from}–${chunk.to}`,
-                  }))}
-                />
-              )}
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/[0.04]">
-                  <p className="text-lg font-semibold text-gray-800 tabular-nums dark:text-white/90">
-                    {sceneCount}
-                  </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {t("statScenes")}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/[0.04]">
-                  <p className="text-lg font-semibold text-gray-800 tabular-nums dark:text-white/90">
-                    {groups.length}
-                  </p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {t("statItems")}
-                  </p>
-                </div>
-              </div>
-            </WorkflowStep>
-
-            {/* ② Prompts: the AI folds in scene context and the locked look
-                of characters/objects, which the bare descriptions don't carry. */}
-            <WorkflowStep
-              number={2}
-              title={t("stepPrompts")}
-              done={allPromptsReady}
-              action={
-                <span className="text-xs text-gray-400 tabular-nums dark:text-gray-500">
-                  {generatedCount}/{groups.length}
-                </span>
-              }
-            >
-              <Progress
-                value={
-                  groups.length
-                    ? Math.round((generatedCount / groups.length) * 100)
-                    : 0
+                    {t("rangeAll")}
+                  </button>
                 }
-              />
-              {planning && (
-                <p className="text-xs text-gray-600 dark:text-gray-400">
-                  {t("planningShots", {
-                    from: planning.from,
-                    to: planning.to,
-                    done: planning.done,
-                    total: planning.total,
-                  })}
-                </p>
-              )}
-              {planNote && !planning && (
-                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                  {planNote}
-                </p>
-              )}
-              {generating || planning ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full gap-1.5 rounded-full"
-                  onClick={() => {
-                    // Shot planning takes minutes per call, and this button takes the place of the one just pressed:
-                    // a second press meant as "start" must not stop it — the first press only asks.
-                    if (planning && !stopAsked) {
-                      setStopAsked(true);
-                      return;
-                    }
-                    stopRef.current = true;
+              >
+                {/* One control for the range: "Cảnh [1] → [69]", Apply shows up once edited. */}
+                <form
+                  className="flex items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    applyRange();
                   }}
                 >
-                  <Spinner />
-                  {planning && stopAsked
-                    ? t("stopPlanningConfirm")
-                    : t(planning ? "stopPlanning" : "stopGenerating")}
-                </Button>
-              ) : unplanned.length > 0 ? (
-                <Button
-                  type="button"
-                  variant="default"
-                  className="w-full gap-1.5 rounded-full"
-                  onClick={() => void planThenGenerate()}
-                >
-                  <SparkIcon className="size-4" />
-                  {t("planAndGenerate", { count: unplanned.length })}
-                </Button>
-              ) : (
-                <Button
-                  type="button"
-                  variant={allPromptsReady ? "outline" : "default"}
-                  className="w-full gap-1.5 rounded-full"
-                  disabled={groups.length === 0 || allPromptsReady}
-                  onClick={() => void generateAll()}
-                >
-                  {allPromptsReady ? (
-                    <CheckIcon className="size-4" />
-                  ) : (
-                    <SparkIcon className="size-4" />
+                  <InputGroup className="h-10 flex-1">
+                    <InputGroupAddon>
+                      <InputGroupText className="text-xs">
+                        {t("rangeScenes")}
+                      </InputGroupText>
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      inputMode="numeric"
+                      aria-label={t("rangeFromLabel")}
+                      value={fromDraft}
+                      onChange={(e) =>
+                        setFromDraft(e.target.value.replace(/\D/g, ""))
+                      }
+                      className="px-1 text-center tabular-nums"
+                    />
+                    <span className="text-gray-400 rtl:rotate-180" aria-hidden>
+                      →
+                    </span>
+                    <InputGroupInput
+                      inputMode="numeric"
+                      aria-label={t("rangeToLabel")}
+                      value={toDraft}
+                      onChange={(e) =>
+                        setToDraft(e.target.value.replace(/\D/g, ""))
+                      }
+                      className="px-1 text-center tabular-nums"
+                    />
+                  </InputGroup>
+                  {draftChanged && (
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="h-10 rounded-full"
+                      disabled={generating || planning !== null}
+                    >
+                      {t("applyRange")}
+                    </Button>
                   )}
-                  {allPromptsReady
-                    ? lastPromptAt
-                      ? t("promptsReadyAt", {
-                          time: new Intl.DateTimeFormat(locale, {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            day: "2-digit",
-                            month: "2-digit",
-                            year: "numeric",
-                          }).format(new Date(lastPromptAt)),
-                        })
-                      : t("promptsReady")
-                    : t("generateMissing", {
-                        count: groups.length - generatedCount,
-                      })}
-                </Button>
-              )}
-              {!generating &&
-                !planning &&
-                (generatedCount > 0 ||
-                  (unplanned.length === 0 && sceneCount > 0)) && (
-                  <div className="flex flex-col gap-2">
-                    {generatedCount > 0 && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-auto w-full flex-col items-start gap-0.5 rounded-2xl px-3 py-2 text-start whitespace-normal"
-                        onClick={() => setConfirmRewrite(true)}
-                      >
-                        <span className="flex items-center gap-1.5 text-sm font-medium">
-                          <SparkIcon className="size-4 shrink-0" />
-                          {t("rewriteAll", { count: groups.length })}
-                        </span>
-                        <span className="text-xs font-normal whitespace-normal text-gray-500 dark:text-gray-400">
-                          {t("rewriteAllHint")}
-                        </span>
-                      </Button>
-                    )}
-                    {unplanned.length === 0 && sceneCount > 0 && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="h-auto w-full flex-col items-start gap-0.5 rounded-2xl px-3 py-2 text-start whitespace-normal"
-                        onClick={() => setConfirmReplan(true)}
-                      >
-                        <span className="flex items-center gap-1.5 text-sm font-medium">
-                          <LayerIcon className="size-4 shrink-0" />
-                          {t("replanShots", {
-                            from: range.from,
-                            to: range.to,
-                          })}
-                        </span>
-                        <span className="text-xs font-normal whitespace-normal text-gray-500 dark:text-gray-400">
-                          {t("replanShotsHint")}
-                        </span>
-                      </Button>
-                    )}
+                </form>
+
+                {chunks.length > 0 && (
+                  <div className="[&>div]:flex-wrap [&>div]:overflow-visible">
+                    <CategoryChips
+                      value={draftChanged ? "" : `${range.from}-${range.to}`}
+                      onChange={(value) => {
+                        const chunk = chunks.find(
+                          (c) => `${c.from}-${c.to}` === value,
+                        );
+                        if (chunk) applyRange(chunk);
+                      }}
+                      items={chunks.map((chunk) => ({
+                        value: `${chunk.from}-${chunk.to}`,
+                        label: `${chunk.from}–${chunk.to}`,
+                      }))}
+                    />
                   </div>
                 )}
-              <ConfirmDialog
-                open={confirmReplan}
-                onOpenChange={setConfirmReplan}
-                title={t("replanShotsTitle")}
-                description={t("replanShotsDescription", {
-                  from: range.from,
-                  to: range.to,
-                })}
-                confirmLabel={t("replanShotsConfirm")}
-                onConfirm={async () => {
-                  setConfirmReplan(false);
-                  void planThenGenerate({ fresh: true });
-                }}
-              />
-              <ConfirmDialog
-                open={confirmRewrite}
-                onOpenChange={setConfirmRewrite}
-                title={t("rewriteAllTitle")}
-                description={t("rewriteAllDescription", {
-                  count: groups.length,
-                })}
-                confirmLabel={t("rewriteAllConfirm")}
-                onConfirm={async () => {
-                  setConfirmRewrite(false);
-                  void generateAll({ rewrite: true });
-                }}
-              />
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {t("generateHint")}
-              </p>
-            </WorkflowStep>
 
-            <WorkflowStep number={3} title={t("stepPack")}>
-              {/* What goes into the pack besides the prompts. */}
-              {graphicsSkill ? (
-                <div className="flex items-center gap-3 rounded-2xl bg-gray-50 p-2 dark:bg-white/[0.04]">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-400 to-brand-600 text-white shadow-theme-xs">
-                    <BrushIcon className="size-5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span
-                      className="block truncate text-sm font-medium text-gray-800 dark:text-white/90"
-                      title={graphicsSkill.name}
-                    >
-                      {t("packSkill", { name: graphicsSkill.name })}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
-                      {t("packSkillImages", {
-                        count: referenceImages.length,
-                      })}
-                    </span>
-                  </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="rounded-md border border-[#2A2A2A] bg-[#222] px-3 py-2">
+                    <p className="text-lg font-semibold text-[#F2F2F2] tabular-nums">
+                      {sceneCount}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {t("statScenes")}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-[#2A2A2A] bg-[#222] px-3 py-2">
+                    <p className="text-lg font-semibold text-[#F2F2F2] tabular-nums">
+                      {groups.length}
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      {t("statItems")}
+                    </p>
+                  </div>
                 </div>
-              ) : (
-                <p className="rounded-2xl bg-amber-50 px-4 py-3 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
-                  {t("packNoSkill")}
-                </p>
-              )}
-              {graphicsSkill && referenceImages.length === 0 && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
-                  {t("packSkillNoImages")}
-                </p>
-              )}
+              </WorkflowStep>
 
-              {/* Exactly what the zip will hold, so nothing is a surprise after unzipping. */}
-              <div className="rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/[0.04]">
-                <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {t("packFrame", {
-                    ratio: frameRatio,
-                    cutouts: groups.filter((g) => g.layer === "cutout").length,
-                  })}
-                </p>
-                <p className="mt-2 text-xs font-medium text-gray-500 dark:text-gray-400">
-                  {t("packContents")}
-                </p>
-                <ul className="mt-1 space-y-0.5">
-                  {packFileList(
-                    packInput(
-                      characterPhotoPlaceholders,
-                      setReferencePicks().map(({ name }) => ({
-                        name,
-                        dataUrl: "data:image/png;base64,",
-                      })),
-                    ),
-                  ).map((file) => (
-                    <li
-                      key={file}
-                      className="font-mono truncate text-[11px] text-gray-700 dark:text-gray-300"
-                    >
-                      {file}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* Download waits for every prompt; the bare-description pack stays
-                  reachable as a deliberate second choice (e.g. no AI key). */}
-              <div className="grid grid-cols-[1fr_auto] gap-2">
-                <Button
-                  type="button"
-                  className="gap-1.5 rounded-full"
-                  disabled={packing || generating || !packReady}
-                  onClick={() => void downloadPack()}
-                >
-                  {packing ? <Spinner /> : <DownloadIcon className="size-4" />}
-                  {t("downloadPack")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  className="h-auto rounded-full"
-                  title={t("copyAll")}
-                  aria-label={t("copyAll")}
-                  disabled={generating || copyingAll || !packReady}
-                  onClick={() => void copyAll()}
-                >
-                  {copyingAll ? (
-                    <Spinner className="size-4" />
-                  ) : copiedKey === "__all__" ? (
-                    <CheckIcon className="size-4" />
-                  ) : (
-                    <CopyIcon className="size-4" />
+              {/* ② Prompts: the AI folds in scene context and the locked look
+                of characters/objects, which the bare descriptions don't carry. */}
+              <WorkflowStep
+                number={2}
+                title={t("stepPrompts")}
+                done={allPromptsReady && !generating && planIndices === null}
+                active={
+                  (!allPromptsReady && sceneCount > 0) ||
+                  generating ||
+                  planIndices !== null
+                }
+                action={
+                  <span
+                    data-live="prompt-count"
+                    className="inline-block text-xs text-gray-400 tabular-nums dark:text-gray-500"
+                  >
+                    {generatedCount}/{groups.length}
+                  </span>
+                }
+              >
+                {planIndices || generating || runLog.length > 0 ? (
+                  <PromptRunPanel
+                    running={planIndices !== null || generating}
+                    title={
+                      planning
+                        ? t("live.runPlan", {
+                            from: planning.from,
+                            to: planning.to,
+                          })
+                        : generating
+                          ? t("live.runWrite", { keys: writingKeys.join(", ") })
+                          : planIndices
+                            ? t("live.runPlanned")
+                            : t("live.runDone")
+                    }
+                    subtitle={
+                      planning
+                        ? t("live.hintPlan")
+                        : planIndices
+                          ? t("live.nextWrite")
+                          : generating
+                            ? t("live.hintWrite", {
+                                count:
+                                  writingKeys.length || PROMPTS_PER_REQUEST,
+                              })
+                            : t("ws.status", {
+                                scenes: sceneCount,
+                                prompts: generatedCount,
+                                images: importedCount,
+                                total: groups.length,
+                              })
+                    }
+                    done={planIndices ? planDone : writeProgress.done}
+                    total={
+                      planIndices ? planIndices.length : writeProgress.total
+                    }
+                    since={runStart}
+                    log={runLog}
+                  />
+                ) : (
+                  <Progress
+                    value={
+                      groups.length
+                        ? Math.round((generatedCount / groups.length) * 100)
+                        : 0
+                    }
+                  />
+                )}
+                {planNote && !planning && (
+                  <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {planNote}
+                  </p>
+                )}
+                {generating || planning ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    data-live="stop-run"
+                    className="h-auto min-h-9 w-full gap-1.5 rounded-full py-2 whitespace-normal"
+                    onClick={() => {
+                      // Shot planning takes minutes per call, and this button takes the place of the one just pressed:
+                      // a second press meant as "start" must not stop it — the first press only asks.
+                      if (planning && !stopAsked) {
+                        setStopAsked(true);
+                        return;
+                      }
+                      stopRef.current = true;
+                    }}
+                  >
+                    <Spinner />
+                    {planning && stopAsked
+                      ? t("stopPlanningConfirm")
+                      : t(planning ? "stopPlanning" : "stopGenerating")}
+                  </Button>
+                ) : unplanned.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="default"
+                    className="h-auto min-h-9 w-full gap-1.5 rounded-full py-2 whitespace-normal"
+                    onClick={() => void planThenGenerate()}
+                  >
+                    <SparkIcon className="size-4" />
+                    {t("planAndGenerate", { count: unplanned.length })}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant={allPromptsReady ? "outline" : "default"}
+                    className="h-auto min-h-9 w-full gap-1.5 rounded-full py-2 whitespace-normal"
+                    disabled={groups.length === 0 || allPromptsReady}
+                    onClick={() => void generateAll()}
+                  >
+                    {allPromptsReady ? (
+                      <CheckIcon className="size-4" />
+                    ) : (
+                      <SparkIcon className="size-4" />
+                    )}
+                    {allPromptsReady
+                      ? lastPromptAt
+                        ? t("promptsReadyAt", {
+                            time: new Intl.DateTimeFormat(locale, {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              day: "2-digit",
+                              month: "2-digit",
+                              year: "numeric",
+                            }).format(new Date(lastPromptAt)),
+                          })
+                        : t("promptsReady")
+                      : t("generateMissing", {
+                          count: groups.length - generatedCount,
+                        })}
+                  </Button>
+                )}
+                {!generating &&
+                  !planning &&
+                  (generatedCount > 0 ||
+                    (unplanned.length === 0 && sceneCount > 0)) && (
+                    <div className="flex flex-col gap-2">
+                      {generatedCount > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-auto w-full flex-col items-start gap-0.5 rounded-2xl px-3 py-2 text-start whitespace-normal"
+                          onClick={() => setConfirmRewrite(true)}
+                        >
+                          <span className="flex items-center gap-1.5 text-sm font-medium">
+                            <SparkIcon className="size-4 shrink-0" />
+                            {t("rewriteAll", { count: groups.length })}
+                          </span>
+                          <span className="text-xs font-normal whitespace-normal text-gray-500 dark:text-gray-400">
+                            {t("rewriteAllHint")}
+                          </span>
+                        </Button>
+                      )}
+                      {unplanned.length === 0 && sceneCount > 0 && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-auto w-full flex-col items-start gap-0.5 rounded-2xl px-3 py-2 text-start whitespace-normal"
+                          onClick={() => setConfirmReplan(true)}
+                        >
+                          <span className="flex items-center gap-1.5 text-sm font-medium">
+                            <LayerIcon className="size-4 shrink-0" />
+                            {t("replanShots", {
+                              from: range.from,
+                              to: range.to,
+                            })}
+                          </span>
+                          <span className="text-xs font-normal whitespace-normal text-gray-500 dark:text-gray-400">
+                            {t("replanShotsHint")}
+                          </span>
+                        </Button>
+                      )}
+                    </div>
                   )}
-                </Button>
-              </div>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {t("packOnlyMissing", {
-                  count: packImageCount({ groups: packInput().groups }),
-                  kept: groups.length - packGroups.length,
-                })}
-              </p>
-              {!packReady && packGroups.length > 0 ? (
-                <div className="space-y-1">
+                <ConfirmDialog
+                  open={confirmReplan}
+                  onOpenChange={setConfirmReplan}
+                  title={t("replanShotsTitle")}
+                  description={t("replanShotsDescription", {
+                    from: range.from,
+                    to: range.to,
+                  })}
+                  confirmLabel={t("replanShotsConfirm")}
+                  onConfirm={async () => {
+                    setConfirmReplan(false);
+                    void planThenGenerate({ fresh: true });
+                  }}
+                />
+                <ConfirmDialog
+                  open={confirmRewrite}
+                  onOpenChange={setConfirmRewrite}
+                  title={t("rewriteAllTitle")}
+                  description={t("rewriteAllDescription", {
+                    count: groups.length,
+                  })}
+                  confirmLabel={t("rewriteAllConfirm")}
+                  onConfirm={async () => {
+                    setConfirmRewrite(false);
+                    void generateAll({ rewrite: true });
+                  }}
+                />
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  {t("generateHint")}
+                </p>
+              </WorkflowStep>
+
+              <WorkflowStep
+                number={3}
+                title={t("stepPack")}
+                active={allPromptsReady && importedCount < groups.length}
+                collapsed={planIndices !== null || generating}
+              >
+                {/* What goes into the pack besides the prompts. */}
+                {graphicsSkill ? (
+                  <div className="flex items-center gap-3 rounded-2xl bg-gray-50 p-2 dark:bg-white/[0.04]">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-linear-to-br from-brand-400 to-brand-600 text-white shadow-theme-xs">
+                      <BrushIcon className="size-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span
+                        className="block truncate text-sm font-medium text-gray-800 dark:text-white/90"
+                        title={graphicsSkill.name}
+                      >
+                        {t("packSkill", { name: graphicsSkill.name })}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
+                        {t("packSkillImages", {
+                          count: referenceImages.length,
+                        })}
+                      </span>
+                    </span>
+                  </div>
+                ) : (
+                  <p className="rounded-2xl bg-amber-50 px-4 py-3 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-400">
+                    {t("packNoSkill")}
+                  </p>
+                )}
+                {graphicsSkill && referenceImages.length === 0 && (
                   <p className="text-xs text-amber-600 dark:text-amber-400">
-                    {t("packNeedsPrompts", {
-                      count: packGroups.filter((group) => !promptReady(group))
+                    {t("packSkillNoImages")}
+                  </p>
+                )}
+
+                {/* Exactly what the zip will hold, so nothing is a surprise after unzipping. */}
+                <div className="rounded-2xl bg-gray-50 px-4 py-3 dark:bg-white/[0.04]">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("packFrame", {
+                      ratio: frameRatio,
+                      cutouts: groups.filter((g) => g.layer === "cutout")
                         .length,
                     })}
                   </p>
-                  <button
-                    type="button"
-                    disabled={packing || generating}
-                    onClick={() => void downloadPack()}
-                    className="cursor-pointer text-xs font-medium text-gray-500 underline-offset-2 hover:text-brand-500 hover:underline disabled:pointer-events-none disabled:opacity-50 dark:text-gray-400 dark:hover:text-brand-400"
-                  >
-                    {t("downloadWithoutPrompts")}
-                  </button>
+                  <p className="mt-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("packContents")}
+                  </p>
+                  <ul className="mt-1 space-y-0.5">
+                    {packFileList(
+                      packInput(
+                        characterPhotoPlaceholders,
+                        setReferencePicks().map(({ name }) => ({
+                          name,
+                          dataUrl: "data:image/png;base64,",
+                        })),
+                        packGroups,
+                        thumbnailPicks().map(({ key }) => ({
+                          key,
+                          dataUrl: "data:image/png;base64,",
+                        })),
+                      ),
+                    ).map((file) => (
+                      <li
+                        key={file}
+                        className="font-mono truncate text-[11px] text-gray-700 dark:text-gray-300"
+                      >
+                        {file}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
-              ) : (
+
+                {/* Download waits for every prompt; the bare-description pack stays
+                  reachable as a deliberate second choice (e.g. no AI key). */}
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <Button
+                    type="button"
+                    className="gap-1.5 rounded-full"
+                    disabled={packing || generating || !packReady}
+                    onClick={() => void downloadPack()}
+                  >
+                    {packing ? (
+                      <Spinner />
+                    ) : (
+                      <DownloadIcon className="size-4" />
+                    )}
+                    {t("downloadPack")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-auto rounded-full"
+                    title={t("copyAll")}
+                    aria-label={t("copyAll")}
+                    disabled={generating || copyingAll || !packReady}
+                    onClick={() => void copyAll()}
+                  >
+                    {copyingAll ? (
+                      <Spinner className="size-4" />
+                    ) : copiedKey === "__all__" ? (
+                      <CheckIcon className="size-4" />
+                    ) : (
+                      <CopyIcon className="size-4" />
+                    )}
+                  </Button>
+                </div>
                 <p className="text-xs text-gray-500 dark:text-gray-400">
-                  {t("packHint")}
-                </p>
-              )}
-
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-500 hover:underline dark:text-brand-400"
-                onClick={() => setShowInstructions((v) => !v)}
-              >
-                {t(showInstructions ? "hideInstructions" : "showInstructions")}
-                <ChevronDownIcon
-                  className={cn(
-                    "size-3.5 transition-transform",
-                    showInstructions && "rotate-180",
-                  )}
-                />
-              </button>
-              {showInstructions &&
-                (() => {
-                  const text =
-                    instructionsDraft ?? instructionsMarkdown(packInput());
-                  const dirty =
-                    instructionsDraft !== null &&
-                    instructionsDraft !==
-                      (instructionsOverride ??
-                        generatedInstructionsMarkdown(packInput()));
-                  return (
-                    <div className="space-y-2">
-                      <Textarea
-                        value={text}
-                        onChange={(e) => setInstructionsDraft(e.target.value)}
-                        rows={14}
-                        className="font-sans max-h-72 rounded-2xl border-transparent bg-gray-50 text-xs whitespace-pre-wrap shadow-none dark:border-transparent dark:bg-white/[0.04]"
-                      />
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="gap-1.5 rounded-full"
-                          disabled={savingInstructions || !dirty}
-                          onClick={() => void saveInstructions(text)}
-                        >
-                          {savingInstructions && <Spinner />}
-                          {t("saveInstructions")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="gap-1.5 rounded-full"
-                          onClick={() => void copy("__instructions__", text)}
-                        >
-                          {copiedKey === "__instructions__" ? (
-                            <CheckIcon className="size-3.5" />
-                          ) : (
-                            <CopyIcon className="size-3.5" />
-                          )}
-                          {t("copyItem")}
-                        </Button>
-                        {(instructionsOverride ||
-                          instructionsDraft !== null) && (
-                          <button
-                            type="button"
-                            className="cursor-pointer text-xs text-gray-500 underline-offset-2 hover:text-brand-500 hover:underline dark:text-gray-400 dark:hover:text-brand-400"
-                            onClick={() => void saveInstructions("")}
-                          >
-                            {t("resetInstructions")}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-            </WorkflowStep>
-
-            <WorkflowStep
-              number={4}
-              title={t("importTitle")}
-              done={groups.length > 0 && importedCount === groups.length}
-              action={
-                <span className="text-xs text-gray-400 tabular-nums dark:text-gray-500">
-                  {t("importedCount", {
-                    done: importedCount,
-                    total: groups.length,
+                  {t("packOnlyMissing", {
+                    count: packImageCount({ groups: packInput().groups }),
+                    kept: groups.length - packGroups.length,
                   })}
-                </span>
-              }
-            >
-              <BatchImageImport
-                key={`${range.from}-${range.to}`}
-                range={range}
-                frameAspect={
-                  RENDER_DIMENSIONS[frameRatio].width /
-                  RENDER_DIMENSIONS[frameRatio].height
+                </p>
+                {!packReady && packGroups.length > 0 ? (
+                  <div className="space-y-1">
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      {t("packNeedsPrompts", {
+                        count: packGroups.filter((group) => !promptReady(group))
+                          .length,
+                      })}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={packing || generating}
+                      onClick={() => void downloadPack()}
+                      className="cursor-pointer text-xs font-medium text-gray-500 underline-offset-2 hover:text-brand-500 hover:underline disabled:pointer-events-none disabled:opacity-50 dark:text-gray-400 dark:hover:text-brand-400"
+                    >
+                      {t("downloadWithoutPrompts")}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {t("packHint")}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-brand-500 hover:underline dark:text-brand-400"
+                  onClick={() => setShowInstructions((v) => !v)}
+                >
+                  {t(
+                    showInstructions ? "hideInstructions" : "showInstructions",
+                  )}
+                  <ChevronDownIcon
+                    className={cn(
+                      "size-3.5 transition-transform",
+                      showInstructions && "rotate-180",
+                    )}
+                  />
+                </button>
+                {showInstructions &&
+                  (() => {
+                    const text =
+                      instructionsDraft ?? instructionsMarkdown(packInput());
+                    const dirty =
+                      instructionsDraft !== null &&
+                      instructionsDraft !==
+                        (instructionsOverride ??
+                          generatedInstructionsMarkdown(packInput()));
+                    return (
+                      <div className="space-y-2">
+                        <Textarea
+                          value={text}
+                          onChange={(e) => setInstructionsDraft(e.target.value)}
+                          rows={14}
+                          className="font-sans max-h-72 rounded-2xl border-transparent bg-gray-50 text-xs whitespace-pre-wrap shadow-none dark:border-transparent dark:bg-white/[0.04]"
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 rounded-full"
+                            disabled={savingInstructions || !dirty}
+                            onClick={() => void saveInstructions(text)}
+                          >
+                            {savingInstructions && <Spinner />}
+                            {t("saveInstructions")}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="gap-1.5 rounded-full"
+                            onClick={() => void copy("__instructions__", text)}
+                          >
+                            {copiedKey === "__instructions__" ? (
+                              <CheckIcon className="size-3.5" />
+                            ) : (
+                              <CopyIcon className="size-3.5" />
+                            )}
+                            {t("copyItem")}
+                          </Button>
+                          {(instructionsOverride ||
+                            instructionsDraft !== null) && (
+                            <button
+                              type="button"
+                              className="cursor-pointer text-xs text-gray-500 underline-offset-2 hover:text-brand-500 hover:underline dark:text-gray-400 dark:hover:text-brand-400"
+                              onClick={() => void saveInstructions("")}
+                            >
+                              {t("resetInstructions")}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </WorkflowStep>
+
+              <WorkflowStep
+                number={4}
+                title={t("importTitle")}
+                collapsed={planIndices !== null || generating}
+                done={groups.length > 0 && importedCount === groups.length}
+                action={
+                  <span className="text-xs text-gray-400 tabular-nums dark:text-gray-500">
+                    {t("importedCount", {
+                      done: importedCount,
+                      total: groups.length,
+                    })}
+                  </span>
                 }
-                targets={orderedGroups.map((group) => ({
-                  key: group.key,
-                  label: `${group.key} · ${sceneList(group)}`,
-                  layer: group.layer,
-                  description: group.description,
-                }))}
-                imported={
-                  new Set([...imported.keys()].filter((key) => !redo.has(key)))
-                }
-                onAssign={(key, file, batchId) =>
-                  assignImage(key, file, batchId ? { batchId } : {})
-                }
-                forPack={packTargetsFor}
-                batches={batches}
-                onRollback={rollbackBatch}
-                onDone={() => {
-                  onImported();
-                  onPicturesImported?.();
-                  void loadBatches();
-                }}
-                disabled={groups.length === 0}
-              />
-              <button
-                type="button"
-                className="cursor-pointer text-start text-xs font-medium text-brand-600 hover:underline dark:text-brand-400"
-                onClick={() => setRestoreOpen(true)}
               >
-                {t("restoreOpen")}
-              </button>
-            </WorkflowStep>
+                <BatchImageImport
+                  key={`${range.from}-${range.to}`}
+                  range={range}
+                  frameAspect={
+                    RENDER_DIMENSIONS[frameRatio].width /
+                    RENDER_DIMENSIONS[frameRatio].height
+                  }
+                  targets={orderedGroups.map((group) => ({
+                    key: group.key,
+                    label: `${group.key} · ${sceneList(group)}`,
+                    layer: group.layer,
+                    description: group.description,
+                  }))}
+                  imported={
+                    new Set(
+                      [...imported.keys()].filter((key) => !redo.has(key)),
+                    )
+                  }
+                  onAssign={(key, file, batchId) =>
+                    assignImage(key, file, batchId ? { batchId } : {})
+                  }
+                  forPack={packTargetsFor}
+                  batches={batches}
+                  onRollback={rollbackBatch}
+                  onDone={() => {
+                    onImported();
+                    void loadBatches();
+                  }}
+                  onImportStart={startImport}
+                  onImportEnd={endImport}
+                  disabled={groups.length === 0}
+                />
+                <button
+                  type="button"
+                  className="cursor-pointer text-start text-xs font-medium text-brand-600 hover:underline dark:text-brand-400"
+                  onClick={() => setRestoreOpen(true)}
+                >
+                  {t("restoreOpen")}
+                </button>
+              </WorkflowStep>
+            </div>
           </aside>
 
-          {/* The requests themselves. */}
-          <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
-            {groups.length === 0 ? (
-              <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+          {/* The pictures to make — or, while shots are planned or none are yet, the scenes of the range. */}
+          <section className={cn(WS_PANEL, "min-w-0")}>
+            <div className="flex h-10 shrink-0 items-stretch gap-1 border-b border-[#2E2E2E] px-2">
+              {showBoard ? (
+                <span className="flex items-center px-1 text-[11px] font-semibold tracking-wide text-[#8A8A8A] uppercase">
+                  {t("ws.scenesTitle", { from: range.from, to: range.to })}
+                </span>
+              ) : (
+                <div
+                  role="tablist"
+                  aria-label={t("ws.requests")}
+                  className="flex items-stretch gap-1"
+                >
+                  {(
+                    [
+                      [
+                        "character",
+                        t("characterGroup"),
+                        characterGroups.length,
+                      ],
+                      [
+                        "background",
+                        t("backgroundGroup"),
+                        backgroundGroups.length,
+                      ],
+                    ] as const
+                  ).map(([key, label, count]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === key}
+                      onClick={() => setTab(key)}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-1.5 border-b-2 bg-transparent px-2.5 text-xs font-semibold transition-colors outline-none",
+                        activeTab === key
+                          ? "border-[#2D8CEB] text-[#F2F2F2]"
+                          : "border-transparent text-[#8A8A8A] hover:text-[#E5E5E5]",
+                      )}
+                    >
+                      {label}
+                      <span className="rounded-full bg-[#2E2E2E] px-1.5 text-[10px] text-[#B5B5B5] tabular-nums">
+                        {count}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="ms-auto flex items-center gap-3 pe-1 text-[11px] text-[#8A8A8A] tabular-nums">
+                {!showBoard && groups.length > 0 && (
+                  <>
+                    <span title={t("stepPrompts")}>
+                      <span className="text-[#E5E5E5]">{generatedCount}</span>/
+                      {groups.length} prompt
+                    </span>
+                    <span title={t("importTitle")}>
+                      <span className="text-[#E5E5E5]">{importedCount}</span>/
+                      {groups.length} {t("ws.images")}
+                    </span>
+                  </>
+                )}
+                {showBoard && planIndices && (
+                  <span>
+                    <span className="text-[#E5E5E5]">{planDone}</span>/
+                    {planIndices.length} {t("live.planDone")}
+                  </span>
+                )}
+              </div>
+            </div>
+            {planning || generating ? (
+              <div className={RUNNING_BAR} />
+            ) : (
+              <div className="h-0.5 shrink-0" />
+            )}
+            {planIndices && (
+              <div className="h-1 shrink-0 bg-[#222]">
+                <div
+                  className="h-full bg-[#2D8CEB] transition-[width] duration-700 ease-out"
+                  style={{
+                    width: `${Math.round((planDone / planIndices.length) * 100)}%`,
+                  }}
+                />
+              </div>
+            )}
+
+            {importQueue.length > 0 && (
+              <div className="shrink-0 animate-in border-b border-[#2E2E2E] bg-[#161616] px-3 py-2.5 duration-300 fade-in-0 slide-in-from-top-2">
+                <div className="mb-2 flex items-center gap-3 text-[11px]">
+                  <span className="font-semibold text-[#E5E5E5]">
+                    {t("live.importTitle", {
+                      done: importQueue.filter((item) => item.state === "done")
+                        .length,
+                      total: importQueue.length,
+                    })}
+                  </span>
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[#2A2A2A]">
+                    <div
+                      className="h-full rounded-full bg-[#3FB950] transition-[width] duration-500 ease-out"
+                      style={{
+                        width: `${Math.round((importQueue.filter((item) => item.state === "done").length / importQueue.length) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div
+                  data-live="import-tray"
+                  className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5"
+                >
+                  {importQueue.map((item) => (
+                    <div
+                      key={item.key}
+                      data-import-thumb={item.key}
+                      data-state={item.state}
+                      {...(item.key === nextImport
+                        ? { "data-import-next": "" }
+                        : {})}
+                      className={cn(
+                        "relative size-14 shrink-0 overflow-hidden rounded-lg border transition-all duration-300",
+                        item.state === "waiting" && "border-[#333] bg-[#222]",
+                        item.key === nextImport &&
+                          "-translate-y-0.5 border-[#4BA3FF] shadow-[0_6px_16px_rgba(45,140,235,0.3)]",
+                        item.state === "working" &&
+                          "border-dashed border-[#4BA3FF]/60 bg-transparent",
+                        item.state === "done" &&
+                          "border-[#3FB950]/40 opacity-45",
+                        item.state === "error" && "border-[#E5484D]",
+                      )}
+                    >
+                      {item.state !== "working" && (
+                        <img
+                          src={item.url}
+                          alt=""
+                          className="size-full bg-[repeating-conic-gradient(#2A2A2A_0_25%,#1E1E1E_0_50%)] bg-[length:10px_10px] object-contain"
+                        />
+                      )}
+                      <span className="absolute start-1 top-1 rounded bg-black/70 px-1 text-[9px] leading-3.5 font-semibold text-white">
+                        {item.key}
+                      </span>
+                      {item.state === "done" && (
+                        <span className="absolute inset-0 flex animate-in items-center justify-center duration-300 zoom-in-50">
+                          <CheckIcon className="size-5 text-[#3FB950]" />
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {showBoard ? (
+              <div
+                data-scroll=""
+                className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3"
+              >
+                {!planIndices && unplanned.length > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-[#2D8CEB]/40 bg-[#2D8CEB]/[0.06] px-4 py-3">
+                    <LayerIcon className="size-5 shrink-0 text-[#4BA3FF]" />
+                    <p className="min-w-0 flex-1 text-xs leading-relaxed text-[#B5B5B5]">
+                      {t("ws.notPlanned", { count: unplanned.length })}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void planThenGenerate()}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md bg-[#2D8CEB] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#3D9BF5]"
+                    >
+                      <SparkIcon className="size-3.5" />
+                      {t("planAndGenerate", { count: unplanned.length })}
+                    </button>
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  {(planIndices
+                    ? planIndices
+                        .map((n) => scenes.find((x) => x.index === n))
+                        .filter((x): x is ScriptScene => Boolean(x))
+                    : scenesIn(range)
+                  ).map((scene, k) => {
+                    const n = scene.index;
+                    const state = planIndices
+                      ? k < planDone
+                        ? "done"
+                        : planning && n >= planning.from && n <= planning.to
+                          ? "working"
+                          : "waiting"
+                      : scene.shots?.length
+                        ? "planned"
+                        : "unplanned";
+                    return (
+                      <article
+                        key={n}
+                        data-plan-scene={n}
+                        data-state={state}
+                        style={{
+                          animationDelay: `${Math.min(k, 16) * 25}ms`,
+                          animationFillMode: "both",
+                        }}
+                        className={cn(
+                          "relative animate-in overflow-hidden rounded-md border bg-[#222] px-3 py-2.5 text-xs transition-[border-color,box-shadow,opacity] duration-500 fade-in-0 slide-in-from-bottom-1",
+                          state === "working"
+                            ? "border-[#2D8CEB]/60 shadow-[0_0_20px_rgba(45,140,235,0.16)]"
+                            : state === "done" || state === "planned"
+                              ? "border-[#3FB950]/30"
+                              : "border-[#2A2A2A]",
+                          state === "waiting" && "opacity-60",
+                        )}
+                      >
+                        {/* Being planned: a light runs round its edge. */}
+                        {state === "working" && (
+                          <>
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute -inset-[60%] animate-[spin_2.6s_linear_infinite] bg-[conic-gradient(from_0deg,transparent_0_65%,rgba(75,163,255,0.9)_82%,transparent_92%)]"
+                            />
+                            <span
+                              aria-hidden
+                              className="pointer-events-none absolute inset-px rounded-[5px] bg-[#1F2630]"
+                            />
+                          </>
+                        )}
+                        <div className="relative flex items-center justify-between gap-2">
+                          <span className="font-semibold text-[#E5E5E5]">
+                            {t("live.sceneChip", { n })}
+                          </span>
+                          <span
+                            key={state}
+                            className={cn(
+                              "flex animate-in items-center gap-1 text-[11px] duration-300 fade-in-0",
+                              state === "done" || state === "planned"
+                                ? "text-[#6FD37E]"
+                                : state === "working"
+                                  ? "text-[#4BA3FF]"
+                                  : "text-[#6E6E6E]",
+                            )}
+                          >
+                            {state === "working" && (
+                              <span className="flex gap-0.5" aria-hidden>
+                                {[0, 1, 2].map((i) => (
+                                  <span
+                                    key={i}
+                                    className="size-1 animate-bounce rounded-full bg-[#4BA3FF]"
+                                    style={{ animationDelay: `${i * 140}ms` }}
+                                  />
+                                ))}
+                              </span>
+                            )}
+                            {(state === "done" || state === "planned") && (
+                              <CheckIcon className="size-3" />
+                            )}
+                            {state === "planned"
+                              ? t("ws.sceneShots", {
+                                  count: scene.shots?.length ?? 0,
+                                })
+                              : state === "unplanned"
+                                ? t("ws.sceneNoShots")
+                                : t(
+                                    state === "done"
+                                      ? "live.planDone"
+                                      : state === "working"
+                                        ? "live.planWorking"
+                                        : "live.planWaiting",
+                                  )}
+                          </span>
+                        </div>
+                        <p
+                          className={cn(
+                            "relative mt-1 line-clamp-3 leading-relaxed",
+                            state === "working"
+                              ? "text-[#C8D6E5]"
+                              : "text-[#9A9A9A]",
+                          )}
+                        >
+                          {scene.content}
+                        </p>
+                        {/* What planning gave it: its shots by size, and the pictures to draw. */}
+                        {(state === "done" || state === "planned") &&
+                          (scene.shots?.length ?? 0) > 0 && (
+                            <div className="relative mt-2 flex flex-wrap items-center gap-1">
+                              {scene.shots!.map((shot, i) => (
+                                <span
+                                  key={i}
+                                  style={{
+                                    animationDelay: `${i * 70}ms`,
+                                    animationFillMode: "both",
+                                  }}
+                                  className="animate-in rounded bg-[#2D8CEB]/12 px-1.5 py-0.5 text-[10px] font-medium text-[#7DB9F5] duration-300 zoom-in-75"
+                                >
+                                  {tScript(`shotSizes.${shot.shotSize}`)}
+                                </span>
+                              ))}
+                              <span className="ms-auto text-[10.5px] text-[#8A8A8A] tabular-nums">
+                                {t("live.pictures", {
+                                  count: scene.requiredAssets.length,
+                                })}
+                              </span>
+                            </div>
+                          )}
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : groups.length === 0 ? (
+              <p className="m-auto px-6 text-center text-sm text-[#8A8A8A]">
                 {t("empty")}
               </p>
             ) : (
-              <Tabs
-                value={activeTab}
-                onValueChange={(value) =>
-                  setTab(value as PromptGroup["category"])
-                }
-                className="flex min-h-0 flex-1 flex-col"
+              <div
+                key={activeTab}
+                data-scroll=""
+                className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2"
               >
-                <TabsList variant="line" className="w-full justify-start">
-                  <TabsTrigger value="character" className="gap-1.5">
-                    {t("characterGroup")}
-                    <Badge variant="light" color="gray" size="sm">
-                      {characterGroups.length}
-                    </Badge>
-                  </TabsTrigger>
-                  <TabsTrigger value="background" className="gap-1.5">
-                    {t("backgroundGroup")}
-                    <Badge variant="light" color="gray" size="sm">
-                      {backgroundGroups.length}
-                    </Badge>
-                  </TabsTrigger>
-                </TabsList>
-                <TabsContent
-                  value="character"
-                  className="pt-3 md:custom-scrollbar md:min-h-0 md:flex-1 md:overflow-y-auto"
-                >
-                  {renderList(characterGroups)}
-                </TabsContent>
-                <TabsContent
-                  value="background"
-                  className="pt-3 md:custom-scrollbar md:min-h-0 md:flex-1 md:overflow-y-auto"
-                >
-                  {renderList(backgroundGroups)}
-                </TabsContent>
-              </Tabs>
+                {renderList(
+                  activeTab === "character"
+                    ? characterGroups
+                    : backgroundGroups,
+                )}
+              </div>
             )}
-          </div>
+          </section>
+        </div>
+
+        {/* Status line: what the AI does now, and where the range stands */}
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#2A2A2A] px-4 py-2 text-xs">
+          <p
+            data-live="status-line"
+            className="min-w-0 flex-1 truncate text-[#B5B5B5]"
+          >
+            {importQueue.some(
+              (item) => item.state === "waiting" || item.state === "working",
+            )
+              ? t("live.importHint")
+              : planning
+                ? t("live.hintPlan")
+                : generating
+                  ? t("live.hintWrite", {
+                      count: writingKeys.length || PROMPTS_PER_REQUEST,
+                    })
+                  : t("ws.status", {
+                      scenes: sceneCount,
+                      prompts: generatedCount,
+                      images: importedCount,
+                      total: groups.length,
+                    })}
+          </p>
+          {(planning || generating) && (
+            <p className="text-[#F5C76A]">{t("ws.keepOpen")}</p>
+          )}
         </div>
         <ReportPromptDialog
           open={reportGroup !== undefined}
@@ -2652,6 +3665,37 @@ export default function BatchPromptDialog({
           onOpenChange={(next) => !next && setToolsTarget(null)}
           target={toolsTarget}
           onSaved={() => onImported()}
+        />
+        <div
+          ref={flights}
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-40 overflow-hidden rounded-[inherit]"
+        />
+        <LiveCursors
+          agents={liveAgents}
+          crew={crewSize(
+            planning
+              ? (planIndices?.length ?? planning.to - planning.from + 1)
+              : generating
+                ? Math.max(writingKeys.length, groups.length - generatedCount)
+                : importQueue.length,
+            3,
+          )}
+          finale={
+            finale
+              ? {
+                  text: finale,
+                  team: PROMPT_TEAM,
+                  onDone: () => {
+                    setFinale(null);
+                    if (checkAfterFinale.current) {
+                      checkAfterFinale.current = false;
+                      onPicturesImported?.();
+                    }
+                  },
+                }
+              : null
+          }
         />
       </DialogContent>
     </Dialog>

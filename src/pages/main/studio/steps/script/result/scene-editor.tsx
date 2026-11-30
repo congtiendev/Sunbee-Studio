@@ -31,7 +31,13 @@ import type {
   RequiredAssetType,
   ScriptScene,
 } from "@shared/types";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { cn } from "@/utils";
 import { roleGradient } from "../../scene-cover";
 import ScenesList from "./scenes-list";
@@ -44,7 +50,11 @@ const SOFT_TEXTAREA =
 
 const SECTION_TITLE = "text-sm font-semibold text-gray-800 dark:text-white/90";
 
-type RosterEntry = { name: string; appearance: string; appearanceImageFileId?: string };
+type RosterEntry = {
+  name: string;
+  appearance: string;
+  appearanceImageFileId?: string;
+};
 
 interface SceneEditorProps {
   scenes: ScriptScene[];
@@ -197,9 +207,18 @@ export default function SceneEditor({
   const objectHelpers = rosterHelpers(setObjectRosterDraft);
 
   const updateScene = (index: number, patch: Partial<ScriptScene>) =>
-    setDraft((prev) => prev?.map((scene, i) => (i === index ? { ...scene, ...patch } : scene)) ?? null);
+    setDraft(
+      (prev) =>
+        prev?.map((scene, i) =>
+          i === index ? { ...scene, ...patch } : scene,
+        ) ?? null,
+    );
 
-  const updateAsset = (sceneIndex: number, assetIndex: number, patch: Partial<RequiredAsset>) =>
+  const updateAsset = (
+    sceneIndex: number,
+    assetIndex: number,
+    patch: Partial<RequiredAsset>,
+  ) =>
     setDraft(
       (prev) =>
         prev?.map((scene, i) =>
@@ -240,7 +259,12 @@ export default function SceneEditor({
       (prev) =>
         prev?.map((scene, i) =>
           i === sceneIndex
-            ? { ...scene, requiredAssets: scene.requiredAssets.filter((_, j) => j !== assetIndex) }
+            ? {
+                ...scene,
+                requiredAssets: scene.requiredAssets.filter(
+                  (_, j) => j !== assetIndex,
+                ),
+              }
             : scene,
         ) ?? null,
     );
@@ -248,7 +272,9 @@ export default function SceneEditor({
   const handleApprove = async () => {
     const edited = (draft ?? scenes).map((scene) => ({
       ...scene,
-      requiredAssets: scene.requiredAssets.filter((asset) => asset.description.trim()),
+      requiredAssets: scene.requiredAssets.filter((asset) =>
+        asset.description.trim(),
+      ),
     }));
     if (
       await onApprove(
@@ -336,7 +362,11 @@ export default function SceneEditor({
                   disabled={approving || !canApprove}
                   onClick={() => void handleApprove()}
                 >
-                  {approving ? <Spinner /> : <CheckCircleIcon className="size-4" />}
+                  {approving ? (
+                    <Spinner />
+                  ) : (
+                    <CheckCircleIcon className="size-4" />
+                  )}
                   {t("approve.approve")}
                 </Button>
               )}
@@ -345,7 +375,9 @@ export default function SceneEditor({
         </div>
       </div>
       {!approved && !draft && (
-        <p className="text-xs text-gray-500 dark:text-gray-400">{t("approve.hint")}</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {t("approve.hint")}
+        </p>
       )}
 
       {draft ? (
@@ -365,12 +397,17 @@ export default function SceneEditor({
                   uploading={uploadingImageFor === character.name}
                   attachImageLabel={t("approve.attachImage")}
                   onAppearanceChange={(appearance) =>
-                    characterHelpers.updateAppearance(character.name, appearance)
+                    characterHelpers.updateAppearance(
+                      character.name,
+                      appearance,
+                    )
                   }
                   onImageChange={(fileId) =>
                     characterHelpers.updateImage(character.name, fileId)
                   }
-                  onUpload={(file) => void characterHelpers.upload(character.name, file)}
+                  onUpload={(file) =>
+                    void characterHelpers.upload(character.name, file)
+                  }
                 />
               ))}
             </section>
@@ -392,8 +429,12 @@ export default function SceneEditor({
                   onAppearanceChange={(appearance) =>
                     objectHelpers.updateAppearance(object.name, appearance)
                   }
-                  onImageChange={(fileId) => objectHelpers.updateImage(object.name, fileId)}
-                  onUpload={(file) => void objectHelpers.upload(object.name, file)}
+                  onImageChange={(fileId) =>
+                    objectHelpers.updateImage(object.name, fileId)
+                  }
+                  onUpload={(file) =>
+                    void objectHelpers.upload(object.name, file)
+                  }
                 />
               ))}
             </section>
@@ -417,7 +458,8 @@ export default function SceneEditor({
                     {t(`narrativeRoles.${scene.narrativeRole}`)}
                   </span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {t(`shotSizes.${scene.shotSize}`)} · {t(`cameraMovements.${scene.cameraMovement}`)}
+                    {t(`shotSizes.${scene.shotSize}`)} ·{" "}
+                    {t(`cameraMovements.${scene.cameraMovement}`)}
                   </span>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -426,7 +468,9 @@ export default function SceneEditor({
                     <Textarea
                       className={SOFT_TEXTAREA}
                       value={scene.content}
-                      onChange={(e) => updateScene(sceneIndex, { content: e.target.value })}
+                      onChange={(e) =>
+                        updateScene(sceneIndex, { content: e.target.value })
+                      }
                     />
                   </Field>
                   <Field>
@@ -435,7 +479,9 @@ export default function SceneEditor({
                       className={SOFT_TEXTAREA}
                       value={scene.visualDescription}
                       onChange={(e) =>
-                        updateScene(sceneIndex, { visualDescription: e.target.value })
+                        updateScene(sceneIndex, {
+                          visualDescription: e.target.value,
+                        })
                       }
                     />
                   </Field>
@@ -446,7 +492,9 @@ export default function SceneEditor({
                     className={SOFT_TEXTAREA}
                     value={scene.narration ?? ""}
                     placeholder={t("sceneNarrationPlaceholder")}
-                    onChange={(e) => updateScene(sceneIndex, { narration: e.target.value })}
+                    onChange={(e) =>
+                      updateScene(sceneIndex, { narration: e.target.value })
+                    }
                   />
                 </Field>
                 <Field className="w-32">
@@ -458,7 +506,10 @@ export default function SceneEditor({
                     value={scene.estimatedDurationSec}
                     onChange={(e) =>
                       updateScene(sceneIndex, {
-                        estimatedDurationSec: Math.max(0, Number(e.target.value) || 0),
+                        estimatedDurationSec: Math.max(
+                          0,
+                          Number(e.target.value) || 0,
+                        ),
                       })
                     }
                   />
@@ -471,12 +522,18 @@ export default function SceneEditor({
                       onCheckedChange={(use) =>
                         updateScene(sceneIndex, {
                           music: use
-                            ? { use, mood: scene.music?.mood ?? "", reason: scene.music?.reason ?? "" }
+                            ? {
+                                use,
+                                mood: scene.music?.mood ?? "",
+                                reason: scene.music?.reason ?? "",
+                              }
                             : { use, mood: "", reason: "" },
                         })
                       }
                     />
-                    <Label htmlFor={`scene-music-${scene.id}`}>{t("sceneMusic")}</Label>
+                    <Label htmlFor={`scene-music-${scene.id}`}>
+                      {t("sceneMusic")}
+                    </Label>
                   </div>
                   {scene.music?.use && (
                     <div className="grid gap-3 md:grid-cols-2">
@@ -484,14 +541,18 @@ export default function SceneEditor({
                         value={scene.music.mood}
                         placeholder={t("sceneMusicMood")}
                         onChange={(e) =>
-                          updateScene(sceneIndex, { music: { ...scene.music!, mood: e.target.value } })
+                          updateScene(sceneIndex, {
+                            music: { ...scene.music!, mood: e.target.value },
+                          })
                         }
                       />
                       <Input
                         value={scene.music.reason}
                         placeholder={t("sceneMusicReason")}
                         onChange={(e) =>
-                          updateScene(sceneIndex, { music: { ...scene.music!, reason: e.target.value } })
+                          updateScene(sceneIndex, {
+                            music: { ...scene.music!, reason: e.target.value },
+                          })
                         }
                       />
                     </div>
@@ -506,11 +567,15 @@ export default function SceneEditor({
                       <Select
                         value={asset.type}
                         onValueChange={(value) =>
-                          updateAsset(sceneIndex, assetIndex, { type: value as RequiredAssetType })
+                          updateAsset(sceneIndex, assetIndex, {
+                            type: value as RequiredAssetType,
+                          })
                         }
                       >
                         <SelectTrigger className="w-32 shrink-0">
-                          <SelectValue>{() => t(`assetTypes.${asset.type}`)}</SelectValue>
+                          <SelectValue>
+                            {() => t(`assetTypes.${asset.type}`)}
+                          </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           {ASSET_TYPES.map((type) => (
@@ -524,7 +589,9 @@ export default function SceneEditor({
                         value={asset.description}
                         placeholder={t("approve.assetPlaceholder")}
                         onChange={(e) =>
-                          updateAsset(sceneIndex, assetIndex, { description: e.target.value })
+                          updateAsset(sceneIndex, assetIndex, {
+                            description: e.target.value,
+                          })
                         }
                       />
                       <Button

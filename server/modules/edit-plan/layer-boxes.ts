@@ -8,9 +8,12 @@ import { dataDir } from "../../env.js";
 import { isFreshBuild } from "./fresh-build.js";
 import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
 import { logger } from "../../services/logger.js";
+import { editSkillRules } from "../script/edit-skill-rules.js";
 import { boxOf } from "../script/schema.js";
 import { gridFromDescription, isSpriteSheet, sheetGridInImage, type SpriteGrid } from "./sprites.js";
 import { placeLayersTask, type LayerShotInput } from "./tasks/place-layers.js";
+import { composeShotTask, type ComposeRelation, type ComposeShotDef } from "./tasks/compose-shot.js";
+import { runImageTool } from "../image-tools/eraser.js";
 
 type Caller = { id: string; role: string };
 type Scene = ScriptAnalysisRecord["scenes"][number];
@@ -31,15 +34,70 @@ async function gridOf(picture: PickedPicture, asset: RequiredAsset): Promise<Spr
   return sheetGridInImage(picture.path, picture.width, picture.height).catch(() => null);
 }
 
-/** Bump when what's cached changes. */
-const BOXES_VERSION = 5;
+/** The version the layouts of `editPlan.placeLayers` were cached under (read only now; don't change). */
+const BOXES_VERSION = 8;
+/** Bump when what's cached per shot by `editPlan.composeShot` changes. */
+const COMPOSE_VERSION = 1;
+/** How many layout calls (each a few scenes) run at the same time. */
+const PLACE_PARALLEL = 4;
 /** Scenes placed per AI call: enough to see the shots around each one, small enough to answer well. */
 const SCENES_PER_CALL = 4;
 /** Longest side of the pictures shown to the task (enough to see a desk top or a face; few tokens). */
 const THUMB_PX = 384;
 
 const hashOf = (v: unknown) => createHash("sha1").update(JSON.stringify(v)).digest("hex").slice(0, 20);
+/** The layouts `editPlan.placeLayers` made, per scene key (read only: kept so those videos don't pay to be laid out again). */
 const cacheFile = () => join(dataDir(), "cache", "layer-boxes", "scenes.json");
+/** What the AI saw each layer rest on (`restsOn`, per scene key) — placeLayers' layouts. */
+const restsFile = () => join(dataDir(), "cache", "layer-boxes", "rests.json");
+/** Which way each layer faces in its shot's scene thumbnail (`facing`, per scene key) — placeLayers' layouts. */
+const facingFile = () => join(dataDir(), "cache", "layer-boxes", "facing.json");
+/** The shot layouts of `editPlan.composeShot`, per shot key (its inputs and the shot before it). */
+const shotsFile = () => join(dataDir(), "cache", "layer-boxes", "shots.json");
+/** Longest side of a scene thumbnail shown to the task: the whole shot, big enough to read each layer's place and facing. */
+const SHOT_THUMB_PX = 768;
+
+export type ThumbnailFacing = "left" | "right" | "camera";
+
+/** Where each layer was found in its shot's scene thumbnail by its pixels (`locate`), per thumbnail + picture + box. */
+const locatedFile = () => join(dataDir(), "cache", "layer-boxes", "located.json");
+/** A pixel match this good is where the layer is (correlation of its outline's grey; a wrong place scores ~0.2–0.4). */
+const LOCATE_MIN_SCORE = 0.55;
+/** A match moved further than this from the AI's box (share of the frame) is another thing that looks alike: not taken. */
+const LOCATE_MAX_SHIFT = 0.15;
+
+interface Located {
+  found: boolean;
+  score?: number;
+  flipped?: boolean;
+  box?: [number, number, number, number];
+}
+
+/** A surface of the backdrop a layer was put on, as the AI read it off the picture (shares of the frame's height). */
+export interface SeenSurface {
+  surface: string;
+  surfaceTop: number;
+  surfaceBottom: number;
+  behind: boolean;
+}
+
+/** What the AI answered for one layer of a shot (`editPlan.composeShot`), kept per shot. */
+interface ComposedEntry {
+  box: AssetBox;
+  facing?: ThumbnailFacing;
+  framing?: "full" | "bust" | "closeup";
+  relation?: Exclude<ComposeRelation, "none">;
+  host?: string;
+  ruleRefs?: string[];
+  rest?: SeenSurface;
+}
+
+/** A layer that belongs to another of its shot, as the AI read it (the builder keeps it with its host). */
+export interface ComposedRelation {
+  kind: Exclude<ComposeRelation, "none">;
+  dependent: string;
+  host: string;
+}
 
 /** A layer the builder lays over the background: a cutout picture, a sprite sheet, a line of editor text. */
 const isLayer = (a: RequiredAsset) => a.layer === "cutout" && (a.type === "image" || a.type === "graphic");
@@ -79,6 +137,21 @@ function shotsOf(scene: Scene): (LayerShotInput & { backgroundAsset?: RequiredAs
   });
 }
 
+/** A shot's scene thumbnail as the task sees it (a JPEG, the whole frame), cached by file. */
+async function shotThumbnailImage(picture: PickedPicture): Promise<string | null> {
+  const out = join(dataDir(), "cache", "layer-boxes", "thumbs", `${picture.fileId}_shot.jpg`);
+  if (!existsSync(out)) {
+    await mkdir(dirname(out), { recursive: true });
+    const ok = await new Promise<boolean>((resolve) => {
+      const child = spawn("ffmpeg", ["-v", "error", "-y", "-i", picture.path, "-vf", `scale=${SHOT_THUMB_PX}:${SHOT_THUMB_PX}:force_original_aspect_ratio=decrease`, "-frames:v", "1", "-q:v", "3", out]);
+      child.on("error", () => resolve(false));
+      child.on("close", (code) => resolve(code === 0));
+    });
+    if (!ok) return null;
+  }
+  return `data:image/jpeg;base64,${(await readFile(out)).toString("base64")}`;
+}
+
 /** A small PNG of a picture (a sprite sheet: its first cell) for the task to look at, cached; with its aspect. */
 async function thumbnailOf(picture: PickedPicture, asset: RequiredAsset): Promise<{ dataUrl: string; aspect: number } | null> {
   const grid = await gridOf(picture, asset);
@@ -100,15 +173,25 @@ async function thumbnailOf(picture: PickedPicture, asset: RequiredAsset): Promis
   return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, aspect: width / Math.max(1, height) };
 }
 
+async function readJson<T>(file: string): Promise<T> {
+  try {
+    return JSON.parse(await readFile(file, "utf8")) as T;
+  } catch {
+    // none yet
+    return {} as T;
+  }
+}
+
 /**
- * The edit's layout of every frame, decided by Claude (the app's AI, `editPlan.placeLayers`) by the house layout
- * rules, LOOKING at the frame like an editor at the screen: each shot's background picture and each layer's
- * picture go with it, so a laptop stands on the desk top it sees and a blush goes on the cheeks it sees — not on a
- * number in the plan's words. Each layer's final box on screen comes back; the builder places it exactly there and
- * its own layout code doesn't move it again. Cached per scene (its shots and layers as written, the pictures
- * picked, the frame shape, the task's prompt): a scene is laid out once, and again only when any of those change.
- * Empty when there's no key or the AI fails (the builder then falls back to the planner's boxes, else the words,
- * and says so).
+ * The edit's layout of every frame, decided by Claude (`editPlan.composeShot`, giai đoạn 7) by the house layout rules,
+ * LOOKING at the frame like an editor at the screen: the shot's scene thumbnail, its background and each layer's picture
+ * go with it, so a laptop stands on the desk top it sees and a blush goes on the cheeks it sees — not on a number in the
+ * plan's words. One answer per layer: its box on screen, its facing and framing as seen, the layer it belongs to (a mark
+ * on a face, a label under its picture), the rule codes that placed it. Cached per SHOT (its words, pictures and
+ * thumbnail, the shot before it, the frame shape, the task's prompt): a changed shot is asked again with the other shots
+ * of its scene sent as already laid out, so it keeps to them. A scene laid out before by `editPlan.placeLayers` keeps that
+ * layout (read from its cache) until it changes. Empty when there's no key or the AI fails (the builder then falls back to
+ * the planner's boxes, else the words, and says so).
  */
 export async function layerBoxesFor(
   caller: Caller,
@@ -117,18 +200,51 @@ export async function layerBoxesFor(
   pictureOf: (asset: RequiredAsset, sceneIndex: number) => Promise<PickedPicture | null>,
   /** What each layer is for the layout (the element tags' role), when tagged. */
   roleOf: (asset: RequiredAsset) => string | undefined = () => undefined,
-): Promise<{ boxes: Map<string, AssetBox>; note: string }> {
+  /** Whether a picked picture had its drawn desk strip erased (its bottom is the person's straight cut). */
+  desklessOf: (fileId: string) => boolean = () => false,
+  /** How tall a picture's own drawn desk strip is (share of its height; 0 = none): its top goes on the desk's far edge. */
+  stripOf: (fileId: string) => number = () => 0,
+  /** A shot's scene thumbnail (`shared/shot-thumbnail.ts`) when one is picked and still holds: the target layout. */
+  shotThumbnailOf: (sceneIndex: number, shotOrder: number) => PickedPicture | null = () => null,
+): Promise<{
+  boxes: Map<string, AssetBox>;
+  rests: Map<string, SeenSurface>;
+  /** Which way each layer faces in its shot's scene thumbnail. */
+  facing: Map<string, ThumbnailFacing>;
+  /** The layers of shots laid out from a scene thumbnail. */
+  fromThumbnail: Set<string>;
+  /** Layers whose picture matches its thumbnail MIRRORED (found by pixels): the builder flips them. */
+  mirrored: Set<string>;
+  /** A person's framing as the AI saw it in their picture (`composeShot` only). */
+  framing: Map<string, "full" | "bust" | "closeup">;
+  /** Per shot ("scene/order"), the layers that belong to another (`composeShot` only). */
+  relations: Map<string, ComposedRelation[]>;
+  /** The rule codes that placed each layer (`composeShot` only). */
+  ruleRefs: Map<string, string[]>;
+  note: string;
+}> {
   const boxes = new Map<string, AssetBox>();
+  const rests = new Map<string, SeenSurface>();
+  const facing = new Map<string, ThumbnailFacing>();
+  const fromThumbnail = new Set<string>();
+  const framing = new Map<string, "full" | "bust" | "closeup">();
+  const relations = new Map<string, ComposedRelation[]>();
+  const ruleRefs = new Map<string, string[]>();
+  const empty = (note: string) => ({ boxes, rests, facing, fromThumbnail, mirrored: new Set<string>(), framing, relations, ruleRefs, note });
   const laidOut = scenes.filter((s) => s.requiredAssets.some(isLayer));
-  if (laidOut.length === 0) return { boxes, note: "" };
+  if (laidOut.length === 0) return empty("");
   const ctx = taskContextFor(caller.id);
   const provider = "claude" as const;
-  if (!hasProviderKey(ctx, provider)) return { boxes, note: "Chưa có API key Claude để AI đặt khung các lớp — vị trí đoán từ câu chữ." };
+  if (!hasProviderKey(ctx, provider)) return empty("Chưa có API key Claude để AI đặt khung các lớp — vị trí đoán từ câu chữ.");
+  const shotThumbnail = (id: string) => {
+    const [sceneIndex, order] = id.split("/").map(Number);
+    return shotThumbnailOf(sceneIndex!, order!);
+  };
   const frameAspect = canvas.width / canvas.height;
-  const promptHash = hashOf(promptOf(ctx, placeLayersTask, "system"));
-  // Which picture each asset has (a new pick lays the scene out again).
+  const skillRules = editSkillRules("layout");
+  // Which picture each asset has (a new pick lays the shot out again).
   const pictures = new Map<string, PickedPicture | null>();
-  // A picture seen to be a sheet though its words say single: its key changes, so only that scene is laid out again.
+  // A picture seen to be a sheet though its words say single: its key changes, so only that shot is laid out again.
   const seenSheets = new Map<string, string>();
   for (const scene of laidOut) {
     for (const asset of scene.requiredAssets) {
@@ -141,6 +257,7 @@ export async function layerBoxesFor(
       }
     }
   }
+  const shotsBy = new Map(laidOut.map((scene) => [scene.index, shotsOf(scene)] as const));
   const plain = (shot: ReturnType<typeof shotsOf>[number]) => {
     const { backgroundAsset, layerAssets, ...rest } = shot;
     return {
@@ -152,21 +269,47 @@ export async function layerBoxesFor(
         return fileId && sheet ? `${fileId}#${sheet}` : fileId;
       }),
       roles: layerAssets.map((a) => roleOf(a) ?? null),
+      // A scene thumbnail picked (or changed) lays the shot out again.
+      ...(shotThumbnail(shot.id) ? { thumb: shotThumbnail(shot.id)!.fileId } : {}),
     };
   };
-  const keyOf = (scene: Scene) => hashOf([BOXES_VERSION, frameAspect, promptHash, shotsOf(scene).map(plain)]);
-  let cache: Record<string, Record<string, AssetBox>> = {};
-  try {
-    cache = JSON.parse(await readFile(cacheFile(), "utf8")) as typeof cache;
-  } catch {
-    // first run
+  // The layouts `editPlan.placeLayers` made before (per scene), read as they are.
+  const legacyHash = hashOf([promptOf(ctx, placeLayersTask, "system"), skillRules ?? ""]);
+  const legacyKeyOf = (scene: Scene) => hashOf([BOXES_VERSION, frameAspect, legacyHash, shotsBy.get(scene.index)!.map(plain)]);
+  const legacyBoxes = await readJson<Record<string, Record<string, AssetBox>>>(cacheFile());
+  const legacyRests = await readJson<Record<string, Record<string, SeenSurface>>>(restsFile());
+  const legacyFacing = await readJson<Record<string, Record<string, ThumbnailFacing>>>(facingFile());
+  const composeHash = hashOf([promptOf(ctx, composeShotTask, "system"), skillRules ?? ""]);
+  const shotKeyOf = (scene: Scene, i: number) => {
+    const shots = shotsBy.get(scene.index)!;
+    return hashOf([COMPOSE_VERSION, frameAspect, composeHash, plain(shots[i]!), i > 0 ? plain(shots[i - 1]!) : null]);
+  };
+  const shotCache = await readJson<Record<string, Record<string, ComposedEntry>>>(shotsFile());
+  const fresh = isFreshBuild();
+  // Per scene: laid out by composeShot (every shot cached), kept from placeLayers, or (partly) to ask.
+  const legacyScenes = new Set<number>();
+  const todo: Scene[] = [];
+  for (const scene of laidOut) {
+    const shots = shotsBy.get(scene.index)!;
+    const cached = shots.filter((_, i) => !fresh && shotKeyOf(scene, i) in shotCache).length;
+    if (cached === shots.length) continue;
+    if (cached === 0 && !fresh && legacyKeyOf(scene) in legacyBoxes) {
+      legacyScenes.add(scene.index);
+      continue;
+    }
+    todo.push(scene);
   }
-  const todo = laidOut.filter((s) => isFreshBuild() || !(keyOf(s) in cache));
   let failed = 0;
+  let askedShots = 0;
+  let dirty = false;
+  const failures: string[] = [];
   /** Things the code moved onto the surface they are put on (`seatOnSurfaces`). */
   const seated: string[] = [];
-  for (let from = 0; from < todo.length; from += SCENES_PER_CALL) {
-    const part = todo.slice(from, from + SCENES_PER_CALL);
+  // The calls are independent (each reads its own scenes' shots and pictures): PLACE_PARALLEL at a time, not one after the
+  // other (V4 28/11/2026: 8 calls in a row took 12 minutes of a 63-minute build).
+  const parts: Scene[][] = [];
+  for (let from = 0; from < todo.length; from += SCENES_PER_CALL) parts.push(todo.slice(from, from + SCENES_PER_CALL));
+  const placePart = async (part: Scene[]): Promise<void> => {
     // The pictures the shots point at, each once.
     const images: string[] = [];
     const indexOf = new Map<string, number>();
@@ -182,44 +325,228 @@ export async function layerBoxesFor(
       }
       return { index: indexOf.get(key)!, aspect: thumb.aspect };
     };
-    const shots: LayerShotInput[] = [];
+    const shots: ComposeShotDef[] = [];
+    const keyOfShot = new Map<string, string>();
     for (const scene of part) {
-      for (const shot of shotsOf(scene)) {
+      for (const [i, shot] of shotsBy.get(scene.index)!.entries()) {
         const { backgroundAsset, layerAssets, ...input } = shot;
+        const key = shotKeyOf(scene, i);
+        keyOfShot.set(input.id, key);
+        // A shot already laid out (or with nothing to lay out) is sent as it is: the frame the others keep to.
+        const kept = input.layers.length === 0 ? {} : fresh ? undefined : shotCache[key];
         const bg = await imageFor(backgroundAsset);
         const layers = await Promise.all(
           input.layers.map(async (layer, k) => {
             const seen = layer.kind === "text" ? undefined : await imageFor(layerAssets[k]);
             const role = roleOf(layerAssets[k]!);
-            const tagged = role ? { ...layer, role } : layer;
+            const fileId = pictures.get(layerAssets[k]!.id)?.fileId;
+            const deskless = fileId ? desklessOf(fileId) : false;
+            const tagged = { ...layer, ...(role ? { role } : {}), ...(deskless ? { deskless: true } : {}) };
             return seen ? { ...tagged, image: seen.index, aspect: Math.round(seen.aspect * 100) / 100 } : tagged;
           }),
         );
-        shots.push({ ...input, layers, ...(bg ? { backgroundImage: bg.index } : {}) });
-      }
-    }
-    try {
-      const out = await runTask(placeLayersTask, { frameAspect, shots, images, provider }, ctx);
-      seated.push(...(out.seated ?? []));
-      const got = new Map(out.boxes.map(({ id, ...box }) => [id, boxOf(box).box]));
-      for (const scene of part) {
-        const placed: Record<string, AssetBox> = {};
-        for (const layer of shotsOf(scene).flatMap((s) => s.layers)) {
-          const box = got.get(layer.id);
-          if (box) placed[layer.id] = box;
+        const thumb = shotThumbnail(input.id);
+        const thumbImage = thumb ? await shotThumbnailImage(thumb).catch(() => null) : null;
+        let thumbnailImage: number | undefined;
+        if (thumb && thumbImage) {
+          const tk = `${thumb.fileId}|shot`;
+          if (!indexOf.has(tk)) {
+            indexOf.set(tk, images.length);
+            images.push(thumbImage);
+          }
+          thumbnailImage = indexOf.get(tk)!;
         }
-        cache[keyOf(scene)] = placed;
+        shots.push({
+          ...input,
+          layers,
+          ...(bg ? { backgroundImage: bg.index } : {}),
+          ...(thumbnailImage !== undefined ? { thumbnailImage } : {}),
+          ...(kept ? { decided: Object.entries(kept).map(([id, e]) => ({ id, ...e.box })) } : {}),
+        });
       }
-    } catch (err) {
-      failed += part.length;
-      logger.warn("place layers", { error: err instanceof Error ? err.message : String(err) });
     }
+    let last = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const out = await runTask(composeShotTask, { frameAspect, shots, images, provider, ...(skillRules ? { skillRules } : {}) }, ctx);
+        seated.push(...(out.seated ?? []));
+        const restOf = new Map((out.restsOn ?? []).map((r) => [r.id, r]));
+        const got = new Map(out.layers.map((l) => [l.id, l]));
+        for (const shot of shots) {
+          const key = keyOfShot.get(shot.id)!;
+          if (shot.decided) {
+            if (shot.layers.length === 0 && !(key in shotCache)) shotCache[key] = {};
+            continue;
+          }
+          const entries: Record<string, ComposedEntry> = {};
+          for (const layer of shot.layers) {
+            const l = got.get(layer.id);
+            if (!l) continue;
+            const r = restOf.get(layer.id);
+            entries[layer.id] = {
+              box: boxOf({ left: l.left, top: l.top, width: l.width, height: l.height }).box,
+              ...(l.facing !== "none" ? { facing: l.facing } : {}),
+              ...(l.framing !== "none" ? { framing: l.framing } : {}),
+              ...(l.relation !== "none" && l.host ? { relation: l.relation, host: l.host } : {}),
+              ruleRefs: l.ruleRefs,
+              ...(r
+                ? {
+                    rest: {
+                      surface: r.surface,
+                      surfaceTop: Math.min(r.surfaceTop, r.surfaceBottom),
+                      surfaceBottom: Math.max(r.surfaceTop, r.surfaceBottom),
+                      behind: r.behind === true,
+                    },
+                  }
+                : {}),
+            };
+          }
+          shotCache[key] = entries;
+          askedShots += 1;
+        }
+        dirty = true;
+        return;
+      } catch (err) {
+        last = err instanceof Error ? err.message : String(err);
+        logger.warn("compose shots", { error: last });
+      }
+    }
+    failed += part.length;
+    failures.push(last);
+  };
+  for (let i = 0; i < parts.length; i += PLACE_PARALLEL) await Promise.all(parts.slice(i, i + PLACE_PARALLEL).map(placePart));
+  if (dirty) {
+    await mkdir(dirname(shotsFile()), { recursive: true });
+    await writeFile(shotsFile(), JSON.stringify(shotCache));
   }
-  if (todo.length > failed) {
-    await mkdir(dirname(cacheFile()), { recursive: true });
-    await writeFile(cacheFile(), JSON.stringify(cache));
+  // Each scene's layout as it stands: from composeShot per shot, or as placeLayers left it.
+  const layoutOf = (scene: Scene) => {
+    if (legacyScenes.has(scene.index)) {
+      const key = legacyKeyOf(scene);
+      return { laid: legacyBoxes[key] ?? {}, kept: legacyRests[key] ?? {}, faces: legacyFacing[key] ?? {} };
+    }
+    const laid: Record<string, AssetBox> = {};
+    const kept: Record<string, SeenSurface> = {};
+    const faces: Record<string, ThumbnailFacing> = {};
+    for (const [i, shot] of shotsBy.get(scene.index)!.entries()) {
+      const entries = shotCache[shotKeyOf(scene, i)];
+      if (!entries) continue;
+      const shotRelations: ComposedRelation[] = [];
+      for (const [id, e] of Object.entries(entries)) {
+        laid[id] = e.box;
+        if (e.rest) kept[id] = e.rest;
+        if (e.facing) faces[id] = e.facing;
+        if (e.framing) framing.set(id, e.framing);
+        if (e.ruleRefs?.length) ruleRefs.set(id, e.ruleRefs);
+        if (e.relation && e.host) shotRelations.push({ kind: e.relation, dependent: id, host: e.host });
+      }
+      if (shotRelations.length) relations.set(shot.id, shotRelations);
+    }
+    return { laid, kept, faces };
+  };
+  // A person sitting behind the backdrop's desk is seated again on every build, from the boxes and desk edges kept (no AI
+  // call): whether their picture draws its own desk is read off its pixels now, and a cached box seated by the old reading
+  // would keep them floating over the desk or sunk over its top (V4 27/11/2026, lỗi 2, 4, 8: "nhân vật cần đặt sát mép bàn").
+  for (const scene of laidOut) {
+    const { laid, kept, faces } = layoutOf(scene);
+    for (const [id, box] of Object.entries(laid)) {
+      const rest = kept[id];
+      const fileId = pictures.get(id)?.fileId;
+      if (rest?.behind && rest.surfaceBottom - rest.surfaceTop >= 0.02) {
+        const deskless = fileId ? desklessOf(fileId) : false;
+        const strip = fileId && !deskless ? stripOf(fileId) : 0;
+        // No desk of its own (drawn so, or taken out by the builder): the person's cut on the far edge, the backdrop's desk in
+        // front with their hands on it. A desk strip the builder could not take out: the strip's top on the far edge.
+        const edge = deskless ? rest.surfaceTop : strip > 0 ? rest.surfaceTop + strip * box.height : rest.surfaceBottom;
+        const foot = box.top + box.height;
+        if (Math.abs(foot - edge) > 0.015) {
+          boxes.set(id, { ...box, top: Math.round((edge - box.height) * 1000) / 1000 });
+          seated.push(
+            `${id}: đáy ${Math.round(foot * 100)}% → ${Math.round(edge * 100)}% (ngồi sau ${rest.surface}, ${deskless ? "mép xa — ảnh không có bàn riêng" : strip > 0 ? "dải bàn của ảnh ở mép xa" : "mép gần — ảnh vẽ kèm bàn"})`,
+          );
+          continue;
+        }
+      }
+      boxes.set(id, box);
+    }
+    for (const [id, surface] of Object.entries(kept)) rests.set(id, surface);
+    for (const shot of shotsBy.get(scene.index)!) if (shotThumbnail(shot.id)) for (const layer of shot.layers) fromThumbnail.add(layer.id);
+    // A facing is only taken from a shot laid out from its scene thumbnail: elsewhere the AI can only guess it from the
+    // script, and the picture may face the other way (the builder reads that off the picture itself).
+    for (const [id, way] of Object.entries(faces)) if (fromThumbnail.has(id)) facing.set(id, way);
   }
-  for (const scene of laidOut) for (const [id, box] of Object.entries(cache[keyOf(scene)] ?? {})) boxes.set(id, box);
-  const note = `Claude dàn khung hình (nhìn ảnh nền và ảnh từng lớp, theo luật bố cục của nhà) cho ${laidOut.length - failed}/${laidOut.length} cảnh${todo.length < laidOut.length ? " (một phần từ bộ nhớ đệm)" : ""}.${seated.length ? ` Kéo về đúng mặt đặt: ${seated.join("; ")}.` : ""}`;
-  return { boxes, note };
+  const tied = [...relations.values()].flat().length;
+  const note = `Claude dàn khung hình (nhìn ảnh mẫu, ảnh nền và ảnh từng lớp, theo luật bố cục của nhà) cho ${laidOut.length - failed}/${laidOut.length} cảnh${
+    askedShots ? ` — ${askedShots} shot dàn mới` : " — từ bộ nhớ đệm"
+  }${legacyScenes.size ? `; ${legacyScenes.size} cảnh giữ bản dàn cũ (placeLayers, chưa có quan hệ giữa các lớp)` : ""}${tied ? `; ${tied} lớp gắn với lớp chủ` : ""}.${
+    failures.length ? ` AI dàn chưa được ${failed} cảnh (${failures[0]!.slice(0, 160)}) — các cảnh đó theo khung gợi ý của kế hoạch shot.` : ""
+  }${seated.length ? ` Kéo về đúng mặt đặt: ${seated.join("; ")}.` : ""}`;
+  // The AI's box of each picture of a thumbnail shot is made exact by finding the picture in the thumbnail by its
+  // pixels (OpenCV, `eraser.py locate`): its outline matched at sizes around the box, mirrored too. A person seated
+  // behind the backdrop's desk keeps the seating above (the desk edge of the real background wins).
+  const mirrored = new Set<string>();
+  const located = await readJson<Record<string, Located>>(locatedFile());
+  let measured = 0;
+  let locateFailed = false;
+  const matched: string[] = [];
+  for (const scene of laidOut)
+    for (const shot of shotsBy.get(scene.index)!) {
+      const thumb = shotThumbnail(shot.id);
+      if (!thumb || locateFailed) continue;
+      for (const asset of shot.layerAssets) {
+        const box = boxes.get(asset.id);
+        const picture = pictures.get(asset.id);
+        if (asset.text || !box || !picture || seated.some((line) => line.startsWith(`${asset.id}:`))) continue;
+        const grid = await gridOf(picture, asset);
+        const key = hashOf([thumb.fileId, picture.fileId, grid, box]);
+        if (!(key in located)) {
+          try {
+            located[key] = await runImageTool<Located>({
+              cmd: "locate",
+              scene: thumb.path,
+              image: picture.path,
+              grid: grid ? [grid.cols, grid.rows] : [1, 1],
+              frame: 0,
+              box: [box.left, box.top, box.width, box.height],
+            });
+            measured += 1;
+          } catch (err) {
+            // No Python/OpenCV here: the AI's boxes stand.
+            locateFailed = true;
+            logger.warn("locate in scene thumbnail", { error: err instanceof Error ? err.message : String(err) });
+            break;
+          }
+        }
+        const found = located[key]!;
+        if (!found.found || !found.box || (found.score ?? 0) < LOCATE_MIN_SCORE) continue;
+        const [left, top, width, height] = found.box;
+        const shift = Math.max(
+          Math.abs(left + width / 2 - (box.left + box.width / 2)),
+          Math.abs(top + height / 2 - (box.top + box.height / 2)),
+        );
+        if (shift > LOCATE_MAX_SHIFT) continue;
+        const round = (v: number) => Math.round(v * 1000) / 1000;
+        boxes.set(asset.id, { left: round(left), top: round(top), width: round(width), height: round(height) });
+        if (found.flipped) mirrored.add(asset.id);
+        matched.push(asset.id);
+      }
+    }
+  if (measured > 0) {
+    await mkdir(dirname(locatedFile()), { recursive: true });
+    await writeFile(locatedFile(), JSON.stringify(located));
+  }
+  const thumbs = laidOut.flatMap((scene) => shotsBy.get(scene.index)!.filter((shot) => shotThumbnail(shot.id))).length;
+  return {
+    boxes,
+    rests,
+    facing,
+    fromThumbnail,
+    mirrored,
+    framing,
+    relations,
+    ruleRefs,
+    note: thumbs
+      ? `${note} ${thumbs} shot dàn theo ảnh cảnh mẫu${matched.length ? `, ${matched.length} lớp khớp đúng chỗ bằng điểm ảnh` : ""}${mirrored.size ? ` (${mirrored.size} lớp vẽ ngược hướng so với ảnh mẫu — lật lại)` : ""}.`
+      : note,
+  };
 }

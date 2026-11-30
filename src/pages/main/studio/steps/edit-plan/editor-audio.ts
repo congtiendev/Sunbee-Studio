@@ -15,12 +15,17 @@ export function loadBuffer(
   videoId: string,
   path: string,
 ): Promise<AudioBuffer | null> {
-  const key = `${videoId}|${path}`;
+  return loadUrlBuffer(mediaUrl(videoId, path));
+}
+
+/** Any sound the app serves (a plan's file, a library sound), decoded once (null when it can't be loaded). */
+export function loadUrlBuffer(url: string): Promise<AudioBuffer | null> {
+  const key = url;
   let known = buffers.get(key);
   if (!known) {
     known = (async () => {
       try {
-        const response = await fetch(mediaUrl(videoId, path), {
+        const response = await fetch(url, {
           credentials: "include",
         });
         if (!response.ok) return null;

@@ -21,9 +21,36 @@ export interface EditPlanDiagnostic {
   layerIds?: string[];
   atMs?: number;
   message: string;
-  owner: "builder" | "scene-prompt" | "image-prompt" | "asset";
+  owner: "builder" | "scene-prompt" | "image-prompt" | "asset" | "script";
   autoFixed: boolean;
 }
+
+/**
+ * The step a fault is fixed in (plan "tối ưu quy trình", giai đoạn 5, 29/11/2026): the script (step 1), the shots or the
+ * pictures (step 2), or the edit (step 3). Only an edit fault may be fixed by the builder or its AI review; the others go
+ * back to their step — a month of covering picture faults with moves and flips did not make the video better.
+ */
+export type FixStep = "script" | "shots" | "picture" | "edit";
+
+/** An export stopped by the handover gate: the error starts with this, then says why (plan giai đoạn 6). */
+export const HANDOVER_BLOCKED = "Chưa nên giao bản này: ";
+
+export function fixStepOf(owner: EditPlanDiagnostic["owner"]): FixStep {
+  switch (owner) {
+    case "script":
+      return "script";
+    case "scene-prompt":
+      return "shots";
+    case "image-prompt":
+    case "asset":
+      return "picture";
+    default:
+      return "edit";
+  }
+}
+
+/** The order faults are shown in: upstream first (fixing a picture can make an edit fault go away, not the other way). */
+export const FIX_STEP_ORDER: readonly FixStep[] = ["script", "shots", "picture", "edit"];
 
 export interface EditPlanWarning {
   code:
@@ -76,6 +103,23 @@ export interface EditPlanResponse {
   builtAt?: string;
   /** What the AI's look at this build found (absent: it didn't look). */
   review?: EditReviewState;
+  /** Who decided each picture's place and which rules moved it after (the reviewer reads it; absent: older plans). */
+  layoutTrace?: EditLayoutTrace[];
+}
+
+/**
+ * Where a picture of a shot got its place (plan "tối ưu quy trình", giai đoạn 7): the source of its box — a hand or
+ * review edit, the scene thumbnail, the layout AI, the shot planner — the house rules the layout AI cited, and the
+ * builder's rules that moved it afterwards (from the layout ledger).
+ */
+export interface EditLayoutTrace {
+  /** The layer ("s3-2-c1"); its clips are "s3-2-c1-…". */
+  layerId: string;
+  source: "edit" | "thumbnail" | "ai" | "planner" | "none";
+  /** Rule codes the layout AI cited (`editPlan.composeShot`). */
+  aiRules?: string[];
+  /** Builder rules that changed it after its box was decided. */
+  moves: string[];
 }
 
 /** One fix the AI proposes after looking at a build, waiting for the user's yes (the switch "AI tự sửa" is off). */
@@ -175,6 +219,20 @@ export interface EditPictureToRedo {
   noteId?: string;
   /** Reason "seated": the furniture the sprite carries ("bàn", "micro"); reason "hands": whose hands. */
   things?: string[];
+  /** The line's key for marking it done or skipped (it holds the picture picked now: a new one brings the line back). */
+  key: string;
+  /** Marked by the user: done ("đã xử lý") or skipped ("bỏ qua"); listed only when the marked ones are asked for. */
+  mark?: "done" | "skipped";
+  /** The picture shown is an edit made in the image tools (put back with POST /api/image-tools/revert): what it took
+   *  out, and whether that was a surface (a desk strip — it tears the person in front). */
+  edit?: { note: string; surface: boolean };
+}
+
+/** POST /api/edit-plan/review/pictures-to-redo/mark — lines marked done or skipped (null: unmarked again). */
+export interface EditPicturesToRedoMarkRequest {
+  videoId: string;
+  keys: string[];
+  status: "done" | "skipped" | null;
 }
 
 /** GET /api/edit-plan/review/pictures-to-redo */
@@ -189,6 +247,9 @@ export interface EditReviewExport {
   modifiedAt: string;
   /** The V<n> of the CapCut project it came from. */
   version: number;
+  /** The scenes it covers ("canh1-10" in its name); absent for an export of the whole video. */
+  fromScene?: number;
+  toScene?: number;
 }
 
 /** GET /api/edit-plan/review/exports — the exports found, newest first; `planBuiltAt`: when the saved build was made. */
@@ -201,6 +262,24 @@ export interface EditReviewExportsResponse {
 export interface EditReviewExportRequest {
   videoId: string;
   name: string;
+}
+
+/**
+ * GET /api/edit-plan/review/exports/live — the AI's look at an exported video under way: the frame sheets cut from it
+ * (4 frames each, served at `/review/exports/sheet`), the sound measured, each AI call, what was found so far.
+ */
+export interface EditReviewExportLive {
+  active: boolean;
+  name: string;
+  phase: "frames" | "sound" | "looking" | "saving" | "done";
+  /** The sheets cut so far, each with its frames' labels ("0:12 · s3/2"). */
+  sheets: { index: number; labels: string[] }[];
+  totalSheets: number;
+  sound?: { loudnessLufs?: number; silences: number };
+  /** The AI calls, each over a few sheets. */
+  calls: { sheets: number[]; state: "waiting" | "working" | "done"; found: number }[];
+  found: number;
+  elapsedMs: number;
 }
 
 /** What the AI's look at an exported video found; the problems are in `box` (the box of problems, open ones). */
@@ -230,6 +309,35 @@ export interface EditReviewIssuesResolveRequest {
   ids: string[];
   /** true: done; false: open it again. */
   resolved: boolean;
+  /** With `resolved`: "bỏ qua" rather than "đã xử lý" — closed the same way, and never raised again. */
+  skipped?: boolean;
+}
+
+/** POST /api/edit-plan/review/issues/auto-fix — "AI tự sửa" the problems the AI saw in an exported video. */
+export interface EditExportFixRequest {
+  videoId: string;
+  /** The problems (kind "export") to fix. */
+  ids: string[];
+}
+
+/** What became of one problem: fixed by an edit (on the next build), sent to step 2 as a picture to make again, a fault
+ *  of the builder's rules (kept open), not
+ *  seen on the latest build (closed), not fixable, or not on a shot (the whole video's loudness). */
+export interface EditExportFixOutcome {
+  id: string;
+  sceneIndex?: number;
+  shotOrder?: number;
+  problem: string;
+  result: "fixed" | "picture" | "notThere" | "rule" | "failed" | "noShot";
+  note: string;
+}
+
+export interface EditExportFixResponse {
+  outcomes: EditExportFixOutcome[];
+  /** Edits were saved: build again to see them (then export again). */
+  rebuild: boolean;
+  issues: EditReviewIssue[];
+  markdown: string;
 }
 
 /** POST /api/edit-plan/review/apply — the user's answer to the proposals: the ids to fix (empty: fix none). */
@@ -286,7 +394,46 @@ export interface EditBuildProgress {
   percent: number;
   /** What it is doing now, in a few words. */
   label: string;
+  /** What the build has done since the `after` the page asked with (newest last; see `EditBuildEvent`). */
+  events?: EditBuildEvent[];
 }
+
+/** A box on the frame, 0..1 of its width and height. */
+export interface FrameBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * One thing the build just did, as it does it — what step 3's editor view replays: a scene's narration read, a scene
+ * laid on the timeline with its pictures (where each one sits), a sound, the music, the ambience, a text, a round of
+ * the AI's look, the end. Times are the video's own (ms); pictures are named by their required asset id.
+ */
+export type EditBuildEvent =
+  | { seq: number; kind: "voice"; scene: number }
+  | { seq: number; kind: "scene"; scene: number; startMs: number; durationMs: number }
+  | {
+      seq: number;
+      kind: "clip";
+      scene: number;
+      shot: number;
+      layer: "background" | "cutout";
+      assetId?: string;
+      startMs: number;
+      durationMs: number;
+      box: FrameBox;
+      /** A sprite frame: the part of the sheet's first cell it shows, in the cell's pixels (the box shows only that). */
+      crop?: FrameBox;
+    }
+  | { seq: number; kind: "audio"; role: "sfx" | "music" | "ambience"; name: string; startMs: number; durationMs: number }
+  | { seq: number; kind: "text"; text: string; startMs: number; durationMs: number; subtitle: boolean }
+  | { seq: number; kind: "review"; round: number }
+  | { seq: number; kind: "done"; totalMs: number };
+
+/** An event before the store numbers it. */
+export type EditBuildEventInput = EditBuildEvent extends infer E ? (E extends { seq: number } ? Omit<E, "seq"> : never) : never;
 
 /** POST /api/edit-plan/build: reads missing narration aloud (image videos), builds the whole video, saves it. */
 export interface EditPlanBuildRequest {
@@ -298,10 +445,22 @@ export interface EditPlanBuildRequest {
   fresh?: boolean;
 }
 
+/** The qualities CapCut exports at (as CapCut names them: what its export dialog and settings hold). */
+export const MP4_RESOLUTIONS = ["480P", "720P", "1080P", "2K", "4K"] as const;
+export type Mp4Resolution = (typeof MP4_RESOLUTIONS)[number];
+/** The quality an MP4 is exported at when none is chosen. */
+export const DEFAULT_MP4_RESOLUTION: Mp4Resolution = "1080P";
+
 export interface CapcutExportRequest {
   videoId: string;
-  /** Close CapCut and open it again after the draft is written, so the new draft is at the top of its list. */
+  /** Open the new draft in CapCut after it is written — in the background: CapCut stays behind the window in use. */
   restartCapcut?: boolean;
+  /** Then export it to MP4 with CapCut's own export (implies opening it). */
+  renderMp4?: boolean;
+  /** The MP4's quality (else `DEFAULT_MP4_RESOLUTION`, never CapCut's last one). */
+  mp4Resolution?: Mp4Resolution;
+  /** Hand it over though the gate stopped it (the person saw why: `HANDOVER_BLOCKED`). */
+  force?: boolean;
   /** Only scenes fromScene..toScene (by index, inclusive) — e.g. to preview the part that has its pictures. */
   fromScene?: number;
   toScene?: number;
@@ -315,6 +474,8 @@ export interface CapcutExportResponse {
   warnings: EditPlanWarning[];
   /** Scenes left out because they weren't ready (no voice / a shot without a picture); empty when none. */
   note?: string;
+  /** The MP4 CapCut exported (asked with `renderMp4`). */
+  mp4?: { file: string; durationMs?: number };
 }
 
 /** What a recipe can pick from: CapCut built-ins (by catalog key) and the library's sound-effect categories. */
@@ -358,4 +519,33 @@ export interface EditStyleLearnResponse {
   summary: string;
   effects: string[];
   measurements: EditStyleMeasurements;
+}
+
+/** GET /api/edit-plan/build-preview?videoId=&fromScene=&toScene= — what step 3's "đội agent dựng" view shows while a build runs. */
+export interface BuildPreviewResponse {
+  videoName: string;
+  /** The scenes the build covers, in order (the view shows the first few). */
+  scenes: {
+    index: number;
+    seconds: number;
+    narration: string;
+    /** The picked background picture (a URL the page can load), if any. */
+    backdropUrl?: string;
+    /** A picked cut-out (a sprite sheet shows its first cell), if any. */
+    sprite?: SpriteRef;
+  }[];
+  /** Every picked picture of those scenes by required asset id: what build events name (sheets with their grid). */
+  pictures: Record<string, SpriteRef>;
+  /**
+   * The plan saved last time, as build events (no `seq`): the view starts laying the video from it at once, and the
+   * new build's own events replace each scene as they come. Absent: never built.
+   */
+  prior?: EditBuildEventInput[];
+}
+
+/** A picture to show; a sprite sheet (`cols` × `rows` > 1) shows its first cell. */
+export interface SpriteRef {
+  src: string;
+  cols: number;
+  rows: number;
 }

@@ -45,6 +45,10 @@ export interface PackGroup {
   sets?: string[];
   /** For a cutout/sprite: the code of the background of its shot — it is drawn to fit that picture. */
   backdropKey?: string;
+  /** The SCENE THUMBNAIL of a shot (`shared/shot-thumbnail.ts`): one whole picture of it, drawn first, a reference only. */
+  thumbnail?: boolean;
+  /** A picture of a shot that has a thumbnail: its code — the picture is drawn to match it. */
+  thumbnailKey?: string;
 }
 
 export interface PackInput {
@@ -62,6 +66,8 @@ export interface PackInput {
   characterImages: { name: string; dataUrl: string }[];
   /** The reference picture of a set this pack draws again, made in an earlier scene (outside the range). */
   setImages?: { name: string; dataUrl: string }[];
+  /** Thumbnails made before this pack (their shot's pictures are in it, they are not): attached as `anh-mau-<code>`. */
+  thumbnailImages?: { key: string; dataUrl: string }[];
   /** Hand-edited replacement for the generated `huong-dan.md` text, if the user customized it. */
   instructionsOverride?: string;
   /** The skill's style paragraph the prompts open with (`styleAnchorOf`): lets a saved prompt's head be made again. */
@@ -156,7 +162,12 @@ function plan(input: PackInput) {
     used.add(base);
     return { name, file: `${base}.${extensionOf(mimeOf(dataUrl))}`, dataUrl };
   });
-  return { styleFiles, characterFiles, setFiles };
+  const thumbnailFiles = (input.thumbnailImages ?? []).map(({ key, dataUrl }) => ({
+    key,
+    file: `anh-mau-${slug(key)}.${extensionOf(mimeOf(dataUrl))}`,
+    dataUrl,
+  }));
+  return { styleFiles, characterFiles, setFiles, thumbnailFiles };
 }
 
 /**
@@ -267,8 +278,9 @@ export function instructionsMarkdown(input: PackInput): string {
 
 /** The computed instructions text, ignoring any hand-edited override — what "reset to default" restores. */
 export function generatedInstructionsMarkdown(input: PackInput): string {
-  const { styleFiles, characterFiles, setFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
   const promptsFile = promptsFileName(input.range);
+  const hasThumbnails = input.groups.some((g) => g.thumbnail || g.thumbnailKey);
   const attachments = [
     `- \`${promptsFile}\` — danh sách ảnh cần tạo.`,
     input.skill
@@ -280,6 +292,8 @@ export function generatedInstructionsMarkdown(input: PackInput): string {
       "- `nhan-vat-*` — ngoại hình cố định của nhân vật/vật phẩm (ảnh đã duyệt của chính video này): vẽ ĐÚNG áo, kính, tóc, màu như ảnh mỗi khi họ xuất hiện — kể cả cổ tay áo khi chỉ thấy bàn tay của họ.",
     setFiles.length > 0 &&
       "- `bo-*` — ảnh gốc của một nơi chốn/bộ đồ vật đã vẽ ở cảnh trước: ảnh nào ghi “Tham chiếu bắt buộc” tới file này thì vẽ đúng bộ trong đó.",
+    thumbnailFiles.length > 0 &&
+      "- `anh-mau-*` — ẢNH CẢNH MẪU đã vẽ từ trước của một shot: ảnh nào ghi “Vẽ theo ảnh cảnh mẫu” tới file này thì vẽ đúng như trong đó.",
   ];
   return `# Hướng dẫn tạo ảnh — ${rangeTitle(input)}
 
@@ -315,7 +329,8 @@ ${attachments.filter(Boolean).join("\n")}
    - NỀN CỦA PNG CHỦ THỂ: xuất được PNG trong suốt thật thì xuất luôn. Nếu không, vẽ chủ thể trên phông PHẲNG MỘT MÀU xanh lá #00FF00 (chủ thể có màu xanh lá thì dùng tím magenta #FF00FF), phủ kín mọi góc và khoảng giữa các khung, rồi GIAO NGUYÊN ảnh đó — KHÔNG tự tách nền, KHÔNG chạy code xử lý ảnh; app sẽ tách phông khi nhập. Không dùng nền trắng, nền caro hay nền chuyển sắc.
 8. Không tự thêm chữ, logo hay watermark nếu yêu cầu không ghi.
 9. Giữ thống nhất phong cách và ngoại hình nhân vật giữa mọi ảnh: áo, kính, tóc, phụ kiện của mỗi nhân vật CHỈ theo “Fixed looks” trong prompt và ảnh “nhan-vat-*” (nếu có) — không theo người trong ảnh mẫu phong cách. Trước khi vẽ một nhân vật đã xuất hiện ở ảnh trước, nhìn lại ảnh đó: cùng áo, cùng kính, cùng tóc; bàn tay của nhân vật mặc đúng tay áo của họ. Nét vẽ theo ĐÚNG ảnh mẫu và skill, trước mỗi ảnh nhìn lại ảnh mẫu: không tự thêm bóng bẩy, vệt sáng, phản chiếu, hiệu ứng 3D hay chất liệu nhựa/kim loại nếu ảnh mẫu không có — ảnh ra bóng như đồ chơi nhựa hoặc 3D thì vẽ lại cho phẳng như ảnh mẫu.
-10. Làm xong MỘT CẢNH thì dừng lại; khi tôi nhắn “tiếp” thì làm cảnh kế tiếp. Nếu tôi nhắn “duyệt” thì làm LUÔN MỘT LẦN tất cả các cảnh còn lại, không dừng lại hỏi giữa các cảnh nữa.
+${hasThumbnails ? `10. **ẢNH CẢNH MẪU** (mục ghi “Loại ảnh: ẢNH CẢNH MẪU”, đứng đầu shot): vẽ NÓ TRƯỚC mọi ảnh khác của shot — một khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} cho thấy cả shot như người xem sẽ thấy: nền, mọi người và vật ở đúng chỗ, đúng cỡ so với nhau, đúng hướng nhìn, chữ tiêu đề/nhãn ở đúng chỗ, chừa trống 1/3 dưới khung cho phụ đề. Mỗi sprite sheet trong đó chỉ vẽ MỘT tư thế. Ảnh này chỉ để tham chiếu, vẫn giao nó như mọi ảnh (đúng mã). Sau đó mọi ảnh ghi “Vẽ theo ảnh cảnh mẫu pK” thì mở lại ảnh pK và vẽ ĐÚNG nhân vật, hướng quay, tư thế, kiểu dáng, màu và cỡ so với nhau như trong đó: nền = vẽ lại đúng cảnh đó nhưng bỏ người và vật tách rời; sprite = đúng nhân vật đó, động tác đi qua tư thế trong ảnh mẫu; PNG chủ thể = đúng vật đó.
+11` : "10"}. Làm xong MỘT CẢNH thì dừng lại; khi tôi nhắn “tiếp” thì làm cảnh kế tiếp. Nếu tôi nhắn “duyệt” thì làm LUÔN MỘT LẦN tất cả các cảnh còn lại, không dừng lại hỏi giữa các cảnh nữa.
 
 ## Sau khi xong toàn bộ ảnh
 
@@ -428,6 +443,14 @@ export function promptsMarkdown(input: PackInput): string {
         ...(fileOf.has(l.name) ? { picture: fileOf.get(l.name)! } : {}),
       })),
     });
+  // A thumbnail in this pack is named by its code; one made before by its attached file.
+  const { thumbnailFiles } = plan(input);
+  const thumbnailRef = (key: string) =>
+    input.groups.some((g) => g.thumbnail && g.key === key)
+      ? `**${key}**`
+      : thumbnailFiles.some((f) => f.key === key)
+        ? `ảnh \`${thumbnailFiles.find((f) => f.key === key)!.file}\``
+        : null;
   const describe = (group: PackGroup) => {
     const characters = group.characters
       .map((name) =>
@@ -436,7 +459,9 @@ export function promptsMarkdown(input: PackInput): string {
       .join(", ");
     const prompt = relocked(group);
     const bullets = [
-      group.layer === "cutout"
+      group.thumbnail
+        ? `- Loại ảnh: ẢNH CẢNH MẪU — khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} của cả shot, vẽ TRƯỚC mọi ảnh khác của shot; chỉ để tham chiếu (mỗi sprite sheet chỉ một tư thế, chừa 1/3 dưới cho phụ đề)`
+        : group.layer === "cutout"
         ? isSpriteSheet(group)
           ? "- Loại ảnh: SPRITE SHEET — PNG nền trong suốt, lưới nhiều khung liên tiếp"
           : "- Loại ảnh: PNG nền trong suốt (chỉ chủ thể, để ghép và làm chuyển động)"
@@ -444,6 +469,14 @@ export function promptsMarkdown(input: PackInput): string {
       characters && `- Nhân vật/vật phẩm: ${characters}`,
       `- Mô tả: ${group.description}`,
       group.placement && `- Vị trí & góc trong cảnh: ${group.placement}`,
+      group.thumbnailKey && thumbnailRef(group.thumbnailKey) &&
+        `- Vẽ theo ảnh cảnh mẫu ${thumbnailRef(group.thumbnailKey)} — mở lại ảnh đó: ${
+          group.layer === "cutout"
+            ? isSpriteSheet(group)
+              ? "đúng nhân vật, hướng quay, kiểu dáng và cỡ như trong ảnh mẫu; động tác đi qua tư thế trong ảnh mẫu"
+              : "đúng vật đó trong ảnh mẫu: kiểu dáng, màu, hướng, tỉ lệ"
+            : "vẽ lại đúng cảnh của ảnh mẫu (góc máy, bàn ghế, đồ đạc, màu), chỉ bỏ người và các vật được vẽ thành ảnh riêng"
+        }.`,
       group.backdropKey &&
         `- Ghép lên nền: ${group.backdropKey} — làm SAU khi ${group.backdropKey} đã có ảnh, và đính kèm ảnh ${group.backdropKey} vào lượt này làm mẫu: vẽ chủ thể cùng góc máy, phối cảnh, hướng và màu ánh sáng, nét viền và cỡ so với đồ đạc trong ảnh đó; chỗ chạm của chủ thể nằm đúng đáy ảnh; KHÔNG vẽ lại nền.`,
       ...(setRefs.get(group) ?? []).map(
@@ -519,7 +552,7 @@ export function promptsMarkdown(input: PackInput): string {
     const cells = grid.map((group, i) => {
       const alsoIn = group.scenes.filter((s) => s !== homeScene(group));
       return [
-        `  ${i + 1}. **${group.key}** (cảnh ${homeScene(group)}${alsoIn.length ? `, dùng lại ở cảnh ${alsoIn.join(", ")}` : ""}) — ${group.description}`,
+        `  ${i + 1}. **${group.key}** (cảnh ${homeScene(group)}${alsoIn.length ? `, dùng lại ở cảnh ${alsoIn.join(", ")}` : ""}) — ${group.description}${group.thumbnailKey && thumbnailRef(group.thumbnailKey) ? ` (vẽ đúng như vật này trong ảnh cảnh mẫu ${thumbnailRef(group.thumbnailKey)})` : ""}`,
         group.prompt ? `     Prompt: ${relocked(group)}` : null,
       ]
         .filter(Boolean)
@@ -547,7 +580,7 @@ export function promptsMarkdown(input: PackInput): string {
 
 /** The files a pack holds, in the order they're listed to the user. */
 export function packFileList(input: PackInput): string[] {
-  const { styleFiles, characterFiles, setFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
   return [
     INSTRUCTIONS_FILE,
     promptsFileName(input.range),
@@ -555,6 +588,7 @@ export function packFileList(input: PackInput): string[] {
     ...styleFiles.map((f) => f.file),
     ...characterFiles.map((f) => f.file),
     ...setFiles.map((f) => f.file),
+    ...thumbnailFiles.map((f) => f.file),
   ];
 }
 
@@ -575,7 +609,7 @@ export function packAsText(input: PackInput): string {
 }
 
 export async function buildPackZip(input: PackInput): Promise<Blob> {
-  const { styleFiles, characterFiles, setFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
   const zip = new JSZip();
   zip.file(INSTRUCTIONS_FILE, instructionsMarkdown(input));
   zip.file(promptsFileName(input.range), promptsMarkdown(input));
@@ -585,6 +619,7 @@ export async function buildPackZip(input: PackInput): Promise<Blob> {
     ...styleFiles,
     ...characterFiles,
     ...setFiles,
+    ...thumbnailFiles,
   ]) {
     zip.file(file, await (await fetch(dataUrl)).blob());
   }

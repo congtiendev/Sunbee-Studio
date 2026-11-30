@@ -49,6 +49,12 @@ export function sceneHasMissing(
   );
 }
 
+/** A line's key: what it is about and the picture picked now (marks hold only for that picture). */
+export function redoKeyOf(item: Omit<EditPictureToRedo, "key" | "mark">): string {
+  const about = item.noteId ?? item.assetId ?? `${item.sceneIndex}/${item.shotOrder ?? 0}/${item.description.slice(0, 60)}`;
+  return `${item.reason}|${about}|${item.imageUrl ?? ""}`;
+}
+
 export function picturesToRedo(
   scenes: ScriptScene[],
   /** The picked image of each picture that has one (asset id → the URL its thumbnail loads from). */
@@ -62,7 +68,7 @@ export function picturesToRedo(
   erased: ReadonlySet<string> = new Set(),
   /** Character names: only a person's sprite can sit (`furnitureFaults`). */
   names: readonly string[] = [],
-): EditPictureToRedo[] {
+): Omit<EditPictureToRedo, "key">[] {
   const assetOf = new Map(scenes.flatMap((s) => s.requiredAssets.map((a) => [a.id, a] as const)));
   // Leaving an item out is offered only where the picture check still finds the PICTURE wrong: a review note can be
   // the builder's fault (V4 s3/1: "the whole sprite sheet shows" — fixed by cutting it, not by dropping the father).
@@ -72,7 +78,7 @@ export function picturesToRedo(
     const { tries, dropAdvised } = dropAdvice(asset, 1 + (earlier.get(asset.id) ?? 0));
     return { assetId: asset.id, ...(tries ? { tries } : {}), ...(offerDrop && dropAdvised ? { dropAdvised } : {}) };
   };
-  const out: EditPictureToRedo[] = [];
+  const out: Omit<EditPictureToRedo, "key">[] = [];
   const brief = (text: string) =>
     text.replace(/\s+/g, " ").trim().slice(0, 110);
   for (const scene of scenes) {

@@ -7,6 +7,8 @@ import {
   cropAround,
   exportSampleTimes,
   extraFrames,
+  movingWindows,
+  settledMs,
   secOfLabel,
   shotAt,
 } from "./sampling.js";
@@ -117,4 +119,28 @@ void test("the shot a moment falls in", () => {
   assert.equal(shotAt(shots, 1.9)?.id, "a");
   assert.equal(shotAt(shots, 2)?.id, "b");
   assert.equal(shotAt(shots, 4), null);
+});
+
+void test("frames are taken when nothing is mid-animation (user 26/11/2026)", () => {
+  const timeline = {
+    visual: [
+      { id: "bg", layer: 0, startMs: 0, durationMs: 6000, keyframes: [{ atMs: 0, scale: 1 }, { atMs: 6000, scale: 1.08 }] },
+      // An item popping in at 2 s (0.2 s).
+      { id: "item", layer: 2, startMs: 2000, durationMs: 3000, keyframes: [{ atMs: 0, opacity: 0, scale: 0.96 }, { atMs: 200, opacity: 1, scale: 1 }] },
+      // The cursors' swarm (decoration) moves all the time: not counted.
+      { id: "swarm", layer: 300, startMs: 0, durationMs: 6000, keyframes: [{ atMs: 0, x: 0 }, { atMs: 300, x: 1 }] },
+    ],
+    // Words typing in from 3 s: steps of 100 ms.
+    texts: [0, 1, 2, 3].map((i) => ({ startMs: 3000 + i * 100, durationMs: i === 3 ? 2000 : 100 })),
+  };
+  const moving = movingWindows(timeline);
+  // The slow push of the background (6 s) and the swarm are how the shot looks, not an animation.
+  assert.ok(!moving.some(([a, b]) => a <= 1000 && 1000 <= b));
+  assert.equal(settledMs(moving, 1000, 0, 6000), 1000);
+  // Mid-pop and mid-typing: moved to the nearest still moment, inside the shot.
+  const pop = settledMs(moving, 2100, 0, 6000);
+  assert.ok(pop < 2000 - 0 || pop > 2200, `pop ${pop}`);
+  const typing = settledMs(moving, 3150, 0, 6000);
+  assert.ok(typing < 3000 || typing > 3300, `typing ${typing}`);
+  assert.ok(typing >= 50 && typing <= 5950);
 });

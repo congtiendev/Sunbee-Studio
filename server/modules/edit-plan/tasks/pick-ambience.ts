@@ -7,7 +7,7 @@ export interface PickAmbienceInput {
   /** Each scene: where it happens (what's on screen) and what's said. */
   scenes: { index: number; setting: string; said: string }[];
   /** Long ambience recordings of the system library. */
-  options: { id: string; name: string; durationSec: number }[];
+  options: { id: string; name: string; durationSec: number; use?: string }[];
   /** The editing skill's rules for the sound of a place (`capcut-editing`: house rules and `sound.md`), read whole. */
   skillRules?: string;
   provider: ProviderKey;
@@ -57,10 +57,10 @@ export const pickAmbienceTask = defineTask<PickAmbienceInput, PickAmbienceOutput
     } as const;
     const text = [
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM NỀN NƠI CHỐN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì LUẬT NHÀ (SKILL.md §9) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM NỀN NƠI CHỐN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
         : []),
-      "CÁC BẢN ÂM NỀN (id | tên | độ dài):",
-      ...input.options.map((o) => `- ${o.id} | ${o.name} | ${Math.round(o.durationSec)}s`),
+      "CÁC BẢN ÂM NỀN (id | tên | độ dài | dùng khi):",
+      ...input.options.map((o) => `- ${o.id} | ${o.name} | ${Math.round(o.durationSec)}s${o.use ? ` | ${o.use}` : ""}`),
       "",
       "CÁC CẢNH:",
       ...input.scenes.map((s) => `- cảnh ${s.index}\n  trên hình: ${JSON.stringify(s.setting)}\n  lời đọc: ${JSON.stringify(s.said)}`),

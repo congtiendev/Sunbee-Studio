@@ -142,6 +142,20 @@
 
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
 
+  /* A Threads card coming into the phone preview: rising a little and fading in, as the built video does. */
+  --animate-card-in: card-in 0.22s ease-out;
+
+  @keyframes card-in {
+    from {
+      opacity: 0;
+      translate: 0 3.3cqw;
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+    }
+  }
+
   @keyframes caret-blink {
     0%,
     70%,
@@ -155,7 +169,6 @@
   }
 
   --animate-scroll-up: scroll-up 8s linear infinite;
-  --animate-scroll-down: scroll-down 8s linear infinite;
 
   @keyframes scroll-up {
     from {
@@ -163,15 +176,6 @@
     }
     to {
       transform: translateY(-50%);
-    }
-  }
-
-  @keyframes scroll-down {
-    from {
-      transform: translateY(-50%);
-    }
-    to {
-      transform: translateY(0);
     }
   }
 
@@ -188,7 +192,94 @@
     }
   }
 
+  /* The AI looking over a picture (step 3's batch fix): a line sweeping down and back. */
+  --animate-scan-y: scan-y 1.8s ease-in-out infinite;
+
+  @keyframes scan-y {
+    0%,
+    100% {
+      top: 4%;
+    }
+    50% {
+      top: 92%;
+    }
+  }
+
+  /* The eraser going over a picture row by row (step 3's batch fix). */
+  --animate-wipe: wipe 2.4s linear infinite;
+
+  @keyframes wipe {
+    0% {
+      left: 8%;
+      top: 12%;
+    }
+    16% {
+      left: 88%;
+      top: 22%;
+    }
+    32% {
+      left: 10%;
+      top: 36%;
+    }
+    48% {
+      left: 86%;
+      top: 50%;
+    }
+    64% {
+      left: 12%;
+      top: 64%;
+    }
+    82% {
+      left: 88%;
+      top: 80%;
+    }
+    100% {
+      left: 8%;
+      top: 12%;
+    }
+  }
+
+  /* A picture's new version uncovered left to right over the old one (step 3's batch fix). */
+  --animate-reveal-x: reveal-x 0.9s ease-out both;
+
+  @keyframes reveal-x {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
+  }
+
+  /* The edge of that uncovering, travelling across. */
+  --animate-reveal-edge: reveal-edge 0.9s ease-out both;
+
+  @keyframes reveal-edge {
+    from {
+      left: 0%;
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    to {
+      left: 100%;
+      opacity: 0;
+    }
+  }
+
   --animate-shimmer: shimmer 1.8s ease-in-out infinite;
+
+  @keyframes ghost-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 
   @keyframes shimmer {
     0% {

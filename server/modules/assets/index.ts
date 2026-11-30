@@ -3,6 +3,8 @@ import type { StepModule } from "../types.js";
 import { aiImageCloudflareSource } from "./research/ai-image-cloudflare.js";
 import { aiImageSearchClaudeSource } from "./research/ai-image-search-claude.js";
 import { librarySource } from "./research/library-source.js";
+import { pexelsSource } from "./research/pexels.js";
+import { pixabaySource } from "./research/pixabay.js";
 import { webSource } from "./research/web-source.js";
 import router from "./routes.js";
 import { assetTasks } from "./tasks/index.js";
@@ -16,6 +18,10 @@ registerResearchSource(librarySource);
 registerResearchSource(webSource);
 registerResearchSource(aiImageCloudflareSource);
 registerResearchSource(aiImageSearchClaudeSource);
+// Pexels: free stock videos (a free key), also what the Threads backdrop catalog reads upright clips from.
+registerResearchSource(pexelsSource);
+// Pixabay: free stock videos (a free key), AI-made ones left out; the backdrop catalog reads its upright clips too.
+registerResearchSource(pixabaySource);
 // aiImageOpenAiSource ("ChatGPT (gpt-image-1.5)") is temporarily off at the
 // user's request — not registered, so it never shows up to pick and never
 // calls OpenAI. Re-add the import + this line to bring it back.

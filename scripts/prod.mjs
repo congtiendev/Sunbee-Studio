@@ -99,6 +99,28 @@ function stamp() {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (message) => console.log(`[prod] ${message}`);
 
+/**
+ * The layout regression before a release (plan "tối ưu quy trình", giai đoạn 6): an offline build of the snapshot in
+ * data/scratch/regress-data (no AI, nothing paid), compared with the last run that passed. Fewer golden shots matching,
+ * more rule fights, or a fight nobody ordered stops the deploy; when it passes, this run is the new baseline. No
+ * snapshot: skipped, said so. `--skip-regress` skips it on purpose.
+ */
+function regressGate(name) {
+  const snapshot = path.join(ROOT, "data", "scratch", "regress-data");
+  if (!existsSync(snapshot)) {
+    log("no regression snapshot (npx tsx scripts/regress-snapshot.ts) — layout regression skipped");
+    return;
+  }
+  const baselineFile = path.join(ROOT, "data", "scratch", "regress", "baseline.txt");
+  const baseline = existsSync(baselineFile) ? readFileSync(baselineFile, "utf8").trim() : "";
+  const label = `deploy-${name}`;
+  const args = [binOf("tsx", "tsx"), "scripts/layout-regress.ts", "--label", label];
+  if (baseline && existsSync(path.join(ROOT, "data", "scratch", "regress", `${baseline}.json`))) args.push("--compare", baseline, "--gate");
+  run(`layout regression${baseline ? ` (against ${baseline})` : " (first run: becomes the baseline)"}`, args, "the build got worse — nothing was deployed (look at the list above; --skip-regress to deploy anyway)");
+  mkdirSync(path.dirname(baselineFile), { recursive: true });
+  writeFileSync(baselineFile, label);
+}
+
 function deploy() {
   if (!process.argv.includes("--skip-check")) {
     const tsc = binOf("typescript", "tsc");
@@ -107,6 +129,7 @@ function deploy() {
   }
 
   const name = stamp();
+  if (!process.argv.includes("--skip-regress")) regressGate(name);
   const dir = path.join(RELEASES, name);
   mkdirSync(dir, { recursive: true });
   try {

@@ -4,7 +4,7 @@ import { getTemplateById } from "../../services/db/style-templates-repo.js";
 import { getVideo } from "../../services/db/videos-repo.js";
 import { VIDEO_GENRE_WORDS } from "../../../shared/video-format.js";
 import { visualStyleFor } from "./context-loader.js";
-import { getScriptAnalysisById, listVersionsForVideo, updateAnalyzedScenes } from "./repo.js";
+import { getScriptAnalysisById, listVersionsForVideo, mergeAnalyzedScenes } from "./repo.js";
 import { editSkillRules } from "./edit-skill-rules.js";
 import { reviewEditPlan } from "./edit-plan-review.js";
 import { logger } from "../../services/logger.js";
@@ -124,5 +124,6 @@ export async function planEditForVideo(
   if (reviewed.report.changes.length > 0) {
     logger.info("edit plan reviewed", { videoId, corrected: reviewed.report.changes.map((c) => `${c.sceneIndex}.${c.shotOrder} ${c.was}: ${c.why}`) });
   }
-  return updateAnalyzedScenes(caller.id, admin, version.id, reviewed.scenes) ?? version;
+  // Only the planned scenes are written, into the version as it is now: other ranges may be planned meanwhile.
+  return mergeAnalyzedScenes(caller.id, admin, version.id, reviewed.scenes, planOf.keys()) ?? version;
 }

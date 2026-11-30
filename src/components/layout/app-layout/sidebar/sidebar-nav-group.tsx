@@ -4,8 +4,6 @@ import {
   SidebarMenu,
 } from "@/components/ui/sidebar";
 import { useTranslations } from "@/i18n";
-import { HorizontalDotsIcon } from "@/icons";
-import { cn } from "@/utils";
 import SidebarMenuItem from "@/components/layout/app-layout/sidebar/sidebar-menu-item";
 import type {
   NavSection,
@@ -17,6 +15,8 @@ interface SidebarNavGroupProps {
   openSubmenu: OpenSubmenu | null;
   showContent: boolean;
   pathname: string;
+  /** The first group of the bar: no rule above it when collapsed. */
+  first?: boolean;
   onToggleSubmenu: (section: string, index: number) => void;
 }
 
@@ -25,20 +25,21 @@ export default function SidebarNavGroup({
   openSubmenu,
   showContent,
   pathname,
+  first = false,
   onToggleSubmenu,
 }: SidebarNavGroupProps) {
   const t = useTranslations("sidebar");
 
   return (
     <SidebarGroup className="p-0">
-      <SidebarGroupLabel
-        className={cn(
-          "mb-4 flex h-auto p-0 text-xs leading-5 text-gray-400 uppercase",
-          !showContent ? "xl:justify-center" : "justify-start",
-        )}
-      >
-        {showContent ? t(`groups.${section.key}`) : <HorizontalDotsIcon />}
-      </SidebarGroupLabel>
+      {showContent ? (
+        <SidebarGroupLabel className="mb-4 flex h-auto justify-start p-0 text-xs leading-5 text-gray-400 uppercase">
+          {t(`groups.${section.key}`)}
+        </SidebarGroupLabel>
+      ) : (
+        // Collapsed: a thin rule between groups (the "…" label took a whole row of the narrow bar).
+        !first && <div className="mx-auto mb-3 h-px w-6 bg-gray-200 dark:bg-gray-800" aria-hidden />
+      )}
       <SidebarMenu className="gap-1">
         {section.items.map((nav, index) => (
           <SidebarMenuItem

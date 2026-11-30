@@ -70,6 +70,8 @@ export function checkApplied(
     sceneIndex: number,
     assetIndex: number | undefined,
   ) => string | undefined,
+  /** A hand/arm cut at the wrist: the builder keeps its cut on the frame's edge whatever box it was given. */
+  isLimb: (assetId: string) => boolean = () => false,
 ): { held: EditOp[]; ignored: IgnoredFix[] } {
   const held: EditOp[] = [];
   const ignored: IgnoredFix[] = [];
@@ -110,13 +112,44 @@ export function checkApplied(
     const clip = clips[0];
     if (!clip) continue;
     const want: Box = [op.box.left, op.box.top, op.box.width, op.box.height];
-    const have = boxOfClip(timeline, clip);
-    const off = Math.max(
-      Math.abs(have[0] - want[0]),
-      Math.abs(have[1] - want[1]),
-    );
-    const sizeOff = want[3] > 0 ? Math.abs(have[3] / want[3] - 1) : 0;
-    if (off <= BOX_TOLERANCE && sizeOff <= SIZE_TOLERANCE) {
+    // Where the builder finally laid the drawing (camera at rest, entrance played out, sprite frame trimmed to its
+    // drawing). A clip's own transform is where it is at its START — a push-in has grown it and an entrance moved it
+    // (V4 scene 17: the box was kept, the longest clip read 1.5× bigger and 5% to the right) — so it is only the
+    // fallback, for a plan built before the builder wrote it down.
+    const have: Box = clip.origin?.laid ?? boxOfClip(timeline, clip);
+    const near = (box: Box) =>
+      Math.max(Math.abs(have[0] - box[0]), Math.abs(have[1] - box[1])) <= BOX_TOLERANCE &&
+      (box[3] > 0 ? Math.abs(have[3] / box[3] - 1) : 0) <= SIZE_TOLERANCE;
+    if (near(want)) {
+      held.push(op);
+      continue;
+    }
+    // A hand cut at the wrist laid as asked across, but slid to keep its cut on the frame's edge (V4 s23/1, 27/11/2026:
+    // the review boxed a phone-in-hand 12% above the bottom — the floating hand the user had just had fixed): the
+    // builder's rule is right, the fix is not "ignored".
+    const onEdge = have[1] <= 0.02 || have[1] + have[3] >= 0.98 || have[0] <= 0.02 || have[0] + have[2] >= 0.98;
+    if (
+      isLimb(op.assetId) &&
+      onEdge &&
+      Math.abs(have[0] - want[0]) <= BOX_TOLERANCE &&
+      Math.abs(have[2] / Math.max(0.01, want[2]) - 1) <= SIZE_TOLERANCE
+    ) {
+      held.push(op);
+      continue;
+    }
+    // A picture carried on across shots keeps ONE place, from the newest box edit of the run (the builder's rule): an
+    // older edit of another shot that gave way to it is replaced, not ignored (V4 s17/3, 26/11/2026).
+    const replaced = ops
+      .slice(ops.indexOf(op) + 1)
+      .some(
+        (later) =>
+          later.kind === "layer.box" &&
+          later.sceneIndex === op.sceneIndex &&
+          later.assetId === op.assetId &&
+          later.shotOrder !== op.shotOrder &&
+          near([later.box.left, later.box.top, later.box.width, later.box.height]),
+      );
+    if (replaced) {
       held.push(op);
       continue;
     }

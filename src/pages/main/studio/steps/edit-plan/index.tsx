@@ -1,3 +1,7 @@
+import type { EditReviewExportResponse, Mp4Resolution } from "@shared/edit-plan";
+import { HANDOVER_BLOCKED } from "@shared/edit-plan";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { BuildScoreLine } from "./build-score";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -33,6 +37,9 @@ import type {
 import type { StyleTemplate } from "@shared/types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StepComponentProps } from "../registry";
+import { AgentBuildView } from "./agent-build-view";
+import { EditWorkspace } from "./edit-workspace";
+import { loadMp4AutoReview } from "./mp4-resolution";
 import { BuildProgressBar } from "./build-progress";
 import BuildDialog, { BUILD_DEFAULT, type BuildChoices } from "./build-dialog";
 import CapcutSyncPanel from "./capcut-sync-panel";
@@ -42,9 +49,7 @@ import ReviewDialog from "./review-dialog";
 import IssuesDialog from "./issues-dialog";
 import ExportReviewDialog from "./export-review-dialog";
 import { PlanChecks } from "./plan-checks";
-import SoundTextPanel from "./sound-text-panel";
 import { useBuildProgress } from "./use-build-progress";
-import VoiceBar from "./voice-bar";
 
 /** Select value for "no skill of its own": the one the script was analyzed with, else the default recipe. */
 const ANALYSIS_SKILL = "__analysis__";
@@ -105,16 +110,40 @@ export default function EditPlanStep({
   const [fromScene, setFromScene] = useState("");
   const [toScene, setToScene] = useState("");
   const [exporting, setExporting] = useState(false);
+  /**
+   * A build asked to go on into CapCut (and an MP4): the agents' view says "done" only once that is done too (user
+   * 27/11/2026: "hoàn thiện xong quy trình rồi agent cursor mới được báo done").
+   */
+  const [exportStep, setExportStep] = useState<"capcut" | "mp4" | null>(null);
   const [exported, setExported] = useState<CapcutExportResponse | null>(null);
+  /** The AI's look at the MP4 just exported (runs on its own after an MP4 export). */
+  const [mp4Review, setMp4Review] = useState<{ running: boolean; result?: EditReviewExportResponse; error?: string } | null>(null);
+  const reviewMp4 = async (file: string) => {
+    setMp4Review({ running: true });
+    try {
+      const name = file.split(/[\\/]/).pop() ?? file;
+      const done = await apiClient.editPlan.reviewExport(videoId, name);
+      setIssues({ list: done.box.issues, markdown: done.box.markdown });
+      setMp4Review({ running: false, result: done });
+    } catch (err) {
+      setMp4Review({ running: false, error: errorMessage(err) });
+    }
+  };
   const [editSkills, setEditSkills] = useState<StyleTemplate[]>([]);
   const [skillChoice, setSkillChoice] = useState(ANALYSIS_SKILL);
   const [learnOpen, setLearnOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [videoName, setVideoName] = useState("");
   /** The settings asked for before a build, and per scene what it keeps as built before / builds now. */
   const [buildOpen, setBuildOpen] = useState(false);
   const [buildScenes, setBuildScenes] = useState<EditBuildSceneStatus[]>([]);
   /** The percentage of the build running now (asked of the server while this page waits for it). */
-  const buildProgress = useBuildProgress(videoId, loading);
+  /** The scenes the build running now covers (the editor view shows them). */
+  const [buildRange, setBuildRange] = useState<{ fromScene?: number; toScene?: number } | undefined>(undefined);
+  /** The editor view of the build stays a moment after it ends, to finish showing what the build did. */
+  const [buildView, setBuildView] = useState(false);
+  const buildProgress = useBuildProgress(videoId, loading || buildView);
+  const closeBuildView = useCallback(() => setBuildView(false), []);
 
   /**
    * Builds the whole video: missing narration is read aloud first (image videos), then scenes already built reuse
@@ -128,6 +157,8 @@ export default function EditPlanStep({
   /** The box of problems the AI's review could not put right (open ones), and the dialog that lists them. */
   const [issues, setIssues] = useState<{ list: EditReviewIssue[]; markdown: string }>({ list: [], markdown: "" });
   const [issuesOpen, setIssuesOpen] = useState(false);
+  /** An export the handover gate stopped: why, and how to hand it over anyway. */
+  const [handoverBlocked, setHandoverBlocked] = useState<{ reasons: string; retry: () => Promise<void> } | null>(null);
   /** The pictures that need making (again), read from the video's pictures: counted with the problems on the button. */
   const [toMake, setToMake] = useState<EditPictureToRedo[]>([]);
   /** "AI xem video đã xuất": the dialog that picks an exported video for the AI to read. */
@@ -250,6 +281,7 @@ export default function EditPlanStep({
         loadIssues();
         setEditSkills(templates.filter((skill) => skill.type === "editing"));
         setSkillChoice(video.editSkillId ?? ANALYSIS_SKILL);
+        setVideoName(video.name);
         // Opening the step builds nothing and exports nothing: only the "Dựng" button does (user, 23/11/2026:
         // "không tự động dựng mà phải cần tôi bấm"). A saved plan that is out of date says so.
       })
@@ -286,6 +318,7 @@ export default function EditPlanStep({
         editSkillId: choices.editSkillId,
         voiceProfileId: choices.voiceProfileId,
         reviewAutoFix: choices.reviewAutoFix,
+        swarmScenes: choices.swarmScenes,
       });
       // The scenes approved: the AI's review leaves them alone (their fingerprint is taken now, before the build).
       await apiClient.editPlan.approveScenes(videoId, choices.approvedScenes);
@@ -294,11 +327,19 @@ export default function EditPlanStep({
       setError(errorMessage(err));
       return;
     }
-    const built = await load({ fromScene: choices.fromScene, toScene: choices.toScene, fresh: choices.fresh });
-    // Step 3 is CapCut's: the build goes straight into a CapCut draft (editing is done there) — after the AI's
-    // proposals are answered, when there are any.
-    if (built && choices.exportToCapcut) {
-      await thenAfterReview(built, () => exportToCapcut({ fromScene: choices.fromScene, toScene: choices.toScene }, choices.restartCapcut));
+    setBuildRange({ fromScene: choices.fromScene, toScene: choices.toScene });
+    setBuildView(true);
+    if (choices.exportToCapcut) setExportStep(choices.renderMp4 ? "mp4" : "capcut");
+    try {
+      const built = await load({ fromScene: choices.fromScene, toScene: choices.toScene, fresh: choices.fresh });
+      // Step 3 is CapCut's: the build goes straight into a CapCut draft (editing is done there) — after the AI's
+      // proposals are answered, when there are any (then the view ends: the user answers first).
+      if (built && choices.exportToCapcut) {
+        if (built.review && built.review.proposals.length > 0) setExportStep(null);
+        await thenAfterReview(built, () => exportToCapcut({ fromScene: choices.fromScene, toScene: choices.toScene }, choices.restartCapcut, choices.renderMp4, choices.mp4Resolution));
+      }
+    } finally {
+      setExportStep(null);
     }
   };
 
@@ -315,22 +356,42 @@ export default function EditPlanStep({
     return Number.isInteger(n) && n > 0 ? n : undefined;
   };
 
-  const exportToCapcut = async (range?: { fromScene?: number; toScene?: number }, restartCapcut = true) => {
+  const exportToCapcut = async (
+    range?: { fromScene?: number; toScene?: number },
+    restartCapcut = true,
+    renderMp4 = false,
+    mp4Resolution?: Mp4Resolution,
+    force = false,
+  ) => {
     setExporting(true);
     onBusyChange?.(true);
     setError(null);
     setExported(null);
+    setMp4Review(null);
     try {
       const result = await apiClient.editPlan.exportCapcut({
         videoId,
         restartCapcut,
+        renderMp4,
+        ...(mp4Resolution ? { mp4Resolution } : {}),
         fromScene: range ? range.fromScene : sceneNumber(fromScene),
         toScene: range ? range.toScene : sceneNumber(toScene),
+        ...(force ? { force: true } : {}),
       });
       setExported(result);
+      // Asked for an MP4 and none was made: said as an error, not a small note under the export (user 27/11/2026: "không
+      // thấy nó xuất mà chỉ mở ra").
+      if (renderMp4 && !result.mp4) setError(t("export.mp4Missing", { note: result.note ?? "" }));
+      // An MP4 just made: the AI looks at it at once (the real render: CapCut's fonts, text motion, transitions, the
+      // sound as mixed), and what it finds goes to the box of problems.
+      if (result.mp4 && loadMp4AutoReview()) void reviewMp4(result.mp4.file);
       onComplete();
     } catch (err) {
-      setError(errorMessage(err));
+      // Stopped by the handover gate: the person sees why and may hand it over anyway (plan giai đoạn 6).
+      const message = errorMessage(err);
+      if (message.startsWith(HANDOVER_BLOCKED))
+        setHandoverBlocked({ reasons: message.slice(HANDOVER_BLOCKED.length), retry: () => exportToCapcut(range, restartCapcut, renderMp4, mp4Resolution, true) });
+      else setError(message);
     } finally {
       setExporting(false);
       onBusyChange?.(false);
@@ -340,8 +401,11 @@ export default function EditPlanStep({
   if (opening || (loading && !plan)) {
     return (
       <div className="space-y-3">
-        {loading && <BuildProgressBar progress={buildProgress} title={t("build.working")} />}
-        <EditorSkeleton />
+        {loading || buildView ? (
+          <AgentBuildView videoId={videoId} range={buildRange} percent={exportStep && !loading ? 99 : buildProgress.percent} label={exportStep && !loading ? t(exportStep === "mp4" ? "build.exportingMp4" : "build.exporting") : buildProgress.label} events={buildProgress.allEvents} done={!loading && !exportStep} onFinished={closeBuildView} />
+        ) : (
+          <EditorSkeleton />
+        )}
       </div>
     );
   }
@@ -374,6 +438,34 @@ export default function EditPlanStep({
     code,
     items: plan?.warnings.filter((w) => w.code === code) ?? [],
   })).filter((group) => group.items.length > 0);
+
+  /** The editor stands in for step 3's bar once a plan is built and no build is showing. */
+  const editorShown = !!plan && !(loading || buildView);
+  const openIssues = issues.list.filter((i) => i.status === "open").length + toMake.filter((i) => i.reason !== "seated" && i.reason !== "hands").length;
+  const builtTime = plan?.builtAt
+    ? new Date(plan.builtAt).toLocaleString(locale, { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+    : null;
+  const headerNotes = [
+    moreReady ? t("build.moreReady", { to: readyTo }) : stale ? t("build.stale") : "",
+    voiceMissing.length > 0 ? t("build.voiceMissing", { count: voiceMissing.length }) : "",
+    plan?.pictureGate?.nextScene != null && !moreReady ? t("pictureGate", { to: plan.pictureGate.toScene, next: plan.pictureGate.nextScene }) : "",
+  ].filter(Boolean);
+  const editorHeader = plan
+    ? {
+        status: [builtTime ? t("build.builtAt", { time: builtTime }) : "", builtTo !== null ? t("build.scenes", { to: builtTo }) : ""].filter(Boolean).join(" · "),
+        notes: headerNotes,
+        warn: headerNotes.length > 0,
+        badge: openIssues,
+        tools: [
+          ...(plan.review && (plan.review.proposals.length > 0 || plan.review.pictures.length > 0)
+            ? [{ key: "review", label: t("review.open", { fixes: plan.review.proposals.length, pictures: plan.review.pictures.length }), onClick: () => setReviewOpen(true), disabled: loading || exporting }]
+            : []),
+          { key: "exportReview", label: t("exportReview.open"), onClick: () => setExportReviewOpen(true), disabled: loading || exporting },
+          { key: "issues", label: t("issues.open", { count: openIssues }), onClick: () => setIssuesOpen(true), disabled: openIssues === 0, count: openIssues },
+        ],
+        rebuild: { label: t(moreReady ? "build.buildMore" : "build.rebuild"), onClick: () => setBuildOpen(true), disabled: loading || exporting || readyTo === null },
+      }
+    : undefined;
 
   const describeWarning = (w: EditPlanWarning) =>
     t(`warnings.${w.code}.item`, {
@@ -433,8 +525,8 @@ export default function EditPlanStep({
         </div>
       )}
 
-      {/* The saved build: when it was made, and a build when more scenes are ready. */}
-      {plan && (
+      {/* The saved build: when it was made, and a build when more scenes are ready (in the editor's top bar once it shows). */}
+      {plan && !editorShown && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-gray-50 px-4 py-2.5 dark:bg-white/[0.04]">
           <p className="me-auto min-w-0 text-sm text-gray-500 dark:text-gray-400">
             {plan.builtAt &&
@@ -504,6 +596,21 @@ export default function EditPlanStep({
         onDone={(box) => setIssues({ list: box.issues, markdown: box.markdown })}
       />
 
+      <ConfirmDialog
+        open={handoverBlocked !== null}
+        onOpenChange={(next) => {
+          if (!next) setHandoverBlocked(null);
+        }}
+        title={t("handover.title")}
+        description={handoverBlocked?.reasons ?? ""}
+        confirmLabel={t("handover.anyway")}
+        destructive={false}
+        onConfirm={async () => {
+          const retry = handoverBlocked?.retry;
+          setHandoverBlocked(null);
+          if (retry) await retry();
+        }}
+      />
       <IssuesDialog
         open={issuesOpen}
         onOpenChange={setIssuesOpen}
@@ -512,18 +619,24 @@ export default function EditPlanStep({
         markdown={issues.markdown}
         toMake={toMake}
         onToMake={setToMake}
-        onChanged={(list, markdown) => {
+        onChanged={(list, markdown, keepOpen) => {
           setIssues({ list, markdown });
-          // Nothing open any more: the box closes itself.
-          if (toMake.every((i) => i.reason === "seated" || i.reason === "hands") && list.every((i) => i.status !== "open")) setIssuesOpen(false);
+          // Nothing open any more: the box closes itself (not while it shows what the AI just did).
+          if (!keepOpen && toMake.every((i) => i.reason === "seated" || i.reason === "hands") && list.every((i) => i.status !== "open")) setIssuesOpen(false);
+        }}
+        onRebuild={() => {
+          setIssuesOpen(false);
+          setBuildOpen(true);
         }}
       />
 
-      {plan && loading && <BuildProgressBar progress={buildProgress} title={t("build.working")} />}
+      {plan && (loading || buildView) && (
+        <AgentBuildView videoId={videoId} range={buildRange} percent={exportStep && !loading ? 99 : buildProgress.percent} label={exportStep && !loading ? t(exportStep === "mp4" ? "build.exportingMp4" : "build.exporting") : buildProgress.label} events={buildProgress.allEvents} done={!loading && !exportStep} onFinished={closeBuildView} />
+      )}
       {exporting && <BuildProgressBar progress={{ running: true, percent: 99, label: t("build.exporting") }} title={t("build.exportingTitle")} />}
 
       {/* Saved with the build: out of date once more scenes have their pictures (then "Dựng thêm cảnh mới" says so). */}
-      {plan?.pictureGate?.nextScene != null && !moreReady && (
+      {plan?.pictureGate?.nextScene != null && !moreReady && !editorShown && (
         <Alert>
           <AlertDescription>
             {t("pictureGate", {
@@ -541,6 +654,33 @@ export default function EditPlanStep({
               name: exported.folderName,
               duration: clock(exported.durationMs),
             })}
+            {exported.mp4 && <span className="mt-1 block font-medium">{t("export.mp4", { file: exported.mp4.file })}</span>}
+            {exported.mp4 && mp4Review && (
+              <span className="mt-1 flex flex-wrap items-center gap-2">
+                {mp4Review.running ? (
+                  <>
+                    <Spinner className="size-3.5" />
+                    {t("export.mp4Reviewing")}
+                  </>
+                ) : mp4Review.result ? (
+                  <>
+                    {t("export.mp4Reviewed", {
+                      found: mp4Review.result.found,
+                      frames: mp4Review.result.framesRead,
+                      lufs: mp4Review.result.loudnessLufs !== undefined ? mp4Review.result.loudnessLufs.toFixed(1) : "?",
+                      silences: mp4Review.result.silences.length,
+                    })}
+                    {mp4Review.result.found > 0 && (
+                      <Button type="button" variant="outline" size="sm" className="h-7 rounded-full" onClick={() => setIssuesOpen(true)}>
+                        {t("export.mp4OpenIssues")}
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-red-500 dark:text-red-400">{t("export.mp4ReviewFailed", { error: mp4Review.error ?? "" })}</span>
+                )}
+              </span>
+            )}
             {exported.note && (
               <span className="mt-1 block text-amber-600 dark:text-amber-400">
                 {exported.note}
@@ -552,30 +692,24 @@ export default function EditPlanStep({
 
       {plan && (
         <>
-          <VoiceBar
-            videoId={videoId}
-            sceneIndices={scenes.map((scene) => scene.sceneIndex)}
-            unvoicedScenes={scenes.filter((scene) => scene.unvoiced).map((scene) => scene.sceneIndex)}
-            sampleText={plan.timeline.subtitles
-              .slice(0, 2)
-              .map((cue) => cue.text)
-              .join(" ")}
-            disabled={loading || exporting}
-            onGenerated={() => void load()}
-            onBusyChange={onBusyChange}
-          />
-
-          <SoundTextPanel
-            videoId={videoId}
-            timeline={plan.timeline}
-            scenes={scenes}
-            loading={loading}
-            exporting={exporting}
-            canExport={scenes.length > 0}
-            onSaved={() => void load()}
-            onExport={() => void exportToCapcut()}
-            onOpenSettings={() => setSettingsOpen(true)}
-          />
+          {/* After the build the editor stays: the real video to play, and its sounds, music and words to change. */}
+          {!(loading || buildView) && (
+            <EditWorkspace
+              key={plan.builtAt ?? "plan"}
+              videoId={videoId}
+              videoName={videoName}
+              plan={plan}
+              busy={loading}
+              exporting={exporting}
+              canExport={scenes.length > 0}
+              onSaved={() => void load()}
+              onExport={() => void exportToCapcut()}
+              onExportMp4={(resolution) => void exportToCapcut(undefined, true, true, resolution)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              {...(editorHeader ? { header: editorHeader } : {})}
+              onBusyChange={onBusyChange}
+            />
+          )}
 
           {/* Everything that isn't editing the video: skill, narration, export range, CapCut sync, overview. */}
           <Sheet open={settingsOpen} onOpenChange={setSettingsOpen}>
@@ -682,7 +816,8 @@ export default function EditPlanStep({
                 )}
 
                 {/* The builder's own check: what to redo, and in which step */}
-                <PlanChecks diagnostics={plan.diagnostics} />
+                <BuildScoreLine videoId={videoId} builtAt={plan.builtAt} />
+                <PlanChecks diagnostics={plan.diagnostics} videoId={videoId} onOpenIssues={() => setIssuesOpen(true)} />
 
                 {/* What's missing */}
                 {warningsByCode.length > 0 && (

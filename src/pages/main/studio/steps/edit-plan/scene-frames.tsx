@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTranslations } from "@/i18n";
 import type { EditPlanScene } from "@shared/edit-plan";
@@ -45,6 +45,8 @@ function valueAt(
 interface Shot {
   order: number;
   startMs: number;
+  /** The moment drawn: the shot settled (what the previous shot leaves over its start has gone). */
+  atMs: number;
   /** The pictures on screen at the shot's settled moment, bottom first. */
   pictures: { clip: VisualClip; at: number }[];
   words: { clip: TextClip; at: number }[];
@@ -81,7 +83,7 @@ function shotsOf(timeline: Timeline, scene: EditPlanScene): Shot[] {
           at < w.startMs + w.durationMs,
       )
       .map((clip) => ({ clip, at: at - clip.startMs }));
-    return [{ order, startMs, pictures, words }];
+    return [{ order, startMs, atMs: at, pictures, words }];
   });
 }
 
@@ -171,14 +173,46 @@ export default function SceneFrames({
   videoId,
   timeline,
   scene,
+  onPick,
+  height = "92px",
 }: {
   videoId: string;
   timeline: Timeline;
   scene: EditPlanScene;
+  /**
+   * In the editor: a shot pressed takes the playhead to the moment its frame shows (instead of opening it large) — a
+   * moment into the shot, not its first frame, where what the shot before leaves on screen is still fading out
+   * (26/11/2026: scene 29's first half second still showed scene 28's hands and phone).
+   */
+  onPick?: (ms: number) => void;
+  height?: string;
 }) {
   const t = useTranslations("videoStudio.editPlan.picks");
   const [enlarged, setEnlarged] = useState<Shot | null>(null);
   const shots = shotsOf(timeline, scene);
+  // A slider: arrows at both ends move it a shot at a time, each shown only when there is more that way.
+  const strip = useRef<HTMLDivElement>(null);
+  const [ends, setEnds] = useState({ start: true, end: true });
+  const measure = useCallback(() => {
+    const el = strip.current;
+    if (!el) return;
+    setEnds({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+  }, []);
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [measure, shots.length]);
+  const slide = (direction: 1 | -1) => {
+    const el = strip.current;
+    if (!el) return;
+    const first = el.querySelector("figure");
+    const step = first ? first.getBoundingClientRect().width + 8 : el.clientWidth * 0.8;
+    el.scrollBy({ left: direction * step, behavior: "smooth" });
+  };
   if (shots.length === 0) return null;
   const { width: cw, height: ch } = timeline.canvas;
   // As large as the window allows: at most 78% of its height, 92% of its width and 1100 px wide.
@@ -186,24 +220,27 @@ export default function SceneFrames({
 
   return (
     <>
+      <div className="relative">
       <div
-        className="-mx-1 no-scrollbar flex gap-2 overflow-x-auto px-1 pb-1"
+        ref={strip}
+        onScroll={measure}
+        className="-mx-1 no-scrollbar flex snap-x snap-mandatory scroll-px-1 gap-2 overflow-x-auto px-1 pb-1"
         aria-label={t("frames")}
       >
         {shots.map((shot) => (
-          <figure key={shot.order} className="shrink-0 space-y-1">
+          <figure key={shot.order} className="shrink-0 snap-start space-y-1">
             <button
               type="button"
-              onClick={() => setEnlarged(shot)}
-              title={t("enlarge")}
-              aria-label={`${t("enlarge")}: ${t("shot", { n: shot.order || 1 })}`}
-              className="block cursor-zoom-in rounded-lg transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
+              onClick={() => (onPick ? onPick(shot.atMs) : setEnlarged(shot))}
+              title={onPick ? t("shot", { n: shot.order || 1 }) : t("enlarge")}
+              aria-label={`${onPick ? "" : `${t("enlarge")}: `}${t("shot", { n: shot.order || 1 })}`}
+              className={`block rounded-lg transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${onPick ? "cursor-pointer" : "cursor-zoom-in"}`}
             >
               <ShotFrame
                 videoId={videoId}
                 timeline={timeline}
                 shot={shot}
-                height="92px"
+                height={height}
               />
             </button>
             <figcaption className="text-[11px] text-gray-400 tabular-nums">
@@ -211,6 +248,30 @@ export default function SceneFrames({
             </figcaption>
           </figure>
         ))}
+      </div>
+      {(
+        [
+          [-1, ends.start, "start-0", t("prevShot"), "M6.5 2.5 3.5 5l3 2.5"],
+          [1, ends.end, "end-0", t("nextShot"), "M3.5 2.5 6.5 5l-3 2.5"],
+        ] as const
+      ).map(([direction, atEnd, side, label, path]) =>
+        atEnd ? null : (
+          <button
+            key={direction}
+            type="button"
+            aria-label={label}
+            title={label}
+            onClick={() => slide(direction)}
+            className={`absolute ${side} z-10 flex size-6 cursor-pointer items-center justify-center rounded-full bg-black/70 text-white shadow-[0_2px_8px_rgba(0,0,0,0.5)] ring-1 ring-white/20 transition-colors hover:bg-[#2D8CEB]`}
+            // Centred on the frames (the caption below them is not part of the picture).
+            style={{ top: `calc(${height} / 2)`, transform: "translateY(-50%)" }}
+          >
+            <svg width={10} height={10} viewBox="0 0 10 10" aria-hidden className="rtl:rotate-180">
+              <path d={path} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+        ),
+      )}
       </div>
       <Dialog
         open={enlarged !== null}

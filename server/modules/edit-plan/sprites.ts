@@ -39,11 +39,14 @@ function readRgba(path: string, width: number, height: number): Promise<Buffer> 
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", ["-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
     const chunks: Buffer[] = [];
+    let err = "";
     child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => (err += chunk.toString()));
     child.on("error", reject);
     child.on("close", (code) => {
       const data = Buffer.concat(chunks);
-      if (code !== 0 || data.length < width * height * 4) reject(new Error(`ffmpeg can't read ${path}`));
+      if (code !== 0 || data.length < width * height * 4)
+        reject(new Error(`ffmpeg can't read ${path} as ${width}×${height} (code ${code}, ${data.length} bytes${err.trim() ? `: ${err.trim().slice(-200)}` : ""})`));
       else resolve(data);
     });
   });
@@ -588,9 +591,9 @@ async function cutSpriteFrames(
   let data: Buffer;
   try {
     data = await readRgba(source.path, source.width, source.height);
-  } catch {
+  } catch (err) {
     if (single) return asIs;
-    throw new Error(`Can't read the sprite sheet ${source.path}`);
+    throw new Error(`Can't read the sprite sheet ${source.path}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
   }
   const origin = (i: number) => ({ ox: (i % grid.cols) * cellW, oy: Math.floor(i / grid.cols) * cellH });
 
@@ -1017,5 +1020,166 @@ async function makePhotoCard(source: {
     }
     await writePng(out, pixels, width, height);
   }
+  return { path: out, width, height };
+}
+
+/** A drawn desk strip runs across nearly the whole picture; a person's own cut (a torso, a bust) is far narrower. */
+const DESK_STRIP_SHARE = 0.86;
+
+/**
+ * What the bottom of a picture of a person is, read off its first frame (cell): "desk" when a drawn strip runs across
+ * nearly the whole width there (the sprite brought its own desk), "body" when the person ends in a straight cut of their
+ * own (a torso, cut at the waist), null when the bottom isn't a straight cut (a whole body, a rounded shape). Used to seat a
+ * presenter on the backdrop's desk: a sprite with no desk of its own ends at the desk's FAR edge, one with a desk at the
+ * NEAR edge (V4 27/11/2026: a presenter whose desk had been erased by hand — the note didn't say "bỏ …" — sat on the near
+ * edge with the torso over the desk top; one with a desk sat on the far edge, floating with a gap).
+ */
+export async function bottomCutKind(
+  path: string,
+  width: number,
+  height: number,
+  grid: SpriteGrid = { cols: 1, rows: 1, frames: 1 },
+): Promise<"desk" | "body" | null> {
+  let data: Buffer;
+  try {
+    data = await readRgba(path, width, height);
+  } catch {
+    return null;
+  }
+  const cellW = Math.floor(width / grid.cols);
+  const cellH = Math.floor(height / grid.rows);
+  const alpha = (x: number, y: number) => data[(y * width + x) * 4 + 3]!;
+  let bottom = -1;
+  for (let y = cellH - 1; y >= 0 && bottom < 0; y--) for (let x = 0; x < cellW; x++) if (alpha(x, y) > DRAWN) { bottom = y; break; }
+  if (bottom < 0) return null;
+  // The widest solid run over the last few drawn rows (an outline's antialiasing can thin the very last one).
+  const rows = Math.max(3, Math.round(cellH * 0.04));
+  let widest = 0;
+  for (let y = bottom; y > bottom - rows && y >= 0; y--) widest = Math.max(widest, longestRun((x) => alpha(x, y) > 128, 0, cellW - 1));
+  const share = widest / cellW;
+  if (share >= DESK_STRIP_SHARE) return "desk";
+  // A straight cut of the person's own: a solid run of at least a sixth of the picture on its last row(s), near the
+  // picture's bottom (a whole body ends in two feet — short runs — or well above the edge).
+  return share >= 0.17 && bottom >= cellH - Math.max(4, cellH * 0.03) ? "body" : null;
+}
+
+/**
+ * How tall a sprite's own drawn desk strip is, as a share of its frame (cell) height: the rows up from the drawing's
+ * bottom that run across nearly the whole width. 0 when there is none. Seated behind the backdrop's desk, the strip's TOP
+ * goes on the desk's far edge and the backdrop's desk is laid over it (`lowerPart`).
+ */
+export async function deskStripShare(
+  path: string,
+  width: number,
+  height: number,
+  grid: SpriteGrid = { cols: 1, rows: 1, frames: 1 },
+): Promise<number> {
+  let data: Buffer;
+  try {
+    data = await readRgba(path, width, height);
+  } catch {
+    return 0;
+  }
+  const cellW = Math.floor(width / grid.cols);
+  const cellH = Math.floor(height / grid.rows);
+  const alpha = (x: number, y: number) => data[(y * width + x) * 4 + 3]!;
+  const full = (y: number) => longestRun((x) => alpha(x, y) > 128, 0, cellW - 1) / cellW >= DESK_STRIP_SHARE * 0.9;
+  let y = cellH - 1;
+  while (y >= 0 && longestRun((x) => alpha(x, y) > DRAWN, 0, cellW - 1) === 0) y--;
+  if (y < 0) return 0;
+  // (Under the strip a sprite may draw the desk's little legs — short runs: the strip is the full-width band above them,
+  // within the frame's lowest fifth.)
+  const lowest = Math.max(0, y - Math.round(cellH * 0.2));
+  while (y >= lowest && !full(y)) y--;
+  if (y < lowest) return 0;
+  while (y >= 0 && full(y)) y--;
+  return Math.max(0, (cellH - 1 - y) / cellH);
+}
+
+/**
+ * The backdrop with everything above `fromY` (a share of its own height) made transparent: laid over a person sitting
+ * behind the backdrop's desk, the desk is in front of them — their own drawn desk strip and what's below the desk's far
+ * edge go behind it (V4 27/11/2026, user: "nhân vật vẫn lơ lửng khỏi mép": a sprite's thin desk strip sat above the
+ * backdrop's desk top). Cached by picture and cut row.
+ */
+export async function lowerPart(path: string, width: number, height: number, fromY: number): Promise<{ path: string; width: number; height: number }> {
+  const pixels = Buffer.from(await readRgba(path, width, height));
+  // The desk's far edge as drawn: the darkest outline row near where the AI read it (its reading is a little off — V4 s14/2
+  // test: it was above the edge, and the chair standing behind the desk was copied over the person). Looked for in the
+  // middle half of the picture, from 3% above to 4% below the reading.
+  const guess = Math.round(fromY * height);
+  const lum = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    return 0.299 * pixels[i]! + 0.587 * pixels[i + 1]! + 0.114 * pixels[i + 2]!;
+  };
+  let cut = Math.max(0, Math.min(height - 1, guess));
+  let best = -1;
+  for (let y = Math.max(1, guess - Math.round(height * 0.03)); y <= Math.min(height - 2, guess + Math.round(height * 0.04)); y++) {
+    let dark = 0;
+    for (let x = Math.round(width * 0.25); x < Math.round(width * 0.75); x++) if (lum(x, y) < 80) dark++;
+    if (dark > best) {
+      best = dark;
+      cut = y;
+    }
+  }
+  // (No outline found — a share under 30% dark — keeps the reading.)
+  if (best < width * 0.5 * 0.3) cut = Math.max(0, Math.min(height, guess));
+  const key = createHash("sha1").update(path).digest("hex").slice(0, 16);
+  const out = join(dataDir(), "cache", "sprites", `lower3_${key}_${cut}.png`);
+  if (!existsSync(out)) {
+    await mkdir(dirname(out), { recursive: true });
+    // From the outline down, wholly there; above it, nothing (the outline itself is the clean edge over the person).
+    for (let y = 0; y < cut; y++) for (let x = 0; x < width; x++) pixels[(y * width + x) * 4 + 3] = 0;
+    await writePng(out, pixels, width, height);
+  }
+  return { path: out, width, height };
+}
+
+/**
+ * A copy of a person's picture with the desk it draws under them taken out, frame by frame: in each cell, the full-width
+ * band at the bottom (the desk strip) and what hangs under it (the desk's little legs) become transparent — the person,
+ * their hands resting on it included, stays. Seated at the backdrop's desk's far edge, the real desk is then the only one
+ * and is in front of them, with their hands on it (V4 28/11/2026, user: "nhân vật cần đặt tay lên mặt bàn, nó đang bị giấu
+ * sau mặt bàn… cắt theo viền chứ không phải một đường thẳng" — the desk laid over the person hid the hands). Null when no
+ * cell has such a band. Cached by picture.
+ */
+export async function withoutDeskStrip(
+  path: string,
+  width: number,
+  height: number,
+  grid: SpriteGrid = { cols: 1, rows: 1, frames: 1 },
+): Promise<{ path: string; width: number; height: number } | null> {
+  const key = createHash("sha1").update(`${path}|${grid.cols}x${grid.rows}`).digest("hex").slice(0, 16);
+  const out = join(dataDir(), "cache", "sprites", `nodesk_${key}.png`);
+  if (existsSync(out)) return { path: out, width, height };
+  let data: Buffer;
+  try {
+    data = Buffer.from(await readRgba(path, width, height));
+  } catch {
+    return null;
+  }
+  const cellW = Math.floor(width / grid.cols);
+  const cellH = Math.floor(height / grid.rows);
+  let changed = false;
+  for (let cell = 0; cell < grid.cols * grid.rows; cell++) {
+    const ox = (cell % grid.cols) * cellW;
+    const oy = Math.floor(cell / grid.cols) * cellH;
+    const alpha = (x: number, y: number) => data[((oy + y) * width + ox + x) * 4 + 3]!;
+    const full = (y: number) => longestRun((x) => alpha(x, y) > 128, 0, cellW - 1) / cellW >= DESK_STRIP_SHARE * 0.9;
+    let y = cellH - 1;
+    while (y >= 0 && longestRun((x) => alpha(x, y) > DRAWN, 0, cellW - 1) === 0) y--;
+    if (y < 0) continue;
+    const lowest = Math.max(0, y - Math.round(cellH * 0.2));
+    while (y >= lowest && !full(y)) y--;
+    if (y < lowest) continue;
+    while (y >= 0 && full(y)) y--;
+    // Rows y+1 … bottom of this cell: the strip and what hangs under it.
+    for (let row = y + 1; row < cellH; row++)
+      for (let x = 0; x < cellW; x++) data[((oy + row) * width + ox + x) * 4 + 3] = 0;
+    changed = true;
+  }
+  if (!changed) return null;
+  await mkdir(dirname(out), { recursive: true });
+  await writePng(out, data, width, height);
   return { path: out, width, height };
 }

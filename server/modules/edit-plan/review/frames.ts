@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type {
-  ClipTransform,
-  Timeline,
-  TimelineKeyframe,
+import {
+  DECOR_LAYER,
+  type ClipTransform,
+  type Timeline,
+  type TimelineKeyframe,
 } from "../../../../shared/timeline.js";
 
 /**
@@ -60,6 +61,18 @@ function transformAt(
   return value;
 }
 
+/** A clip's brightness at a moment (0 = as drawn, -1..1): the backdrop dimmed while illustrations are on. */
+function brightnessAt(clip: { startMs: number; keyframes?: TimelineKeyframe[] }, ms: number): number {
+  const rel = ms - clip.startMs;
+  const points = (clip.keyframes ?? []).filter((k) => k.brightness !== undefined).sort((a, b) => a.atMs - b.atMs);
+  if (points.length === 0) return 0;
+  if (rel <= points[0]!.atMs) return points[0]!.brightness!;
+  if (rel >= points.at(-1)!.atMs) return points.at(-1)!.brightness!;
+  const k = points.findIndex((p) => p.atMs > rel);
+  const [a, b] = [points[k - 1]!, points[k]!];
+  return a.brightness! + ((b.brightness! - a.brightness!) * (rel - a.atMs)) / (b.atMs - a.atMs);
+}
+
 const esc = (s: string) =>
   s
     .replace(/\\/g, "\\\\")
@@ -91,7 +104,8 @@ export function renderFrame(
   const chain: string[] = [];
   let last = "[0:v]";
   timeline.visual
-    .filter(live)
+    // The AI looks at the shots: decoration over them (the swarm of cursors) would only be "found" as a fault.
+    .filter((c) => live(c) && c.layer < DECOR_LAYER)
     .sort((a, b) => a.layer - b.layer)
     .forEach((c, i) => {
       const m = media.get(c.mediaId);
@@ -111,8 +125,11 @@ export function renderFrame(
         ? `,rotate=${rad}:c=none:ow=rotw(${rad}):oh=roth(${rad})`
         : "";
       const n = inputs.filter((x) => x === "-i").length - 1;
+      // Dimmed (a brightness keyframe): the colours scaled down, as the editor shows it.
+      const dim = Math.max(0, Math.min(2, 1 + brightnessAt(c, ms))).toFixed(3);
+      const lit = dim === "1.000" ? "" : `rr=${dim}:gg=${dim}:bb=${dim}:`;
       chain.push(
-        `[${n}:v]format=rgba,scale=${w}:${h}${c.flip?.horizontal ? ",hflip" : ""}${rot},colorchannelmixer=aa=${Math.max(0, Math.min(1, tr.opacity)).toFixed(3)}[l${i}]`,
+        `[${n}:v]format=rgba,scale=${w}:${h}${c.flip?.horizontal ? ",hflip" : ""}${rot},colorchannelmixer=${lit}aa=${Math.max(0, Math.min(1, tr.opacity)).toFixed(3)}[l${i}]`,
       );
       chain.push(
         `${last}[l${i}]overlay=x=${Math.round(((tr.x + 1) / 2) * wide)}-overlay_w/2:y=${Math.round(((tr.y + 1) / 2) * high)}-overlay_h/2[v${i}]`,

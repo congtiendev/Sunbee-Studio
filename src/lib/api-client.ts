@@ -1,6 +1,7 @@
 import type {
   ImageToolsApplyRequest,
   ImageToolsDuplicatesRequest,
+  ImageToolsDuplicatesLive,
   ImageToolsDuplicatesResponse,
   ImageToolsFillRequest,
   ImageToolsMaskRequest,
@@ -15,19 +16,31 @@ import type {
   ImageToolsResult,
   ImageToolsSaveRequest,
   ImageToolsSaveResponse,
+  ImageToolsSurfaceEdit,
   ImageToolsTarget,
 } from "@shared/image-tools";
 import type {
+  BackdropOffer,
   ThreadsAutoSettings,
   ThreadsConnection,
   ThreadsCounts,
   ThreadsImportRequest,
   ThreadsLoadStatus,
+  ThreadsBuildStatus,
+  ThreadsMomentPicks,
+  ThreadsVoiceStatus,
+  ThreadsSituationSound,
+  ThreadsBuiltVideo,
+  ThreadsRefreshStatus,
   ThreadsPost,
   ThreadsPostPage,
   ThreadsPostSort,
+  ThreadsCaptureStatus,
   ThreadsTopic,
   ThreadsTopicInput,
+  ThreadsVideo,
+  ThreadsVideoSelection,
+  ThreadsVideoSettings,
 } from "@shared/threads-video";
 import type {
   AppSettings,
@@ -89,7 +102,9 @@ import type {
   ScriptAnalyzeRequest,
   ScriptAnalyzeResponse,
   ScriptFromDocumentRequest,
+  ScriptAnalysisLive,
   ScriptFromIdeaRequest,
+  ScriptLive,
   ScriptFromTemplateRequest,
   ScriptFromTemplateResponse,
   ScriptSaveTextRequest,
@@ -99,6 +114,7 @@ import type {
   PickRestoreRequest,
   SceneResourceSelectRequest,
   PictureCheckRequest,
+  PictureCheckLive,
   PictureCheckResponse,
   PictureCheckRosterRequest,
   SelectionBatch,
@@ -121,6 +137,7 @@ import type {
   ScriptPlanShotsRequest,
   ScriptPlanShotsResponse,
 } from "@shared/types";
+import type { VoiceMood } from "@shared/voice-delivery";
 import type {
   CapcutDraftInfo,
   EditOpInput,
@@ -133,13 +150,17 @@ import type {
   EditPlanResponse,
   SavedEditPlanResponse,
   EditBuildProgress,
+  BuildPreviewResponse,
   EditPlanBuildRequest,
   EditApproveRequest,
   EditReviewApplyRequest,
   EditReviewExportRequest,
   EditReviewExportResponse,
+  EditReviewExportLive,
   EditReviewExportsResponse,
   EditReviewIssuesResolveRequest,
+  EditExportFixRequest,
+  EditExportFixResponse,
   EditPicturesToRedoResponse,
   EditReviewIssuesResponse,
   EditReviewApplyResponse,
@@ -243,6 +264,12 @@ export const apiClient = {
       }),
     enableMcp: (): Promise<AppSettings & { url: string }> =>
       request("/api/settings/mcp/enable", { method: "POST" }),
+    /** AI requests waiting for Claude Desktop (AI source "desktop"). */
+    aiQueue: (): Promise<{
+      pending: number;
+      claimed: number;
+      doneToday: number;
+    }> => request("/api/settings/ai-queue"),
     /** provider: "openai", "anthropic", or a research source key (cloudflare-image, ...). */
     testKey: (req: {
       provider: string;
@@ -401,6 +428,14 @@ export const apiClient = {
         body: JSON.stringify(req),
         signal,
       }),
+    /** The script the AI is writing for this video right now, as far as it has got (poll while it writes). */
+    live: (videoId: string): Promise<ScriptLive> =>
+      request(`/api/script/live?videoId=${encodeURIComponent(videoId)}`),
+    /** The analysis of this video's script under way right now, scene by scene (poll while it runs). */
+    analysisLive: (videoId: string): Promise<ScriptAnalysisLive> =>
+      request(
+        `/api/script/analysis-live?videoId=${encodeURIComponent(videoId)}`,
+      ),
     /** Full versions of one video — the body (script text, frames, scenes) included. */
     history: (videoId: string): Promise<ScriptAnalysisRecord[]> =>
       request(`/api/script/history?videoId=${videoId}`),
@@ -551,7 +586,31 @@ export const apiClient = {
       request(
         `/api/edit-plan/review/exports?${new URLSearchParams({ videoId }).toString()}`,
       ),
+    /** The address of an exported video the editor can play (`modifiedAt` keeps a re-export from being cached). */
+    exportVideoUrl: (
+      videoId: string,
+      name: string,
+      modifiedAt?: string,
+    ): string =>
+      `/api/edit-plan/exports/video?${new URLSearchParams({ videoId, name, ...(modifiedAt ? { v: modifiedAt } : {}) }).toString()}`,
     /** The AI looks at one exported video (takes a minute or two); what it finds goes to the box of problems. */
+    /** Deletes one CapCut export of this video (every copy); returns the list again. */
+    deleteExport: (
+      videoId: string,
+      name: string,
+    ): Promise<EditReviewExportsResponse> =>
+      request(
+        `/api/edit-plan/review/exports?${new URLSearchParams({ videoId, name }).toString()}`,
+        { method: "DELETE" },
+      ),
+    /** The AI's look at an exported video under way (poll while it runs). */
+    reviewExportLive: (videoId: string): Promise<EditReviewExportLive> =>
+      request(
+        `/api/edit-plan/review/exports/live?${new URLSearchParams({ videoId }).toString()}`,
+      ),
+    /** One frame sheet that look cut (4 frames). */
+    reviewExportSheetUrl: (videoId: string, index: number, run: number) =>
+      `/api/edit-plan/review/exports/sheet?${new URLSearchParams({ videoId, index: String(index), run: String(run) }).toString()}`,
     reviewExport: (
       videoId: string,
       name: string,
@@ -572,16 +631,30 @@ export const apiClient = {
         `/api/edit-plan/review/issues?${new URLSearchParams({ videoId, ...(all ? { all: "1" } : {}) }).toString()}`,
       ),
     /** The pictures that need making (again): none picked yet, sent back by the review, or a seated-sprite hint. */
-    picturesToRedo: (videoId: string): Promise<EditPicturesToRedoResponse> =>
+    picturesToRedo: (
+      videoId: string,
+      all = false,
+    ): Promise<EditPicturesToRedoResponse> =>
       request(
-        `/api/edit-plan/review/pictures-to-redo?${new URLSearchParams({ videoId }).toString()}`,
+        `/api/edit-plan/review/pictures-to-redo?${new URLSearchParams({ videoId, ...(all ? { all: "1" } : {}) }).toString()}`,
       ),
+    /** Lines of that list marked done or skipped (null: unmarked again). */
+    markPicturesToRedo: (
+      videoId: string,
+      keys: string[],
+      status: "done" | "skipped" | null,
+    ): Promise<{ ok: true }> =>
+      request("/api/edit-plan/review/pictures-to-redo/mark", {
+        method: "POST",
+        body: JSON.stringify({ videoId, keys, status }),
+      }),
     /** Marks problems done (or opens them again); returns the box as it is then. */
     resolveReviewIssues: (
       videoId: string,
       ids: string[],
       resolved: boolean,
       all = false,
+      skipped = false,
     ): Promise<EditReviewIssuesResponse> =>
       request(`/api/edit-plan/review/issues/resolve${all ? "?all=1" : ""}`, {
         method: "POST",
@@ -589,7 +662,18 @@ export const apiClient = {
           videoId,
           ids,
           resolved,
+          ...(skipped ? { skipped: true } : {}),
         } satisfies EditReviewIssuesResolveRequest),
+      }),
+    /** "AI tự sửa" the problems seen in an exported video; returns what became of each and the box as it is then. */
+    fixExportIssues: (
+      videoId: string,
+      ids: string[],
+      all = false,
+    ): Promise<EditExportFixResponse> =>
+      request(`/api/edit-plan/review/issues/auto-fix${all ? "?all=1" : ""}`, {
+        method: "POST",
+        body: JSON.stringify({ videoId, ids } satisfies EditExportFixRequest),
       }),
     /** The scenes approved and unchanged since. */
     approvedScenes: (videoId: string): Promise<{ approved: number[] }> =>
@@ -604,6 +688,62 @@ export const apiClient = {
       request("/api/edit-plan/approve", {
         method: "POST",
         body: JSON.stringify({ videoId, scenes } satisfies EditApproveRequest),
+      }),
+    /** The video's build scores, newest first (golden shots matched, faults per step, rules fighting). */
+    scores: (
+      videoId: string,
+    ): Promise<{
+      scores: {
+        builtAt: string;
+        rulesVersion: number;
+        golden?: { matching: number; total: number };
+        openByStep: Record<"script" | "shots" | "picture" | "edit", number>;
+        editErrors: number;
+        ruleConflicts: number;
+        undeclaredConflicts: number;
+        autoFixes: number;
+        renderDrift?: {
+          matching: number;
+          total: number;
+          median: number;
+          worst: string[];
+        };
+      }[];
+    }> =>
+      request(
+        `/api/edit-plan/scores?${new URLSearchParams({ videoId }).toString()}`,
+      ),
+    /** The video's golden shots ("khung hình chuẩn"): every build is compared with them. */
+    goldenShots: (
+      videoId: string,
+    ): Promise<{
+      shots: {
+        shot: string;
+        source: string;
+        capturedAt: string;
+        hasFrame: boolean;
+      }[];
+    }> =>
+      request(
+        `/api/edit-plan/golden?${new URLSearchParams({ videoId }).toString()}`,
+      ),
+    /** Keeps these shots ("12/1") of the saved build as golden. */
+    keepGolden: (
+      videoId: string,
+      shots: string[],
+      source?: string,
+    ): Promise<{ kept: string[]; missing: string[] }> =>
+      request("/api/edit-plan/golden", {
+        method: "POST",
+        body: JSON.stringify({ videoId, shots, ...(source ? { source } : {}) }),
+      }),
+    removeGolden: (
+      videoId: string,
+      shots: string[],
+    ): Promise<{ removed: number }> =>
+      request("/api/edit-plan/golden/remove", {
+        method: "POST",
+        body: JSON.stringify({ videoId, shots }),
       }),
     /** What the AI said only a new picture can fix. */
     reviewPictures: (videoId: string): Promise<EditReviewPictureNote[]> =>
@@ -634,9 +774,22 @@ export const apiClient = {
         body: JSON.stringify({ videoId, ids }),
       }),
     /** Where the build running now is (percent and what it is doing). */
-    buildProgress: (videoId: string): Promise<EditBuildProgress> =>
+    /** Where the build is; `after`: the build events after this one (step 3's editor view replays them). */
+    buildProgress: (videoId: string, after = 0): Promise<EditBuildProgress> =>
       request(
-        `/api/edit-plan/build/progress?${new URLSearchParams({ videoId }).toString()}`,
+        `/api/edit-plan/build/progress?${new URLSearchParams({ videoId, after: String(after) }).toString()}`,
+      ),
+    /** The scenes a build covers, their pictures and words: what step 3's editor view shows while it runs. */
+    buildPreview: (
+      videoId: string,
+      range?: { fromScene?: number; toScene?: number },
+    ): Promise<BuildPreviewResponse> =>
+      request(
+        `/api/edit-plan/build-preview?${new URLSearchParams({
+          videoId,
+          ...(range?.fromScene ? { fromScene: String(range.fromScene) } : {}),
+          ...(range?.toScene ? { toScene: String(range.toScene) } : {}),
+        }).toString()}`,
       ),
     /** Builds the video's timeline (optionally only scenes fromScene..toScene), with what's missing. */
     timeline: (
@@ -777,6 +930,11 @@ export const apiClient = {
         body: JSON.stringify(body),
       }),
     /** The AI compares the picked pictures with their words, the roster and each other (only new picks are looked at). */
+    /** The picture check under way for this video, as it goes (poll while it runs). */
+    pictureCheckLive: (videoId: string): Promise<PictureCheckLive> =>
+      request(
+        `/api/assets/picture-check/live?${new URLSearchParams({ videoId }).toString()}`,
+      ),
     runPictureCheck: (
       body: PictureCheckRequest,
     ): Promise<PictureCheckResponse> =>
@@ -834,15 +992,49 @@ export const apiClient = {
       }),
     library: {
       list: (
-        params: { q?: string; type?: LibraryMediaType; category?: string } = {},
+        params: {
+          q?: string;
+          type?: LibraryMediaType;
+          category?: string;
+          /** Only one folder of the library (see `folders`). */
+          folder?: string;
+        } = {},
       ): Promise<LibraryAsset[]> => {
         const query = new URLSearchParams();
         if (params.q) query.set("q", params.q);
+        if (params.folder) query.set("folder", params.folder);
         if (params.type) query.set("type", params.type);
         if (params.category) query.set("category", params.category);
         const qs = query.toString();
         return request(`/api/assets/library${qs ? `?${qs}` : ""}`);
       },
+      /** The library's folders: memes, one per project, audio, the rest. */
+      folders: (): Promise<
+        {
+          key: string;
+          kind: "meme" | "project" | "audio" | "other";
+          name?: string;
+          count: number;
+        }[]
+      > => request("/api/assets/library/folders"),
+      /** Brings a Telegram sticker pack into the library (the bot token is kept once it works). */
+      importTelegram: (
+        link: string,
+        token?: string,
+      ): Promise<{
+        pack: string;
+        title: string;
+        added: number;
+        kept: number;
+        skipped: number;
+        failed: number;
+      }> =>
+        request("/api/assets/library/telegram", {
+          method: "POST",
+          body: JSON.stringify({ link, token }),
+        }),
+      telegramStatus: (): Promise<{ hasToken: boolean }> =>
+        request("/api/assets/library/telegram"),
       upload: (
         file: File,
         meta: { name?: string; tags?: string; description?: string } = {},
@@ -971,6 +1163,42 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(req),
       }),
+    /** The AI compares a picture before and after an automatic fix: is the fault gone, and nothing else torn? */
+    verify: (req: {
+      videoId: string;
+      assetId: string;
+      beforeFileId: string;
+      afterFileId: string;
+      grid: { cols: number; rows: number };
+      problem: string;
+    }): Promise<{ fixed: boolean; note: string }> =>
+      request("/api/image-tools/verify", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    /** The picked pictures that are AI edits which took out a desk strip or edge (they tear the person in front). */
+    surfaceEdits: (
+      videoId: string,
+    ): Promise<{ items: ImageToolsSurfaceEdit[] }> =>
+      request(
+        `/api/image-tools/surface-edits?${new URLSearchParams({ videoId }).toString()}`,
+      ),
+    /** Puts back the picture an edit was made from, for every slot that shows the edit. */
+    revert: (req: {
+      videoId: string;
+      assetId: string;
+      /** Back past every edit in a row that took out a desk strip or edge. */
+      surfaces?: boolean;
+    }): Promise<{
+      url: string;
+      picked: number;
+      note: string;
+      stillEdited: boolean;
+    }> =>
+      request("/api/image-tools/revert", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
     fill: (req: ImageToolsFillRequest): Promise<ImageToolsResult> =>
       request("/api/image-tools/fill", {
         method: "POST",
@@ -983,6 +1211,11 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(req),
       }),
+    /** The duplicates look under way for this video, shot by shot (poll while it runs). */
+    duplicatesLive: (videoId: string): Promise<ImageToolsDuplicatesLive> =>
+      request(
+        `/api/image-tools/duplicates/live?${new URLSearchParams({ videoId }).toString()}`,
+      ),
     apply: (req: ImageToolsApplyRequest): Promise<ImageToolsSaveResponse> =>
       request("/api/image-tools/apply", {
         method: "POST",
@@ -1082,6 +1315,51 @@ export const apiClient = {
       status: (): Promise<ThreadsLoadStatus> =>
         request("/api/threads-video/load"),
     },
+    /** Backdrop clips offered online: listed with a thumbnail kept here, downloaded into the library when picked. */
+    backdrops: {
+      catalog: (): Promise<BackdropOffer[]> =>
+        request("/api/threads-video/backdrops/catalog"),
+      thumbUrl: (id: string) =>
+        `/api/threads-video/backdrops/catalog/${encodeURIComponent(id)}/thumb`,
+      /** Takes a clip out of the catalog for good. */
+      remove: (id: string): Promise<{ ok: true }> =>
+        request(
+          `/api/threads-video/backdrops/catalog/${encodeURIComponent(id)}`,
+          { method: "DELETE" },
+        ),
+      install: (id: string): Promise<LibraryAsset> =>
+        request(
+          `/api/threads-video/backdrops/catalog/${encodeURIComponent(id)}/install`,
+          { method: "POST" },
+        ),
+    },
+    /** The sound effects a moment can get (what the AI chooses from), to pick one by hand. */
+    situationSounds: (): Promise<ThreadsSituationSound[]> =>
+      request("/api/threads-video/situation-sounds"),
+    /** The pop of a card coming on (a system sound) and its volumes, as the build mixes it; `id` null when there is none. */
+    cardSound: (): Promise<
+      { id: string; volume: number; partVolume: number } | { id: null }
+    > => request("/api/threads-video/card-sound"),
+    /** The videos that were built, newest first. */
+    built: {
+      list: (): Promise<ThreadsBuiltVideo[]> =>
+        request("/api/threads-video/built"),
+      /** Throws a built video away; its cards and settings stay. */
+      remove: (videoId: string): Promise<ThreadsVideo> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(videoId)}/result`,
+          {
+            method: "DELETE",
+          },
+        ),
+    },
+    /** Reads every post no video was made from again (words, numbers, pictures, comments), in the background. */
+    refreshOld: {
+      start: (): Promise<ThreadsRefreshStatus> =>
+        request("/api/threads-video/refresh-old", { method: "POST" }),
+      status: (): Promise<ThreadsRefreshStatus> =>
+        request("/api/threads-video/refresh-old"),
+    },
     /** The automatic refresh. */
     auto: {
       get: (): Promise<ThreadsAutoSettings> =>
@@ -1115,6 +1393,8 @@ export const apiClient = {
         const qs = query.toString();
         return request(`/api/threads-video/posts${qs ? `?${qs}` : ""}`);
       },
+      get: (id: string): Promise<ThreadsPost> =>
+        request(`/api/threads-video/posts/${encodeURIComponent(id)}`),
       setSaved: (id: string, saved: boolean): Promise<ThreadsPost> =>
         request(`/api/threads-video/posts/${encodeURIComponent(id)}/saved`, {
           method: "POST",
@@ -1131,6 +1411,96 @@ export const apiClient = {
         }),
       remove: (id: string): Promise<{ ok: true }> =>
         request(`/api/threads-video/posts/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }),
+    },
+    /** The video being made from a kept post: its cards (screenshots), length and picks. */
+    videos: {
+      /** The video of this post, started if there is none yet. */
+      open: (postId: string): Promise<ThreadsVideo> =>
+        request("/api/threads-video/videos", {
+          method: "POST",
+          body: JSON.stringify({ postId }),
+        }),
+      get: (id: string): Promise<ThreadsVideo> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}`),
+      /** `more`: only the cards not taken yet; the video's cards stay as they are. */
+      startCapture: (
+        id: string,
+        options: { more?: boolean } = {},
+      ): Promise<ThreadsCaptureStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/capture`, {
+          method: "POST",
+          body: JSON.stringify(options),
+        }),
+      /** Takes the picture of one card again; the other cards stay. */
+      recaptureCard: (id: string, cardId: string): Promise<ThreadsVideo> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/cards/${encodeURIComponent(cardId)}/capture`,
+          { method: "POST" },
+        ),
+      captureStatus: (id: string): Promise<ThreadsCaptureStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/capture`),
+      saveSelection: (
+        id: string,
+        selection: ThreadsVideoSelection,
+      ): Promise<ThreadsVideo> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/selection`,
+          {
+            method: "PUT",
+            body: JSON.stringify(selection),
+          },
+        ),
+      /** What the "Cài đặt" step chose; only the fields given change. */
+      saveSettings: (
+        id: string,
+        settings: Partial<ThreadsVideoSettings>,
+      ): Promise<ThreadsVideo> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/settings`,
+          {
+            method: "PUT",
+            // A cleared choice (undefined) goes as null, so the server drops it.
+            body: JSON.stringify(settings, (_k, v) =>
+              v === undefined ? null : v,
+            ),
+          },
+        ),
+      /** Reads the cards aloud and puts the video together, in the background. */
+      startBuild: (id: string): Promise<ThreadsBuildStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/build`, {
+          method: "POST",
+        }),
+      buildStatus: (id: string): Promise<ThreadsBuildStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/build`),
+      /** Writes the video as a new CapCut project (the build's plan, pictures and sounds); reads missing parts first. */
+      exportCapcut: (
+        id: string,
+      ): Promise<{
+        folderName: string;
+        folderPath: string;
+        durationMs: number;
+      }> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/capcut`, {
+          method: "POST",
+        }),
+      /** The voice of every part for the preview (takes read so far), and the reading under way. */
+      voice: (id: string): Promise<ThreadsVoiceStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/voice`),
+      /** Reads the parts not read yet with the video's voice (local engine, in the background). */
+      readVoice: (id: string): Promise<ThreadsVoiceStatus> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/voice`, {
+          method: "POST",
+        }),
+      voiceTakeUrl: (id: string, hash: string): string =>
+        `/api/threads-video/videos/${encodeURIComponent(id)}/voice/${hash}`,
+      memePicks: (id: string): Promise<ThreadsMomentPicks> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/meme-picks`,
+        ),
+      remove: (id: string): Promise<{ ok: true }> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}`, {
           method: "DELETE",
         }),
     },
@@ -1158,12 +1528,21 @@ export const apiClient = {
       }),
     delete: (id: string): Promise<void> =>
       request(`/api/voiceover/profiles/${id}`, { method: "DELETE" }),
-    /** Reads `text` aloud in this voice; the result is a playable WAV blob. */
-    preview: (id: string, text: string): Promise<Blob> =>
+    /** Reads `text` aloud in this voice (as a line of `mood`, when given); the result is a playable WAV blob. */
+    preview: (id: string, text: string, mood?: VoiceMood): Promise<Blob> =>
       requestBlob(`/api/voiceover/profiles/${id}/preview`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(mood ? { text, mood } : { text }),
+      }),
+    /** Which of the user's voices reads each mood for this voice (`null` = this voice itself). */
+    setMoods: (
+      id: string,
+      moods: Partial<Record<VoiceMood, string | null>>,
+    ): Promise<VoiceProfile> =>
+      request(`/api/voiceover/profiles/${id}/moods`, {
+        method: "PUT",
+        body: JSON.stringify({ moods }),
       }),
     /** Ready-made voices the user can add to their library with one click. */
     presets: {

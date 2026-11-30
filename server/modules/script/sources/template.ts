@@ -2,6 +2,7 @@ import type {
   ScriptFromTemplateRequest,
   ScriptFromTemplateResponse,
 } from "../../../../shared/types.js";
+import { announceSources } from "../live-sources.js";
 import { getDocumentsByIds } from "../../../services/db/documents-repo.js";
 import {
   MissingApiKeyError,
@@ -89,6 +90,14 @@ export async function generateScriptFromTemplate(caller: Caller, req: ScriptFrom
   context.examples = context.examples?.filter(
     (example) => example.id !== template.id,
   );
+
+  announceSources({
+    own: { kind: "idea", detail: req.topic.trim() },
+    extra: [{ kind: "template", detail: String(template.scenes.length) }],
+    context: { ...context, documents: [...documents, ...(context.documents ?? [])] },
+    targetDurationSec: req.targetDurationSec,
+    videoGenre: videoGenreWordsFor(caller, req.videoId),
+  });
 
   const { scriptText, ...analysis } = await runTask(
     scriptFromTemplateTask,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EditReviewIssue } from "../../../../shared/edit-plan.js";
 import { getDb } from "../../../services/db/client.js";
+import { redoMarksOf, setRedoMarks } from "./redo-marks-repo.js";
 
 /**
  * The box of problems the AI's look at a build could not put right (user 23/11/2026: "hộp lỗi AI chưa sửa được"): one
@@ -27,6 +28,36 @@ interface Row {
 
 const COLUMNS =
   "id, key, kind, scene_index, shot_order, problem, tried, rules_json, frame_path, status, occurrences, created_at, updated_at";
+
+/** A problem the user marked done, kept with the marks of the pictures to make (`picture_redo_marks`). */
+export const issueMarkKey = (key: string) => `issue|${key}`;
+
+/** The user marked these problems done (true) or opened them again (false): later looks leave the marked ones closed. */
+export function markIssuesByUser(videoId: string, ids: string[], resolved: boolean, skipped = false): void {
+  if (ids.length === 0) return;
+  const keyOf = getDb().prepare("SELECT key FROM review_issues WHERE video_id = ? AND id = ?");
+  const keys = ids.flatMap((id) => {
+    const row = keyOf.get(videoId, id) as { key: string } | undefined;
+    return row ? [issueMarkKey(row.key)] : [];
+  });
+  setRedoMarks(videoId, keys, resolved ? (skipped ? "skipped" : "done") : null);
+}
+
+/** The problems the user marked done — told to the AI's looks so they are not raised again, in whatever words. */
+export function issuesHandledByUser(videoId: string): { sceneIndex?: number; shotOrder?: number; problem: string; kind: string }[] {
+  const marks = redoMarksOf(videoId);
+  const rows = getDb()
+    .prepare("SELECT key, kind, scene_index, shot_order, problem FROM review_issues WHERE video_id = ?")
+    .all(videoId) as Pick<Row, "key" | "kind" | "scene_index" | "shot_order" | "problem">[];
+  return rows
+    .filter((r) => marks.has(issueMarkKey(r.key)))
+    .map((r) => ({
+      ...(r.scene_index !== null ? { sceneIndex: r.scene_index } : {}),
+      ...(r.shot_order !== null ? { shotOrder: r.shot_order } : {}),
+      problem: r.problem,
+      kind: r.kind,
+    }));
+}
 
 /**
  * Whether a new picture can put the problem right: the AI saw a person or thing placed wrongly and moving its box did
@@ -74,6 +105,9 @@ export function upsertIssue(
   issue: NewIssue,
   rulesVersion: number,
 ): void {
+  // Marked done by the user: not opened again by a later look (user 26/11/2026: "đánh dấu bỏ qua hoặc đã sửa thì không
+  // quét lại lỗi đó nữa").
+  if (redoMarksOf(videoId).has(issueMarkKey(issue.key))) return;
   const now = new Date().toISOString();
   getDb()
     .prepare(
@@ -283,4 +317,22 @@ export function issuesMarkdown(
     lines.push("");
   });
   return lines.join("\n");
+}
+
+/** The prefix of a picture fault the builder found itself (owner "asset"/"image-prompt"), raised after each build. */
+export const BUILD_PICTURE_PREFIX = "unfixed|build|";
+
+/**
+ * The picture faults the builder found are those of the LATEST build: the open ones this build did not raise again are
+ * done (the picture was made again, or the fault is gone). Returns how many closed.
+ */
+export function resolveBuildPictureIssuesExcept(videoId: string, keep: string[]): number {
+  const rows = getDb()
+    .prepare("SELECT key FROM review_issues WHERE video_id = ? AND status = 'open' AND key LIKE ?")
+    .all(videoId, `${BUILD_PICTURE_PREFIX}%`) as { key: string }[];
+  const keepSet = new Set(keep);
+  return resolveByKeys(
+    videoId,
+    rows.map((r) => r.key).filter((key) => !keepSet.has(key)),
+  );
 }

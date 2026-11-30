@@ -1,8 +1,10 @@
 import { getSettings } from "../../settings-store.js";
 import { logger } from "../logger.js";
 import { resolvePrompt } from "./prompts.js";
+import { createDesktopQueueProvider } from "./providers/desktop-queue.js";
 import { createProvider, type LlmProvider, type ProviderKey } from "./providers/index.js";
-import type { LocalizedText } from "../../../shared/types.js";
+import { createMixedProvider } from "./providers/mixed.js";
+import type { AiSource, LocalizedText } from "../../../shared/types.js";
 
 /**
  * An editable prompt fragment of a task. Overrides are stored per
@@ -34,6 +36,12 @@ export interface AiTaskDefinition {
 export interface TaskContext {
   userId: string;
   keys: { openai?: string; anthropic?: string };
+  /**
+   * Who answers the AI calls: "api" = the vendors' APIs with the keys above (costs credit); "desktop" = Claude Desktop /
+   * Claude Code through the MCP queue (`providers/desktop-queue.ts`; no API call, no credit); "mixed" = Opus-set tasks to
+   * the queue, the rest to the API (`providers/mixed.ts`).
+   */
+  aiSource: AiSource;
 }
 
 export interface AiTask<I, O> extends AiTaskDefinition {
@@ -55,15 +63,20 @@ export class MissingApiKeyError extends Error {
   }
 }
 
+/** Off by default: the API costs credit, so it runs only when the person switches it on in Settings. */
+export const DEFAULT_AI_SOURCE: AiSource = "desktop";
+
 export function taskContextFor(userId: string): TaskContext {
   const settings = getSettings(userId);
   return {
     userId,
     keys: { openai: settings.openaiApiKey, anthropic: settings.anthropicApiKey },
+    aiSource: settings.aiSource ?? DEFAULT_AI_SOURCE,
   };
 }
 
 export function hasProviderKey(ctx: TaskContext, provider: ProviderKey): boolean {
+  if (ctx.aiSource === "desktop" || ctx.aiSource === "mixed") return true;
   return Boolean(provider === "claude" ? ctx.keys.anthropic : ctx.keys.openai);
 }
 
@@ -78,8 +91,20 @@ export function firstAvailableProvider(
   return null;
 }
 
+/** Thrown instead of calling an AI when `SUNBEE_AI_OFFLINE` is set (a regression run must cost nothing). */
+export class AiOfflineError extends Error {
+  constructor() {
+    super("AI tắt (SUNBEE_AI_OFFLINE): chỉ dùng kết quả đã lưu.");
+  }
+}
+
 export function providerFor(ctx: TaskContext, provider: ProviderKey): LlmProvider {
+  // A regression run (scripts/layout-regress.ts) builds from cached answers only: a miss is a failure the step falls
+  // back from, never a paid call or a queued request.
+  if (process.env.SUNBEE_AI_OFFLINE === "1") throw new AiOfflineError();
   const apiKey = provider === "claude" ? ctx.keys.anthropic : ctx.keys.openai;
+  if (ctx.aiSource === "desktop") return createDesktopQueueProvider(ctx.userId, provider);
+  if (ctx.aiSource === "mixed") return createMixedProvider(ctx.userId, provider, apiKey);
   if (!apiKey) throw new MissingApiKeyError(provider);
   return createProvider(provider, apiKey);
 }

@@ -1,3 +1,4 @@
+import type { AnswerCheck } from "../answer-checks.js";
 import type { AnalyzeProvider } from "../../../../shared/script-cost-estimate.js";
 
 export type ProviderKey = AnalyzeProvider;
@@ -35,6 +36,8 @@ export interface AiStructuredRequest extends AiRequest {
   schema: Record<string, unknown>;
   /** Schema name (OpenAI requires one). */
   schemaName: string;
+  /** A check of the answer's meaning run when a queue worker submits it (`answer-checks.ts`); API providers ignore it. */
+  check?: AnswerCheck;
 }
 
 export interface WebSearchSource {

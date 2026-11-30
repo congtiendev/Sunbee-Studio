@@ -7,7 +7,7 @@ export interface PickMusicCuesInput {
   /** The video's scenes in order: when, what's said, what's on screen, and whether a tension bed already plays under it. */
   scenes: { index: number; startSec: number; durationSec: number; said: string; setting: string; drone: boolean }[];
   /** The tracks to choose from (system library, "music" category). */
-  tracks: { id: string; name: string; durationSec: number }[];
+  tracks: { id: string; name: string; durationSec: number; use?: string }[];
   /** The stretches the script already marks for music: kept as they are, only a track is chosen for each. */
   planned?: { fromScene: number; toScene: number; mood: string; reason: string }[];
   /** The video's genre in words ("hài hước"…). */
@@ -80,7 +80,7 @@ export const pickMusicCuesTask = defineTask<PickMusicCuesInput, PickMusicCuesOut
     const text = [
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH VÀ NHẠC NỀN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì LUẬT NHÀ (SKILL.md §9) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH VÀ NHẠC NỀN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(planned.length
         ? [
@@ -89,8 +89,8 @@ export const pickMusicCuesTask = defineTask<PickMusicCuesInput, PickMusicCuesOut
             "",
           ]
         : []),
-      "CÁC BẢN NHẠC (id | tên | độ dài):",
-      ...input.tracks.map((t) => `- ${t.id} | ${t.name} | ${Math.round(t.durationSec)}s`),
+      "CÁC BẢN NHẠC (id | tên | độ dài | dùng khi) — chọn theo \"dùng khi\" của từng bản, không theo tên:",
+      ...input.tracks.map((t) => `- ${t.id} | ${t.name} | ${Math.round(t.durationSec)}s${t.use ? ` | ${t.use}` : ""}`),
       "",
       "CÁC CẢNH:",
       ...input.scenes.map(

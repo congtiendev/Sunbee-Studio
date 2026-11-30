@@ -22,6 +22,13 @@ const COMES_IN =
 const CUT_AT =
   /cắt\s+(?:ở|tại|ngang|sát)\s+(?:mép|cạnh)\s+(phải|trái|dưới|trên)/giu;
 
+/**
+ * LIGHT that comes down from above the frame ("chùm tia sáng chiếu xiên từ trên xuống", "ánh nắng rọi từ trên") — not "a camera looking from above" or a line drawn downwards (V4 s8/1, s18/2 were wrongly flagged):
+ * their top is cut by the frame's edge (V4 s21/2, 27/11/2026: a shaft of light floated with a gap above it).
+ */
+const FROM_ABOVE =
+  /(?:chùm|tia|luồng|ánh)[^.;]{0,60}?(?:sáng|nắng)[^.;]{0,60}từ\s+(?:phía\s+)?(?:mép\s+)?trên|(?:nắng|sáng)\s+(?:chiếu|rọi)\s+(?:xiên\s+)?từ\s+(?:phía\s+)?trên/giu;
+
 export function namedEntryEdges(text: string): EntryEdges {
   const out: EntryEdges = {
     top: false,
@@ -35,5 +42,7 @@ export function namedEntryEdges(text: string): EntryEdges {
       const side = SIDE[m[1]!.toLowerCase()];
       if (side) out[side] = true;
     }
+  if (FROM_ABOVE.test(normal)) out.top = true;
+  FROM_ABOVE.lastIndex = 0;
   return out;
 }

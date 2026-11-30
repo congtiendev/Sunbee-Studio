@@ -3,10 +3,23 @@ import { createHash } from "node:crypto";
 import type {
   NarrationRequest,
   NarrationResult,
+  ScriptAnalysisRecord,
+  ScriptScene,
   User,
   VoiceoverLine,
 } from "../../../shared/types.js";
+import { VIDEO_GENRE_WORDS, type VideoGenre } from "../../../shared/video-format.js";
+import { autoVoice, mergeVoices } from "../../../shared/voice-rules.js";
+import {
+  PACE_TEMPO,
+  cuesWithinBudget,
+  sceneVoiceOf,
+  voicePlanKey,
+  type SceneVoice,
+} from "../../../shared/voice-delivery.js";
+import { firstAvailableProvider, runTask, taskContextFor } from "../../services/ai/task.js";
 import { getDb } from "../../services/db/client.js";
+import { logger } from "../../services/logger.js";
 import {
   canAccessVideo,
   getVideo,
@@ -14,9 +27,11 @@ import {
 } from "../../services/db/videos-repo.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { probeMedia } from "../../services/capcut/probe.js";
-import { createLocalVoiceEngine } from "../../services/voice/providers/local-engine.js";
-import { getScriptAnalysisById, listVersionsForVideo } from "../script/repo.js";
+import { editSkillRules } from "../script/edit-skill-rules.js";
+import { getScriptAnalysisById, listVersionsForVideo, updateAnalyzedScenes } from "../script/repo.js";
 import { getVoiceProfile } from "./repo.js";
+import { speakerOf } from "./speaker.js";
+import { planDeliveryTask } from "./tasks/plan-delivery.js";
 
 interface LineRow {
   scene_index: number;
@@ -32,14 +47,23 @@ interface LineRow {
  * −16 LUFS with its true peak under −2 dBTP — the mix is the voice, and the
  * effects need headroom under it — so scenes match.
  */
-export function finishVoice(wav: Buffer): Promise<Buffer> {
+export function finishVoice(
+  wav: Buffer,
+  { tempo = 1 }: { tempo?: number } = {},
+): Promise<Buffer> {
   const trim =
     "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05";
+  // The end is trimmed gentler: a laugh or a sigh closing the line fades out quietly, and cutting it at -45 dB made it
+  // stop short (30/11/2026: "đoạn cuối cảnh có cảm xúc … bị cắt ngang").
+  const trimEnd =
+    "silenceremove=start_periods=1:start_threshold=-55dB:start_silence=0.15";
   const filters = [
     trim,
     "areverse",
-    trim,
+    trimEnd,
     "areverse",
+    // A slow scene (`SceneVoice.pace`): slower without lowering the pitch.
+    ...(tempo !== 1 ? [`atempo=${tempo}`] : []),
     "loudnorm=I=-16:TP=-2:LRA=11",
   ].join(",");
   return new Promise((resolve, reject) => {
@@ -72,9 +96,21 @@ export function finishVoice(wav: Buffer): Promise<Buffer> {
   });
 }
 
-/** What a scene's audio was made from: its narration + the voice (a change in either means re-reading it). */
-export const narrationHash = (text: string) =>
-  createHash("sha256").update(text.trim()).digest("hex").slice(0, 32);
+/**
+ * What a scene's audio was made from: its narration and how it is read (mood, pace, cues — a change in either means
+ * re-reading it). A scene with no reading plan hashes its words alone, as before plans existed, so old takes stay.
+ */
+export const narrationHash = (text: string, voice?: SceneVoice) => {
+  const plan = voicePlanKey(voice);
+  return createHash("sha256")
+    .update(plan ? `${text.trim()}|plan:${plan}` : text.trim())
+    .digest("hex")
+    .slice(0, 32);
+};
+
+/** The hash a scene's take must have to be its current voice. */
+export const sceneVoiceHash = (scene: Pick<ScriptScene, "narration" | "voice">) =>
+  narrationHash(scene.narration?.trim() ?? "", scene.voice);
 
 /** Every scene of the video that has narration audio, by scene index. */
 export function listVoiceoverLines(
@@ -149,23 +185,37 @@ export async function generateNarration(
         );
   if (!version) throw new Error("Video chưa có kịch bản đã phân tích.");
 
-  let samplePath: string | undefined;
-  if (profile.sampleFileId) {
-    samplePath = getFileForUser(
-      user.id,
-      admin,
-      profile.sampleFileId,
-    )?.absolutePath;
-    if (!samplePath)
-      throw new Error("Không tìm thấy mẫu giọng của giọng đọc này.");
-  }
-  const engine = createLocalVoiceEngine();
+  const speaker = speakerOf(user.id, admin, profile);
   const existing = listVoiceoverLines(videoId);
-  const scenes = version.scenes.filter(
-    (scene) =>
-      scene.index >= (req.fromScene ?? -Infinity) &&
-      scene.index <= (req.toScene ?? Infinity),
+  const inRange = (scene: ScriptScene) =>
+    scene.index >= (req.fromScene ?? -Infinity) &&
+    scene.index <= (req.toScene ?? Infinity);
+  /** A scene's take is still good: same words, same reading plan, same voice, file there. */
+  const keeps = (scene: ScriptScene) => {
+    const before = existing.get(scene.index);
+    return (
+      !req.force &&
+      before !== undefined &&
+      before.textHash === sceneVoiceHash(scene) &&
+      before.voiceProfileId === profile.id &&
+      getFileForUser(user.id, admin, before.fileId) !== null
+    );
+  };
+  // How each scene about to be read sounds (mood, pace, cues): planned once, kept on the scene.
+  const unplanned = version.scenes.filter(
+    (scene) => inRange(scene) && scene.narration?.trim() && !scene.voice && !keeps(scene),
   );
+  const allScenes = unplanned.length
+    ? await planDeliveries(user, version, unplanned, video.videoGenre)
+    : version.scenes;
+  // The cues the genre's budget keeps, counted over the whole video (so a range read alone gets the same cues).
+  const cues = cuesWithinBudget(
+    allScenes
+      .filter((scene) => scene.narration?.trim())
+      .map((scene) => ({ key: scene.index, text: scene.narration!, voice: scene.voice })),
+    video.videoGenre,
+  );
+  const scenes = allScenes.filter(inRange);
   const result: NarrationResult = {
     generated: [],
     kept: [],
@@ -178,27 +228,20 @@ export async function generateNarration(
       result.silent.push(scene.index);
       continue;
     }
-    const textHash = narrationHash(text);
+    const textHash = sceneVoiceHash(scene);
     const before = existing.get(scene.index);
-    if (
-      !req.force &&
-      before &&
-      before.textHash === textHash &&
-      before.voiceProfileId === profile.id &&
-      getFileForUser(user.id, admin, before.fileId)
-    ) {
+    if (before && keeps(scene)) {
       result.kept.push(scene.index);
       result.totalMs += before.durationMs;
       onProgress?.(i + 1, scenes.length);
       continue;
     }
     const wav = await finishVoice(
-      await engine.synthesize({
-        text,
-        presetVoiceId: profile.presetVoiceId,
-        sampleAudioPath: samplePath,
-        language: "vi",
+      await speaker.speak(text, {
+        mood: scene.voice?.mood,
+        cues: cues.get(scene.index) ?? [],
       }),
+      { tempo: PACE_TEMPO[scene.voice?.pace ?? "normal"] },
     );
     const stored = await saveFile(
       user.id,
@@ -224,4 +267,92 @@ export async function generateNarration(
   }
   updateVideoPipeline(videoId, { voiceProfileId: profile.id });
   return result;
+}
+
+/** Scenes asked about in one call. */
+const DELIVERY_BATCH = 12;
+/** How long a reading waits for the AI's plan (the desktop queue may have no worker): then it reads without one. */
+const DELIVERY_WAIT_MS = 180_000;
+
+/**
+ * Plans how the given scenes are read and keeps the plans on the version's scenes: the rules work it out from the words
+ * of every scene (`autoVoice` — the script carries no cues, so this never fails), and the AI's plan
+ * (`voiceover.planDelivery`), for the scenes it answers in time, goes on top with the rules' cues merged in. Returns the
+ * version's scenes with the plans.
+ */
+async function planDeliveries(
+  user: User,
+  version: ScriptAnalysisRecord,
+  scenes: ScriptScene[],
+  genre: VideoGenre | undefined,
+): Promise<ScriptScene[]> {
+  const ai = await aiDeliveries(user, version, scenes, genre);
+  // Saved onto the version as it is now (the scenes may have been edited meanwhile), by scene id.
+  const admin = user.role === "admin";
+  const current = getScriptAnalysisById(user.id, admin, version.id);
+  if (current?.kind !== "analyzed") return version.scenes;
+  const asked = new Map(scenes.map((s) => [s.id, s.index]));
+  const next = current.scenes.map((scene) => {
+    const index = asked.get(scene.id);
+    if (index === undefined || scene.voice || !scene.narration?.trim()) return scene;
+    const rules = autoVoice(scene.narration, { genre, role: scene.narrativeRole, hero: scene.heroMoment });
+    return { ...scene, voice: mergeVoices(ai.get(index), rules) };
+  });
+  return updateAnalyzedScenes(user.id, admin, version.id, next)?.scenes ?? version.scenes;
+}
+
+/** The AI's plans of the scenes it answered in time (by scene index); none without a provider, a worker or on error. */
+async function aiDeliveries(
+  user: User,
+  version: ScriptAnalysisRecord,
+  scenes: ScriptScene[],
+  genre: VideoGenre | undefined,
+): Promise<Map<number, SceneVoice>> {
+  const plans = new Map<number, SceneVoice>();
+  const ctx = taskContextFor(user.id);
+  const provider = firstAvailableProvider(ctx);
+  if (!provider && ctx.aiSource !== "desktop") return plans;
+  const skillRules = editSkillRules("voice");
+  const order = version.scenes.map((s) => s.index);
+  const batches: ScriptScene[][] = [];
+  for (let k = 0; k < scenes.length; k += DELIVERY_BATCH) batches.push(scenes.slice(k, k + DELIVERY_BATCH));
+  const asked = Promise.all(
+    batches.map(async (batch) => {
+      const prev = version.scenes[order.indexOf(batch[0]!.index) - 1];
+      const answer = await runTask(
+        planDeliveryTask,
+        {
+          scenes: batch.map((scene) => ({
+            index: scene.index,
+            role: scene.narrativeRole,
+            hero: scene.heroMoment,
+            narration: scene.narration!.trim(),
+            direction: scene.voiceDirection ?? "",
+          })),
+          ...(prev?.narration
+            ? { before: `cảnh ${prev.index}${prev.voice ? ` (${prev.voice.mood})` : ""}: ${prev.narration.trim()}` }
+            : {}),
+          ...(genre ? { videoGenre: VIDEO_GENRE_WORDS[genre] } : {}),
+          ...(skillRules ? { skillRules } : {}),
+          provider: provider ?? "claude",
+        },
+        ctx,
+      );
+      for (const item of answer.scenes) {
+        const voice = sceneVoiceOf(item);
+        if (voice) plans.set(item.index, { ...voice, by: "ai" });
+      }
+    }),
+  );
+  // Batches that answered in time count; the others read by the rules alone.
+  await Promise.race([
+    asked.catch((err: unknown) =>
+      logger.warn("voice delivery plan failed, the rules read", {
+        versionId: version.id,
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    ),
+    new Promise<void>((resolve) => setTimeout(resolve, DELIVERY_WAIT_MS)),
+  ]);
+  return new Map(plans);
 }

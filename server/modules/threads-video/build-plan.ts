@@ -1,0 +1,344 @@
+import {
+  THREADS_MEME,
+  THREADS_TIMING,
+  memeArea,
+  type MemeArea,
+  memeSlot,
+  THREADS_VIDEO_HEIGHT,
+  THREADS_VIDEO_WIDTH,
+  cardHeightShare,
+  cardPosition,
+  partsOfCard,
+  speakable,
+  tailOf,
+  type ThreadsVideoCard,
+  type ThreadsVideoSettings,
+} from "../../../shared/threads-video.js";
+
+/**
+ * When everything of a Threads video happens, from how long each part of each card takes to read. The rules are the
+ * sample video's (skill `threads-video-editing`): cards are cut one after the other with a short breath of bare
+ * backdrop between, a thread's card grows as its answers are read, and a meme pops up now and then on a card.
+ */
+
+/** The rhythm (see `THREADS_TIMING`): bare backdrop before the first card and between cards, the tail, the part gap. */
+export const LEAD_SECONDS = THREADS_TIMING.lead;
+export const CARD_GAP_SECONDS = THREADS_TIMING.gap;
+export const CARD_TAIL_SECONDS = THREADS_TIMING.tail;
+export const PART_GAP_SECONDS = THREADS_TIMING.partGap;
+export const SILENT_PART_SECONDS = THREADS_TIMING.silentPart;
+/** The closing screen. */
+export const OUTRO_SECONDS = THREADS_TIMING.outro;
+/** A meme stays on screen this long, and its width is this share of the picture. */
+export const MEME_SECONDS = THREADS_MEME.seconds;
+export const MEME_WIDTH_SHARE = THREADS_MEME.widthShare;
+/** Where the top of a meme sits, as a share of the picture's height. */
+export const MEME_TOP_SHARE = THREADS_MEME.topShare;
+
+export { partsOfCard, speakable };
+
+export interface PlanPart {
+  text: string;
+  /** What the voice reads, empty when the words are only pictures. */
+  speech: string;
+  start: number;
+  seconds: number;
+  /** The voice's file (wav); null for a silent part. */
+  audio: string | null;
+}
+
+/** One picture of a card on screen from `start` to `end`: the card's picture cut at `cropHeight` pixels. */
+/** A place of a card's picture to blur, in pixels of the picture. */
+export interface PlanBlur {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PlanStage {
+  image: string;
+  cropHeight: number;
+  /** Pixel width of the card's picture. */
+  imageWidth: number;
+  /** What is blurred in it: the posters' names (and pictures) that show at this height. */
+  blurs: PlanBlur[];
+  start: number;
+  end: number;
+}
+
+export interface PlanCard {
+  card: ThreadsVideoCard;
+  start: number;
+  end: number;
+  parts: PlanPart[];
+  stages: PlanStage[];
+  /** Where it sits: its top-left corner and its width, in pixels of the video. */
+  box: { x: number; y: number; width: number };
+}
+
+/** A meme the video can use: a picture, or a short clip (played once from its start, with its sound when it has one). */
+export interface MemeSource {
+  path: string;
+  video: boolean;
+  /** A clip's own length in seconds. */
+  clipSeconds?: number;
+  /** A clip that carries sound. */
+  audio?: boolean;
+  /** A WebM clip (a Telegram video sticker): its see-through part needs the VP9 decoder. */
+  webm?: boolean;
+  /** Put on its card by the user: shown whatever the spacing between memes. */
+  chosen?: boolean;
+  /** A meme with no sound of its own (a picture, a silent clip) gets this sound effect of its feeling, at this volume. */
+  sound?: { path: string; volume: number };
+}
+
+export interface PlanMeme {
+  image: string;
+  /** A clip, not a picture. */
+  video: boolean;
+  audio: boolean;
+  webm: boolean;
+  /** Where it may go, in pixels of the video (`memeArea`): it is fitted inside — centred, or to the right in a corner. */
+  area: MemeArea;
+  /** The sound effect played as it pops up (only when it has no sound of its own). */
+  sound?: { path: string; volume: number };
+  start: number;
+  seconds: number;
+}
+
+/** A card's sound plays at least this long, and on this far into the next card before it has faded out. */
+const SOUND_MIN_SECONDS = 1;
+const SOUND_OVERLAP_SECONDS = 0.15;
+
+export interface PlanSound {
+  path: string;
+  start: number;
+  volume: number;
+  /** Longest it plays (it fades out by then): a card's sound stops as the next card comes, never over it. */
+  seconds?: number;
+}
+
+export interface BuildPlan {
+  cards: PlanCard[];
+  memes: PlanMeme[];
+  /** Short effects at a moment (a card's pop as it comes on, a softer one as a thread's next answer shows). */
+  sounds: PlanSound[];
+  /** Where the cards end; the closing screen (when there is one) follows. */
+  mainEnd: number;
+  duration: number;
+  /** The post's author credited in the bottom-right corner ("@name", until the closing screen); absent = no badge. */
+  author?: string;
+}
+
+export interface PlanInput {
+  cards: readonly ThreadsVideoCard[];
+  cardWidthPercent: number;
+  settings: Pick<
+    ThreadsVideoSettings,
+    "outro" | "memeEverySeconds" | "blurNames" | "cardRadius" | "centerVertical"
+  >;
+  /** The path of each card's picture, by file id. */
+  imageOf: (fileId: string) => string;
+  /** For each card, each part: the voice's file and its length in seconds (null file = nothing to read). */
+  voice: (
+    card: ThreadsVideoCard,
+    part: number,
+  ) => { audio: string | null; seconds: number };
+  memes: readonly MemeSource[];
+  /** The meme of each card picked by feeling (by card id); when given, only those cards get one. */
+  memeFor?: ReadonlyMap<string, MemeSource>;
+  /** A sound effect on a card's moment, played as its words end (the punchline lands, then the sound). */
+  cardSounds?: ReadonlyMap<string, { path: string; volume: number }>;
+  /** The pop of a card coming on (`volume`) and of a thread's next answer showing (`partVolume`); none when absent. */
+  cardSound?: { path: string; volume: number; partVolume: number };
+  /** The post's author to credit in a corner badge (only when the video's "authorBadge" is on). */
+  author?: string;
+}
+
+export function planBuild(input: PlanInput): BuildPlan {
+  const out: PlanCard[] = [];
+  let cursor = LEAD_SECONDS;
+  for (const card of input.cards) {
+    const texts = partsOfCard(card);
+    const start = cursor;
+    let t = start;
+    const parts: PlanPart[] = texts.map((text, k) => {
+      const v = input.voice(card, k);
+      const seconds = v.audio ? v.seconds : SILENT_PART_SECONDS;
+      if (k > 0) t += PART_GAP_SECONDS;
+      const part = {
+        text,
+        speech: speakable(text),
+        start: t,
+        seconds,
+        audio: v.audio,
+      };
+      t += seconds;
+      return part;
+    });
+    const end = t + tailOf(card);
+    cursor = end + CARD_GAP_SECONDS;
+
+    // The card is one picture that is not cut in two: while a part is read it shows down to where that part ends.
+    const cuts =
+      parts.length > 1 && (card.partTops?.length ?? 0) >= parts.length - 1
+        ? card.partTops!
+        : [];
+    const finalHeight = card.bodyHeight
+      ? Math.min(card.height, card.bodyHeight)
+      : card.height;
+    // What to hide at a height of the picture: the posters' names.
+    const blursAt = (height: number): PlanBlur[] =>
+      (card.masks ?? [])
+        .filter(
+          (m) =>
+            input.settings.blurNames && m.kind === "name" && m.y < height - 4,
+        )
+        .map((m) => ({
+          x: m.x,
+          y: m.y,
+          width: m.width,
+          height: Math.min(m.height, height - m.y),
+        }));
+    const stages: PlanStage[] =
+      cuts.length === 0
+        ? [
+            {
+              image: input.imageOf(card.fileId),
+              cropHeight: finalHeight,
+              imageWidth: card.width,
+              blurs: blursAt(finalHeight),
+              start,
+              end,
+            },
+          ]
+        : parts.map((part, k) => ({
+            image: input.imageOf(card.fileId),
+            cropHeight:
+              k < parts.length - 1 ? Math.round(cuts[k]!) : finalHeight,
+            imageWidth: card.width,
+            blurs: blursAt(
+              k < parts.length - 1 ? Math.round(cuts[k]!) : finalHeight,
+            ),
+            start: k === 0 ? start : part.start,
+            end: k < parts.length - 1 ? parts[k + 1]!.start : end,
+          }));
+
+    const width = Math.round(
+      (input.cardWidthPercent / 100) * THREADS_VIDEO_WIDTH,
+    );
+    const place = cardPosition(card);
+    out.push({
+      card,
+      start,
+      end,
+      parts,
+      stages,
+      box: {
+        x: Math.round(place.x * THREADS_VIDEO_WIDTH - width / 2),
+        y: Math.round(
+          (input.settings.centerVertical
+            ? // The whole card (as it is when fully shown) in the middle, so it does not jump as an answer is uncovered.
+              Math.max(
+                0,
+                (1 - cardHeightShare(card, input.cardWidthPercent)) / 2,
+              )
+            : place.y) * THREADS_VIDEO_HEIGHT,
+        ),
+        width,
+      },
+    });
+  }
+  const mainEnd = out.length ? out[out.length - 1]!.end + 0.3 : LEAD_SECONDS;
+
+  // Memes: about one every `memeEverySeconds`, on a card long enough to show one, a little after the card comes in.
+  const memes: PlanMeme[] = [];
+  if (input.memes.length > 0 || input.memeFor) {
+    let last = -Infinity;
+    for (const c of out) {
+      const picked = input.memeFor?.get(c.card.id);
+      const next = picked ?? input.memes[memes.length % input.memes.length];
+      if (!next) continue;
+      const slot = memeSlot(
+        c.start,
+        c.end,
+        next.video ? (next.clipSeconds ?? 0) : null,
+      );
+      if (!slot) continue;
+      const at = slot.start;
+      // Picked by feeling: the card that calls for it gets it (two never run into each other). Otherwise one every N seconds.
+      if (input.memeFor) {
+        if (!picked || (at - last < 3 && !picked.chosen)) continue;
+      } else if (
+        at - last < input.settings.memeEverySeconds &&
+        memes.length > 0
+      )
+        continue;
+      const source = next;
+      const seconds = slot.seconds;
+      // Off the card (as tall as it gets), so it never covers the words being read.
+      const full = c.stages[c.stages.length - 1]!;
+      const cardHeight = (full.cropHeight / full.imageWidth) * c.box.width;
+      const area = memeArea(
+        c.box.y / THREADS_VIDEO_HEIGHT,
+        (c.box.y + cardHeight) / THREADS_VIDEO_HEIGHT,
+      );
+      memes.push({
+        area: {
+          left: Math.round(area.left * THREADS_VIDEO_WIDTH),
+          top: Math.round(area.top * THREADS_VIDEO_HEIGHT),
+          width: Math.round(area.width * THREADS_VIDEO_WIDTH),
+          height: Math.round(area.height * THREADS_VIDEO_HEIGHT),
+          alignBottom: area.alignBottom,
+          corner: area.corner,
+        },
+        image: source.path,
+        video: source.video,
+        audio: source.video && source.audio === true,
+        webm: source.webm === true,
+        sound: source.video && source.audio === true ? undefined : source.sound,
+        start: at,
+        seconds,
+      });
+      last = at;
+    }
+  }
+  return {
+    cards: out,
+    memes,
+    // A card pops on as it comes in, a thread's next answer more softly as it shows.
+    sounds: [
+      ...(input.cardSound
+        ? out.flatMap((c) =>
+            c.stages.map((stage, k) => ({
+              path: input.cardSound!.path,
+              start: stage.start,
+              volume:
+                k === 0 ? input.cardSound!.volume : input.cardSound!.partVolume,
+            })),
+          )
+        : []),
+      ...out.flatMap((c, i) => {
+        const sound = input.cardSounds?.get(c.card.id);
+        if (!sound) return [];
+        const start = Math.max(c.start, c.end - tailOf(c.card));
+        // Until the next card comes in (a 5–10 s sound ran over two or three cards: 30/11/2026).
+        const until = out[i + 1]?.start ?? mainEnd;
+        return [
+          {
+            ...sound,
+            start,
+            seconds: Math.max(
+              SOUND_MIN_SECONDS,
+              until + SOUND_OVERLAP_SECONDS - start,
+            ),
+          },
+        ];
+      }),
+    ],
+    mainEnd,
+    duration: mainEnd + (input.settings.outro ? OUTRO_SECONDS : 0),
+    ...(input.author ? { author: input.author } : {}),
+  };
+}

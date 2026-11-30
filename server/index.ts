@@ -2,6 +2,7 @@ import "./load-env.js";
 import { createApp } from "./app.js";
 import { PORT } from "./env.js";
 import { startThreadsScheduler } from "./modules/threads-video/scheduler.js";
+import { sweepQueueOnStart } from "./services/ai/queue-repo.js";
 import { startVideoSync } from "./services/capcut/video-sync.js";
 import { logger } from "./services/logger.js";
 import {
@@ -18,6 +19,9 @@ const server = app.listen(PORT, () => {
 // SUNBEE_BACKGROUND_JOBS=0: another Sunbee server on the same data does the jobs below (`npm run prod` while `npm run dev`).
 const backgroundJobs = process.env.SUNBEE_BACKGROUND_JOBS !== "0";
 if (!backgroundJobs) logger.info("background jobs off (SUNBEE_BACKGROUND_JOBS=0)");
+
+// Requests waiting for Claude Desktop belong to a process that no longer exists: drop them (and old finished ones).
+if (backgroundJobs) sweepQueueOnStart();
 
 // Pre-warm the voice sidecar (venv + model load) at boot instead of on the
 // user's first "nghe thử" click — the first-ever call is otherwise minutes

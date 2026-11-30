@@ -15,11 +15,17 @@ export default function ScriptSourcePicker({
 }) {
   const t = useTranslations("videoStudio.script");
   return (
-    <div className={cn(disabled && "pointer-events-none opacity-60")} aria-disabled={disabled}>
+    <div
+      className={cn(disabled && "pointer-events-none opacity-60")}
+      aria-disabled={disabled}
+    >
       <CategoryChips
         value={value}
         onChange={(next) => onChange(next as ScriptSourceKey)}
-        items={SCRIPT_SOURCES.map((s) => ({ value: s.key, label: t(s.labelKey) }))}
+        items={SCRIPT_SOURCES.map((s) => ({
+          value: s.key,
+          label: t(s.labelKey),
+        }))}
       />
     </div>
   );

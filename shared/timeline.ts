@@ -85,9 +85,24 @@ export interface ClipOrigin {
   shotOrder?: number;
   /** Index in the scene's `requiredAssets`. */
   assetIndex?: number;
+  /**
+   * Where the builder finally laid this picture, as shares of the frame [left, top, width, height]: the drawing itself,
+   * with the camera at rest and the intro played out — what a box set for the picture (by the AI's review or a person)
+   * is compared with. A clip's own transform can't answer that: it is where the picture is at the clip's START (a
+   * push-in has already grown it, an entrance moved it) and a sprite's frame is a little bigger than its drawing.
+   */
+  laid?: [number, number, number, number];
 }
 
 export type VisualClipRole = "background" | "cutout";
+
+/**
+ * Layers from here up are decoration over the whole picture (the swarm of cursors), not part of any shot: the layout
+ * checks, the AI's look at the frames and its fixes leave them alone. (300, not 100: the pictures of a dissolve are
+ * lifted by 100 (or 200) to a layer of their own and are still part of their shot — at 100 they counted as decoration and the
+ * frame previews and checks left them out; V4 s14/3 test, 28/11/2026.)
+ */
+export const DECOR_LAYER = 300;
 
 /**
  * A CapCut built-in (clip animation, transition, video effect) referenced by
@@ -169,6 +184,8 @@ export interface VisualClip {
   flip?: { horizontal?: boolean; vertical?: boolean };
   /** A figure walking into or out of the frame: at the start or the end of its time it is beyond the edge by design. */
   walking?: boolean;
+  /** A person (a character): it breathes, and must not stand still on one drawing for long. */
+  person?: boolean;
   /** A CapCut intro animation played as the clip comes on (instead of keyframed intros). */
   capcutIntro?: CapcutRef;
   /** A CapCut outro animation played as the clip goes off. */

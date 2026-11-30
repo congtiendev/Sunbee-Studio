@@ -59,6 +59,7 @@ function opCover(op: StoredEditOp): {
       return { gradient: "from-slate-400 to-slate-600", Icon: HourglassIcon };
     case "shot.drop":
     case "layer.box":
+    case "layer.flip":
     case "layer.drop":
       return { gradient: "from-emerald-400 to-teal-500", Icon: CameraIcon };
   }
@@ -96,6 +97,8 @@ function describe(op: StoredEditOp): string {
       return `− chi tiết ở cảnh ${op.sceneIndex}`;
     case "layer.box":
       return `▭ cảnh ${op.sceneIndex} shot ${op.shotOrder}: ${Math.round(op.box.left * 100)},${Math.round(op.box.top * 100)} ${Math.round(op.box.width * 100)}×${Math.round(op.box.height * 100)}%`;
+    case "layer.flip":
+      return `⇋ cảnh ${op.sceneIndex} shot ${op.shotOrder}: ${op.flip ? "lật ngang" : "bỏ lật"}`;
   }
 }
 

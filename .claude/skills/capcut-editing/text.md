@@ -35,7 +35,8 @@ Lựa chọn lưu đệm theo phong cách (`text-fonts.ts`). Báo cáo QA ghi l�
 
 **Code giữ cho chữ đọc được** (`readableLook`, `drawnText`):
 - **Viền phải tương phản với màu chữ ở mọi vai** (tỉ lệ ≥ 2,2). Chữ nâu viền nâu sẽ nhoè thành khối, nên viền được đổi sang màu sáng.
-- **Viền tối đa 12% cỡ chữ ("dày"), 7% ("mảnh").** Dày hơn thì chữ cái và dấu dòng dưới dính nhau. Chữ có viền dày được giãn chữ 1 bước. Tiêu đề được giãn dòng.
+- **Cỡ chữ trong bản nháp CapCut = cỡ plan × 1,07** (`POPUP_TEXT_GAIN`; đo trên MP4 V29 27/11: với 1,35 chữ ra to 1,19–1,30 lần ước lượng). Nhãn đi kèm hình nhỏ hơn tiêu đề; tiêu đề thẻ chương không quá 60% bề ngang, không đè lên hình.
+- **Viền tối đa 6,5% cỡ chữ ("dày"), 4% ("mảnh"); mặc định mảnh.** (27/11/2026, người dùng: "text quá nhiều shadow" — viền 12% trên phông đậm thành vệt tối quanh chữ.) Chữ không ép đậm thêm: phông nào tự đậm thì dùng độ đậm của nó. Chữ có viền dày được giãn chữ 1 bước. Tiêu đề được giãn dòng.
 - **Màu nhấn khác hẳn màu tiêu đề.** Chữ sáng trên nền tối thì nhấn bằng vàng.
 - **Phụ đề chỉ cần dễ đọc:** chữ trắng đậm viền đen, không dùng phông AI chọn.
 - **Chữ khó đọc trên cảnh rối:** làm tối nền + người tách nền ở trên, hoặc bóng đổ (công thức ở `motion.md` §3).
@@ -49,6 +50,8 @@ Lựa chọn lưu đệm theo phong cách (`text-fonts.ts`). Báo cáo QA ghi l�
 - **Chữ trong card nằm trong card**, không thêm tiêu đề nổi ngoài card. Shot phản ứng/câu chốt không có tiêu đề lớn (`LAY_REACTION_CLEAR`).
 - **Vùng an toàn:** cách mép trái/phải/trên 6%, dưới 7%. Không đặt chữ vào dải phụ đề. Chữ tràn bị báo `TXT_OVERFLOW`, đo theo độ rộng thật của phông đang dùng.
 - **Cùng một chữ nằm qua hai shot liền nhau thì đứng yên,** không hiện lại.
+
+**Nhãn của một hình** (27/11/2026, người dùng: "chữ quá to, chữ cần bé hơn item minh họa"; "chữ bị lệch so với item"): là chú thích của hình — hẹp hơn hình, cao không quá ~1/3 hình (nhưng vẫn đọc được trên điện thoại), căn giữa NGAY DƯỚI hình (trên hình chỉ khi dưới không còn chỗ trước phụ đề), mỗi hình một nhãn, mọi nhãn của shot cùng một kiểu, không đè lên hình hay nhãn khác. Tiêu đề và dòng của danh sách (icon bên trái dòng) không phải nhãn. Bộ dựng tự làm: `TXT_LABEL_UNDER_ITEM`.
 
 ## 3. Motion: êm, đúng lúc, theo tình huống
 
@@ -66,7 +69,7 @@ Lựa chọn lưu đệm theo phong cách (`text-fonts.ts`). Báo cáo QA ghi l�
 - **Từ khoá sáng lên khi được nói:** trước đó nó đã có cỡ to (không xô chữ), mang màu chữ thường; đúng lúc giọng đọc tới từ đó thì đổi sang màu nhấn (`highlightWhenSaid`).
 - **Tiêu đề/từ khoá được đọc lên tự tắt** 0,55 s sau chữ cuối được nói (giữ ít nhất 1 s). Nhãn và dòng danh sách ở lại với hình của nó.
 - **Rời màn giữa shot:** mờ ra trong 5 khung, không nhích. Tới chỗ cắt thì cắt luôn.
-- **Item (hình) cũng êm:** hiện 94% → 103% → 100% kèm mờ dần trong 6 khung (`pop` của `layout.ts`); rời giữa shot thì mờ ra 5 khung.
+- **Item (hình) vào bằng pop rõ:** 65% → 107% → 100% kèm mờ → rõ trong 200–233 ms (`pop` của `layout.ts`); rời giữa shot thì mờ ra 5 khung.
 - **Không có API key hoặc AI lỗi:** mọi chữ `settle`. Báo cáo QA ghi `TXT_MOTION_FALLBACK`.
 
 ## 4. Kiểm tra

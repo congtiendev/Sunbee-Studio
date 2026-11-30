@@ -1,7 +1,11 @@
 import { listEditOps } from "./overrides-repo.js";
+import { emitSceneLaid } from "./build-events.js";
 import { namedIn } from "../../../shared/prompt-lock.js";
+import { stripVoiceCues } from "../../../shared/voice-delivery.js";
+import { endsOnFeeling } from "../../../shared/voice-rules.js";
 import { spawn } from "node:child_process";
 import type {
+  EditLayoutTrace,
   EditPlanDiagnostic,
   EditPlanResponse,
   EditPlanScene,
@@ -47,7 +51,17 @@ import { probeMedia } from "../../services/capcut/probe.js";
 import { type RevealAnimation } from "../../../shared/edit-recipe.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { listSceneResources, setSceneResource } from "../assets/repo.js";
-import { listVoiceoverLines, narrationHash } from "../voiceover/narration.js";
+import { pickedThumbnails, thumbnailKey } from "../assets/thumbnails.js";
+import { PROP_WORDS, STAGE_PREFIX, ShotLedger } from "./layout-ledger.js";
+import { declaredAfter, RULE_BY_ID } from "./rules/registry.js";
+import { decideFacing } from "./shot-layout/facing.js";
+import { decideBox } from "./shot-layout/decide.js";
+import { coverage, type Relation } from "./shot-layout/relations.js";
+import { resolveShot } from "./shot-layout/resolve.js";
+import { layContentZone } from "./shot-layout/content-zone.js";
+import { applyHouseRules } from "./shot-layout/house-rules.js";
+import { LABEL_BOTTOM_SHARE, PLAIN_FLOOR_BASE, SAFE_X_BASE, SUBTITLE_TOP_BASE } from "../../../shared/frame-zones.js";
+import { listVoiceoverLines, sceneVoiceHash } from "../voiceover/narration.js";
 import {
   animateLayer,
   avoidOverlap,
@@ -72,6 +86,9 @@ import { ASKS_BLUR, blurredFrames } from "./blur.js";
 import { ASKS_DIM, dimmedFrames, lightMatch, meanColor } from "./dim.js";
 import { isStickerSheet } from "./sticker-sheets.js";
 import {
+  bottomCutKind,
+  deskStripShare,
+  withoutDeskStrip,
   gridFromDescription,
   gridFromImage,
   sheetGridInImage,
@@ -83,15 +100,8 @@ import {
   type SpriteMotion,
   solidFrame,
 } from "./sprites.js";
-import { headClearanceDrop, headClearanceSlide, readPixels } from "./head-clearance.js";
+import { readPixels } from "./head-clearance.js";
 import { shotsToKeep } from "./shot-trim.js";
-import {
-  ITEM_MAX_HEIGHT,
-  itemNoun,
-  longestSide,
-  scaleBox,
-  sizeAgainst,
-} from "./item-size.js";
 import { memeMeaningFor } from "./meme-sounds.js";
 import {
   CONTINUE_GAP_MS,
@@ -109,14 +119,18 @@ import { comicPlanned, type SoundEvent } from "./audio-levels.js";
 import { finishPlan, type Diag } from "./finish-plan.js";
 import type { PlanSetup } from "./plan-setup.js";
 import { layerBoxesFor } from "./layer-boxes.js";
-import { elementTagsFor, stickerKey, type ElementTag } from "./element-tags.js";
+import { elementTagsFor, stickerKey } from "./element-tags.js";
 import {
   APPEAR_MEANING,
   REACTION_MEANING,
   type SoundMeaning,
 } from "./sound-library.js";
 import { reportBuild } from "./fresh-build.js";
-import { entranceOf, toneOf } from "./entrances.js";
+import { ENTRANCE_MAX_MS, entranceOf, toneOf } from "./entrances.js";
+import { editOf } from "../image-tools/service.js";
+import { fillersFor } from "./filler.js";
+import { approvedScenesOf } from "./build-inputs.js";
+import { isSurfacePart } from "../../../shared/image-tools.js";
 import {
   cameraGainFor,
   composeKnots,
@@ -126,6 +140,8 @@ import {
   WALK_MS,
   walkOutEnding,
   wholeFrameLook,
+  samePlace,
+  cutInsteadOfMelt,
 } from "./layout.js";
 import { exitsFrame, walkDistance, walksIn } from "./walking.js";
 
@@ -148,7 +164,7 @@ interface LocalImage {
 }
 
 /** A picture as the timeline uses it: one still, or a sprite sheet's frames (all the same size). */
-interface Media {
+export interface Media {
   paths: string[];
   width: number;
   height: number;
@@ -184,7 +200,7 @@ const PHRASE_STARTERS = new Set(
   ),
 );
 /** Rough share of the text size one character takes across (bold sans). */
-const CHAR_WIDTH = 0.55;
+export const CHAR_WIDTH = 0.55;
 /**
  * How wide a line of bold sans text is, in text sizes: capitals and wide
  * letters take more than CHAR_WIDTH, spaces and punctuation less — "BẠN ĐI
@@ -205,7 +221,7 @@ export function textWidth(line: string): number {
   }
   return Math.max(width, CHAR_WIDTH);
 }
-const LINE_HEIGHT = 1.3;
+export const LINE_HEIGHT = 1.3;
 /** Smallest on-screen text (share of the frame's height): smaller can't be read on a phone. */
 const MIN_TEXT_SIZE = 0.045;
 /**
@@ -565,20 +581,102 @@ export function speechWords(lines: string[], times: [number, number][]) {
   };
 }
 /** Outline thickness (share of the text size): thicker, the letters of a heavy face run together. */
-const OUTLINE_THICK = 0.12;
-const OUTLINE_THIN = 0.07;
+// (V4 27/11/2026, user: "text quá nhiều shadow": a 12% outline on a heavy face read as a dark smudge round the words.)
+const OUTLINE_THICK = 0.065;
+const OUTLINE_THIN = 0.04;
+/** Faces already heavy: never bolded on top. */
+const HEAVY_FACE = /black|bold|heavy|coiny|bungee|sansita/i;
 /** A text rising into place travels about one line (in canvas units per unit of text size: 2 × 1.25 em × 1.07 × 0.9). */
 const RISE_LINES = 2.4;
 /** Anything that comes on in a shot stays at least this long (or half the shot) before the cut. */
 const MIN_ON_SCREEN_MS = 1000;
+/**
+ * How dark the backdrop goes while illustrations are on over people (a black layer's opacity), how fast, and where it sits.
+ * (0.32 → 0.4 on 27/11/2026, user: "cảnh này có item sao không làm nền tối focus cho nổi bật" — not yet measured in CapCut.)
+ */
+const BACKDROP_DIM_OPACITY = 0.4;
+const DIM_IN_MS = 233;
+const DIM_LAYER = 0.5;
+/** A mark laid over a picture (an X) comes on this long after that picture has finished coming on. */
+const MARK_AFTER_MS = 300;
+/** With no person on screen, the first picture/words called come on at most this long after the cut. */
+const HERO_WAIT_MS = 150; // (400 → 150 on 28/11/2026: V33 s20/4 showed the bare room ~0.5–1 s before the phone came in.)
+/**
+ * How on-screen words may be said: their first line, else their last three or two words (a heading "CỦA MỖI NGƯỜI ĐỀU
+ * CÔNG KHAI?" is said "của tất cả mọi người đều công khai" — only its end matches, V4 s11/2 27/11/2026).
+ */
+function wordPhrases(text: string): string[] {
+  const first = text.split(/\r?\n/)[0]!.trim();
+  const words = text.replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  return [
+    first,
+    ...(words.length > 3 ? [words.slice(-3).join(" ")] : []),
+    ...(words.length > 2 ? [words.slice(-2).join(" ")] : []),
+  ].filter((p) => p.length >= 4);
+}
+/**
+ * A thing set IN the place (on the desk, on a shelf, held): it keeps its spot. An icon placed "beside the presenter's
+ * head" is relational too, but it floats — it may be moved (V4 s13/2, 27/11/2026).
+ */
+const SET_IN_PLACE = /đặt (?:trên|cạnh|lên)|trên (?:mặt )?(?:bàn|kệ|sàn|ghế|giường|khay)|cầm|trong (?:tay|lòng bàn tay)|dựa vào/i;
+export function setInPlace(asset: RequiredAsset): boolean {
+  return SET_IN_PLACE.test(`${asset.description} ${asset.placement ?? ""}`);
+}
+/** Things a scene has only one of: drawn in the backdrop AND in a layer, they show twice (`AST_DUP_PROP`). */
+const SINGULAR_PROPS: { name: string; re: RegExp; not?: RegExp }[] = [
+  { name: "micro", re: /micro(?:phone)?/i },
+  { name: "tai nghe", re: /tai nghe/i },
+  { name: "laptop", re: /laptop|máy tính xách tay/i },
+  // The desk: a sprite that draws its own desk edge over a backdrop that has the desk makes two desks, and the person sits
+  // on the near edge, over the desk top (V4 s12/1, s15/1, 27/11/2026). "Mặt bàn vô hình" = the sprite draws none.
+  { name: "bàn", re: /bàn\s+(?:gỗ|làm việc|thu âm|học)|mép\s+(?:trước\s+)?bàn|mặt\s+bàn|dải\s+bàn/i, not: /bàn\s+vô\s+hình|không\s+(?:vẽ\s+)?bàn/i },
+];
+/** What counts as an illustration laid over a scene (not a person, not a thing set in the place). */
+const ILLUSTRATION_ROLES = new Set(["symbol", "expressive", "connector", "photo", "portrait", "unknownPortrait"]);
+/** A mark drawn to lie ON another picture: a cross, a tick, a circle round a detail, an arrow at something. */
+export function isMarkDescription(description: string): boolean {
+  return /^(?:item\s*:\s*)?(?:dấu\s+(?:x|gạch|tick|✓|✗|chéo)|dấu\s+x|vòng\s+(?:tròn\s+)?khoanh|khoanh\s+tròn|mũi\s+tên\s+(?:chỉ|trỏ))/iu.test(
+    description.normalize("NFC").trim(),
+  );
+}
+/** A backdrop of plain paper or a flat colour, by its words (a card, not a place). */
+export const PAPER_BACKDROP = /^\s*(?:ảnh\s+)?nền\s+(?:giấy|màu)|texture\s+giấy|nền\s+giấy/i;
+/** Roles that never dim the backdrop: feelings by a head, small signs beside words, links between pictures. */
+const DIM_SKIP_ROLES = new Set(["expressive", "symbol", "connector"]);
+/** In a story scene (people acting, no presenter) only evidence shown to the viewer dims it. */
+const DIM_STORY_ROLES = new Set(["photo", "portrait", "unknownPortrait"]);
 /** An element comes on this much (3 frames) before its word, so it's readable as the word lands. */
 const SPOKEN_LEAD_MS = 100;
 /** No shot is cut shorter than this when its cut moves to a pause. */
 const MIN_SHOT_MS = 700;
 /** A shot change moves to the nearest voice pause within half the shot's length (and this much at most). */
 const CUT_TO_PAUSE_MS = 2000;
+/** How far from the planned cut a sentence's end may be before a cut inside the sentence is taken (the shot is held). */
+const CUT_TO_CLAUSE_MS = 4500;
+/** A new scene in another place with no planned way in melts out of the one before over this long (`TRANS_SOFT_JOIN`). */
+const SOFT_JOIN_MS = 300;
+/** In a shot with no person, a picture this big (share of the frame) is the shot's subject: there from the cut. */
+const SUBJECT_AREA = 0.1;
+/** A label beside or under a picture: at most this share of the picture's height (`TXT_LABEL_UNDER_ITEM`)… */
+export const LABEL_HEIGHT_SHARE = 0.32;
+/** …and no wider than the picture or this (canvas x half-extent), and its half-height never below this (y units). */
+export const LABEL_MIN_WIDTH = 0.16;
+export const LABEL_MIN_HH = 0.05;
+/** The space between a picture and its label under it (y units). */
+export const LABEL_GAP = 0.03;
+/** Two illustrations overlapping by more than this share of the smaller one are pushed apart, to this gap (x units). */
+export const ITEMS_OVERLAP_SHARE = 0.06;
+export const ITEMS_GAP = 0.04;
+/** A label's bottom stays above this share of the frame's height (the subtitles sit at ~0.82). */
+export const LABEL_MAX_BOTTOM = LABEL_BOTTOM_SHARE;
 /** On-screen text ends above the subtitles' band (they sit at y ≈ 0.82). */
-const SUBTITLE_BAND_TOP = 0.64;
+/** A layer of a shot laid out from its scene thumbnail further than this from its place there (share of the frame) is reported. */
+const THUMBNAIL_OFF_SHARE = 0.08;
+/** …or bigger/smaller than there by more than this share. */
+const THUMBNAIL_SIZE_SHARE = 0.25;
+export const SUBTITLE_BAND_TOP = SUBTITLE_TOP_BASE;
+/** A picture to read reaching into the subtitle band by less than this share of its height is let be (its edge only). */
+export const READABLE_OVERLAP_SHARE = 0.15;
 
 /** Editor text as layout media: a box the size the words take at 100 px. */
 function textMedia(asset: RequiredAsset): Media {
@@ -611,7 +709,7 @@ const SUBJECT_FILLER = new Set(
   ),
 );
 /** The words that name a thing ("Ổ khoá vàng đóng chặt" → ổ, khoá, vàng, đóng, chặt). */
-function subjectWords(text: string): string[] {
+export function subjectWords(text: string): string[] {
   return text
     .toLocaleLowerCase("vi")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
@@ -635,7 +733,7 @@ function sameSubject(label: string, description: string): boolean {
 }
 
 /** "Sprite sheet 12 khung (4×3): nhà cửa, ô tô…" → what it shows. */
-const SPRITE_PREFIX = /^\s*sprite sheet[^:]*:\s*/i;
+export const SPRITE_PREFIX = /^\s*sprite sheet[^:]*:\s*/i;
 
 /**
  * The picture a shot is about: the one its description names first ("Không
@@ -979,7 +1077,7 @@ const BUBBLE =
  * lowest point of the drawing is the tail's tip, off to one side (the round
  * body's bottom is centred).
  */
-async function tailSide(
+export async function tailSide(
   path: string,
   width: number,
   height: number,
@@ -1018,18 +1116,24 @@ async function tailSide(
  * Which way a figure faces or points: -1 left, 1 right, 0 square-on — its outline sticks out (an
  * arm, a pointing hand, a turned head) on that side of its body's mass.
  */
-async function facingOf(media: {
-  paths: string[];
-  width: number;
-  height: number;
-}): Promise<-1 | 0 | 1> {
+export async function facingOf(
+  media: {
+    paths: string[];
+    width: number;
+    height: number;
+  },
+  /** Look only from this share of the picture's height down (a sitter's legs, not a head turned to talk). */
+  fromY = 0,
+  /** How far the mass must lean to count (lower: a weaker lean is still read). */
+  lean0 = FACING_LEAN,
+): Promise<-1 | 0 | 1> {
   const m = await alphaMask(media.paths.at(-1)!, media.width, media.height);
   if (!m) return 0;
   let left = m.w;
   let right = -1;
   let sum = 0;
   let n = 0;
-  for (let y = 0; y < m.h; y++)
+  for (let y = Math.floor(m.h * fromY); y < m.h; y++)
     for (let x = 0; x < m.w; x++)
       if (m.opaque(x, y)) {
         left = Math.min(left, x);
@@ -1040,15 +1144,64 @@ async function facingOf(media: {
   if (!n || right <= left) return 0;
   const lean = (sum / n - (left + right) / 2) / (right - left + 1);
   // Mass right of the outline's middle: the outline reaches out on the left.
-  return lean > FACING_LEAN ? -1 : lean < -FACING_LEAN ? 1 : 0;
+  return lean > lean0 ? -1 : lean < -lean0 ? 1 : 0;
 }
+
+/**
+ * Which way a seated person faces, read off how far their LOWER body (below ~60%) reaches left and right of the torso's
+ * middle: the knees and feet stick out the way they face (-1 left, 1 right, 0 unclear). The mass of the lower half against the
+ * outline's middle read only 0.036 for a man sitting on a stool with his knees pointing left — under the threshold, so he
+ * was not mirrored (V4 s27/1, 28/11/2026: "nhân vật vẫn ngồi ngược").
+ */
+async function legsFacingOf(media: { paths: string[]; width: number; height: number }): Promise<-1 | 0 | 1> {
+  // Several frames of a sprite, the way most of them face (V4 s27/1: the first frames point the knees left, the last is a
+  // wave with the feet together — read alone it said "unclear").
+  const picks = [...new Set([0, Math.floor(media.paths.length / 3), Math.floor((2 * media.paths.length) / 3), media.paths.length - 1])];
+  let vote = 0;
+  for (const k of picks) vote += await frameLegsFacing(media.paths[k]!, media.width, media.height);
+  return vote > 0 ? 1 : vote < 0 ? -1 : 0;
+}
+
+async function frameLegsFacing(path: string, width: number, height: number): Promise<-1 | 0 | 1> {
+  const m = await alphaMask(path, width, height);
+  if (!m) return 0;
+  let sum = 0;
+  let n = 0;
+  for (let y = Math.floor(m.h * 0.3); y < Math.floor(m.h * 0.55); y++)
+    for (let x = 0; x < m.w; x++)
+      if (m.opaque(x, y)) {
+        sum += x;
+        n++;
+      }
+  if (!n) return 0;
+  const mid = sum / n;
+  let minX = m.w;
+  let maxX = -1;
+  for (let y = Math.floor(m.h * 0.62); y < m.h; y++)
+    for (let x = 0; x < m.w; x++)
+      if (m.opaque(x, y)) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+      }
+  if (maxX < 0) return 0;
+  const reachLeft = mid - minX;
+  const reachRight = maxX - mid;
+  return reachLeft > reachRight * LEGS_REACH_RATIO ? -1 : reachRight > reachLeft * LEGS_REACH_RATIO ? 1 : 0;
+}
+
+/**
+ * How much further the lower body must reach on one side to count as facing it. 1.12 read a teacher on a chair drawn with
+ * her (its back and the ground shadow behind her) as facing away — 122 vs 108 px — and mirrored her the wrong way (V4 s26/1,
+ * 28/11/2026, user: "lỗi nhân vật sai hướng"). Knees that really point aside reach 1.5–1.9 times further (s27/1).
+ */
+const LEGS_REACH_RATIO = 1.25;
 
 /**
  * A figure cut straight down one side inside its picture (a bust sliced at the shoulder, with
  * transparent margin around it): -1 left, 1 right, 0 none — the outermost column of the drawing
  * is solid for a long straight run. Such a figure belongs on that edge of the frame.
  */
-async function straightSideOf(media: {
+export async function straightSideOf(media: {
   paths: string[];
   width: number;
   height: number;
@@ -1085,7 +1238,7 @@ async function straightSideOf(media: {
  * fractions 0–1 of the picture — so a cut edge can sit flush on the frame and a head's top is
  * the drawn top, not the picture's.
  */
-async function drawnBoxOf(media: {
+export async function drawnBoxOf(media: {
   paths: string[];
   width: number;
   height: number;
@@ -1265,7 +1418,17 @@ const ENTERS =
   /bước vào|đi vào|chạy vào|nhảy vào|lao vào|ló vào|thò vào|trượt vào|bay vào|xuất hiện từ/i;
 
 /** A layer as laid down in a shot: where, how it came on, and its clips (a sprite has one per frame). */
-interface LaidLayer {
+/**
+ * How much bigger than its box a sprite's frame is laid, so its typical drawing fills the box (one frame reaching out —
+ * sweat drops, a raised arm — would leave the body small in it). 1 when the drawing already fills its frame.
+ */
+function spriteBoxGrow(subjectShare: number | undefined): number {
+  return subjectShare && subjectShare < 0.95
+    ? Math.min(1.25, 1 / subjectShare)
+    : 1;
+}
+
+export interface LaidLayer {
   /** A person: their layer breathes (its own knots on top of the camera's). */
   person: boolean;
   base: ClipTransform;
@@ -1280,36 +1443,40 @@ interface LaidLayer {
  * "đúng hướng ngón trỏ chỉ tới", "đè lên ảnh"): it stays where it was put, out of
  * the content zone's layout.
  */
-const RELATIONAL_PLACEMENT =
+export const RELATIONAL_PLACEMENT =
   /cạnh|ngay (?:dưới|trên|bên)|đúng hướng|chỉ tới|trên đầu|quanh|trùng|đè lên|nằm trên|dưới (?:ảnh|khung|icon|bóng|chữ)|trên (?:ảnh|quả|khung)|bên (?:trái|phải) (?:người|nhân vật|mặt)|ngang (?:tầm tay|vai|ngực)|tay (?:chỉ|cầm)/i;
 /** Tilts of expressive graphics by the head. */
-const ARC_TILT = [-6, 4, -3, 7, -5];
+export const ARC_TILT = [-6, 4, -3, 7, -5];
 /**
  * An expressive graphic (it goes round the presenter's head, not into the layout): a speech or
  * thought bubble, an emoji, a face, a question or exclamation mark drawn as a picture, sweat.
  */
-const EXPRESSIVE =
+export const EXPRESSIVE =
   /bong bóng|bóng (?:thoại|nghĩ)|khung thoại|suy nghĩ|cảm xúc|emoji|biểu tượng cảm xúc|mặt (?:cười|giận|buồn|khóc|đỏ|ngạc)|dấu (?:chấm )?hỏi|dấu chấm than|\?{1,3}|!{1,3}|tim đập|mồ hôi/i;
 /** Other people's words (comments, chats, an argument): content, not the speaker's own feeling. */
-const OTHERS_WORDS = /bình luận|chat|tin nhắn|cãi|comment|nhóm|đám đông/i;
+export const OTHERS_WORDS = /bình luận|chat|tin nhắn|cãi|comment|nhóm|đám đông/i;
+/** A picture of what someone feels (a ?, a !, sweat, a thought bubble): it sits by — or on — their head by design. */
+export function isExpressiveDescription(description: string): boolean {
+  return EXPRESSIVE.test(description) && !OTHERS_WORDS.test(description);
+}
 /** A symbol that goes with a line of text (⚠ by "LƯU Ý"), inline and text-sized — not a picture of its own. */
-const TEXT_SYMBOL =
+export const TEXT_SYMBOL =
   /biển cảnh báo|tam giác cảnh báo|dấu chấm than (?:trong|đỏ|vàng)|dấu tích|dấu x|dấu cộng|dấu trừ|ngôi sao nhỏ/i;
 /** Half-height (canvas units) of an expressive graphic by the head; a bigger one balancing a hero item. */
-const EXPRESSIVE_HH = 0.12;
-const EXPRESSIVE_BALANCE_HH = 0.24;
+export const EXPRESSIVE_HH = 0.12;
+export const EXPRESSIVE_BALANCE_HH = 0.24;
 /** A hero item's largest half-size (canvas units): it fills its free area, but never past this. */
-const HERO_HW = 0.42;
-const HERO_HH = 0.45;
+export const HERO_HW = 0.42;
+export const HERO_HH = 0.45;
 /** Two flanking items: each at most this half-size. */
-const FLANK_HW = 0.3;
-const FLANK_HH = 0.36;
+export const FLANK_HW = 0.3;
+export const FLANK_HH = 0.36;
 /** Where a presenter stands beside one hero item (|x|, canvas units). */
-const SIDE_X = 0.56;
+export const SIDE_X = 0.56;
 /** A figure whose outline sticks out this far (share of its width) to one side faces or points that way. */
 const FACING_LEAN = 0.06;
 /** A title this short (words) is centred at the top even in a split layout: it's a caption, not a column head. */
-const SHORT_TITLE_WORDS = 3;
+export const SHORT_TITLE_WORDS = 3;
 /** A figure's outermost column solid for this share of its height: cut straight down that side. */
 const STRAIGHT_CUT_SHARE = 0.3;
 
@@ -1359,7 +1526,7 @@ const PLAIN_BUST_HEIGHT = 0.72;
 /** Gap (canvas units) between a heading's bottom and the head of the person under it. */
 const HEADING_GAP = 0.05;
 /** Where a whole figure stands on a backdrop with no floor: just above the subtitles. */
-const PLAIN_FLOOR_Y = 0.76;
+const PLAIN_FLOOR_Y = PLAIN_FLOOR_BASE;
 /** What a change ends on: "nhảy từ “14” → “13” → “12”" → 12; "đổi thành đỏ" → đỏ. */
 export function changeTarget(description: string): string | null {
   const arrows = [...description.matchAll(/→\s*[“"]?([\p{L}\p{N}]+)/gu)];
@@ -1444,13 +1611,15 @@ export function balancedLines(text: string, n: number): string {
 /** Widest a block of on-screen text may get (share of the frame's width: the 12–88% band). */
 const TEXT_BAND_WIDTH = 0.76;
 /** Inside the safe area: 6% from the left/right edges (canvas units). */
-const SAFE_X = 0.88;
+export const SAFE_X = SAFE_X_BASE;
+/** The width estimate of a title is within ~5% of what CapCut draws (V29 measure, 27/11/2026): fitted with this much room. */
+const TEXT_FIT_MARGIN = 1.06;
 /** Pictures keep at least 3% of the frame between them and the presenter (canvas units). */
-const ITEM_GAP = 0.06;
+export const ITEM_GAP = 0.06;
 /** Pictures in a grid: at most this big (half-size, canvas units) and this far apart — a set of icons, never touching. */
-const GRID_HW = 0.2;
-const GRID_HH = 0.24;
-const GRID_GAP = 0.1;
+export const GRID_HW = 0.2;
+export const GRID_HH = 0.24;
+export const GRID_GAP = 0.1;
 /** A shot with two or more people (a scene to take in) holds at least this long… */
 const CROWD_MIN_MS = 2000;
 /** …and one whose camera tells a little story (wide → the subject → the detail coming out of it) this long. */
@@ -1470,9 +1639,9 @@ const FOCUS_HW = 0.24;
 /** People side by side keep at least this much air between them. */
 const PEOPLE_GAP = 0.03;
 /** A presenter wider than this (a close bust) fills the frame: the layout never moves them. */
-const MAX_MOVABLE_SPEAKER_HW = 0.42;
+export const MAX_MOVABLE_SPEAKER_HW = 0.42;
 /** A cutout covering more of the frame than this is the shot's backdrop: it stays where it is (a card is less). */
-const BACKDROP_AREA = 0.35;
+export const BACKDROP_AREA = 0.35;
 /** A portrait in a diagram (a node), the unknown/shared person, and the lines between them. */
 const PORTRAIT = /ảnh đại diện|chân dung|avatar/i;
 const MYSTERY = /mờ|bí ẩn|ẩn danh|chung|\?\?\?/i;
@@ -1485,8 +1654,8 @@ const DIAGRAM_NODE_HH = 0.22;
 /** Most a picture with words to read is zoomed (scale gain): 5%. */
 const READABLE_ZOOM = 0.05;
 /** Earlier items of a list step back to this opacity, over this long, when the next is said. */
-const DIM_OPACITY = 0.55;
-const DIM_MS = 250;
+export const DIM_OPACITY = 0.55;
+export const DIM_MS = 250;
 /**
  * How each planned visible transition is made (a CapCut built-in on the background track), how long it
  * lasts (the transitions guide: crash zoom 4–8 frames, whip pan 6–10, dissolve 12–24, a morph 1.2–3 s,
@@ -1560,6 +1729,15 @@ const SENTENCE_PAUSE_MS = 250;
  */
 const SENTENCE_BREATH_MS = 550;
 const COMMA_BREATH_MS = 300;
+/** …and before a reaction shot (the beat after a punchline) at least this long. */
+const PUNCHLINE_BEAT_MS = 450;
+/**
+ * RULE (V25 26/11/2026, user: "item cần xuất hiện khớp với lời đọc nên bạn cần ngắt nghỉ phù hợp"): a reader's pause just
+ * before the words that call an illustrating item is made at least this long, so the item comes on in the breath and has
+ * settled when its word is said — only at a real pause of the voice, never across words; a few per shot.
+ */
+const ITEM_BREATH_MS = 380;
+const ITEM_BREATHS_PER_SHOT = 2;
 /** Below this much missing the pause is left as it is (not worth splitting the voice for). */
 const MIN_BREATH_ADD_MS = 100;
 /**
@@ -1642,10 +1820,11 @@ export function isLimbDescription(description: string): boolean {
   // Texts written by the AI may come decomposed (a letter + its accent mark): compared in one form.
   const text = description.normalize("NFC");
   if (!LIMB_WORDS.test(text)) return false;
+  // What a screen in the hand shows is not the picture's own body: "màn hình … ảnh chân dung (tóc đen…)" read as a
+  // head made a phone-in-hand a person, and its cut wrist floated mid-frame (V4 s22/2, s23/1, 27/11/2026).
+  const own = text.split(/màn hình/iu)[0]!;
   return !HEAD_WORDS.test(
-    text
-      .replace(SURFACE_WORDS, " ")
-      .replace(/màn hình|dựng đứng|đứng thẳng/giu, " "),
+    own.replace(SURFACE_WORDS, " ").replace(/dựng đứng|đứng thẳng/giu, " "),
   );
 }
 /** Smallest height (share of the frame) a full-figure character is shown at. */
@@ -1689,6 +1868,11 @@ const HERO_MIN_GAP_MS = 30_000;
  */
 const VOICE_LEAD_MS = 120;
 const VOICE_TAIL_MS = 500;
+/**
+ * …and this long when the last line ends on a feeling — a laugh, a sigh, "!", "?!", "…" (`endsOnFeeling`): 30/11/2026,
+ * "đoạn cuối cảnh có cảm xúc nhưng đang hay bị cắt ngang chuyển cảnh" — at 0.5 s the cut came before the feeling landed.
+ */
+const FEELING_TAIL_MS = 1000;
 /** Choosing where to cut: each ms of pause counts as this many ms nearer (a full stop's 0.4 s beats a comma's 0.15 s up to 1 s further). */
 const SENTENCE_PAUSE_WEIGHT = 4;
 /** A cut inside a scene: this long before the next phrase starts (the end of the pause). */
@@ -1710,7 +1894,7 @@ const SILENT_READ_BASE_MS = 1500;
 const SILENT_READ_WORD_MS = 320;
 const SILENT_READ_MAX_MS = 6000;
 /** Top of the title-safe area (canvas units, y down): key words never sit above it. */
-const TITLE_SAFE_TOP = -0.8;
+export const TITLE_SAFE_TOP = -0.8;
 
 /** Shots that would hold perfectly still at least this long get the recipe's slow drift. */
 const HOLD_DRIFT_FROM_MS = 2500;
@@ -1778,6 +1962,11 @@ export function spriteMode(description: string): SpriteMode {
 const CHANGE_OF_STATE =
   /từ .{1,60}(?:chuyển|dần|sang|thành)|liếc|nhướng|đổi nét mặt|bừng tỉnh|giật mình/i;
 type SpriteMode = "loop" | "spread" | "once";
+/** After a person's one-off action: the last two drawings alternate this slowly, until this long before the shot's end, when the
+ * hold left is at least this long (`spriteSchedule` settle). */
+const SETTLE_STEP_MS = 320;
+const SETTLE_TAIL_MS = 600;
+const SETTLE_MIN_MS = 900;
 /** Slowest frame of a talking-while-acting sheet played once across its shot. */
 // (Slower reads as a slideshow of drawings, the "giật lag" the user saw; 4 drawings a second at the least.)
 const SPREAD_MAX_FRAME_MS = 250;
@@ -1785,10 +1974,12 @@ const SPREAD_MAX_FRAME_MS = 250;
 const LOOP_SHAPE_MAX = 0.04;
 /** A talking/idle sheet whose typical frame changes its outline more than this is drawn in different poses. */
 const POSE_JUMP_SHARE = 0.05;
-/** The least height (share of the frame) a person stands on screen, by framing: never a small figure in a corner. */
-const PERSON_MIN_HEIGHT = { bust: 0.72, closeup: 0.85, full: 0.62 } as const;
+/** A plain-paper card with no person whose pictures cover less than this share of the frame grows them (area, 0–1). */
+export const CARD_FILL_MIN = 0.2;
+/** …by at most this much (the user's fix of V4 s18/2 was about twice as big). */
+export const CARD_GROW_MAX = 2;
 /** A list block grows at most this much to fill the free side of its frame. */
-const LIST_MAX_GROW = 2.4;
+export const LIST_MAX_GROW = 2.4;
 /** A looping sprite is cut into at most this many clips per shot (slower frames beyond). */
 const MAX_LOOP_CLIPS = 60;
 
@@ -1805,6 +1996,12 @@ export function spriteSchedule(
   loop: boolean,
   /** Talking loops: whether the voice is sounding at a moment (shot time). The mouth moves only then. */
   speaking?: (ms: number) => boolean,
+  /**
+   * A person's one-off action: after it, the last two drawings alternate slowly until the last moment of the shot instead
+   * of the last one standing still (V4 28/11/2026, user: "sprite nhân vật chỉ dừng chuyển động ở giây cuối thôi, không
+   * được đứng im").
+   */
+  settle = false,
 ): { frame: number; from: number; to: number }[] {
   const span = to - from;
   if (span <= 0) return [];
@@ -1831,6 +2028,20 @@ export function spriteSchedule(
           : Math.min(to, Math.round(start + (active * weights[k]!) / total));
       if (end > start) slots.push({ frame: k, from: start, to: end });
       start = end;
+    }
+    const held = slots.at(-1);
+    if (settle && held && held.frame === count - 1 && to - SETTLE_TAIL_MS - held.from > SETTLE_MIN_MS) {
+      const stop = to - SETTLE_TAIL_MS;
+      let t = held.from + SETTLE_STEP_MS;
+      held.to = t;
+      let k = 0;
+      while (t + SETTLE_STEP_MS <= stop) {
+        slots.push({ frame: k++ % 2 === 0 ? count - 2 : count - 1, from: t, to: t + SETTLE_STEP_MS });
+        t += SETTLE_STEP_MS;
+      }
+      const tail = slots.at(-1)!;
+      if (tail.frame === count - 1) tail.to = to;
+      else slots.push({ frame: count - 1, from: t, to });
     }
     return slots;
   }
@@ -1900,8 +2111,18 @@ function wordsOf(asset: RequiredAsset): string {
     .toLowerCase();
 }
 
+/** The words of a text, lower-case, without punctuation (to compare a line with a bubble's words). */
+function plainWordsOf(text: string): string[] {
+  return text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
 /** Words compared as the same line of text: case, quotes and spacing aside. */
-function normalizedWords(text: string): string {
+export function normalizedWords(text: string): string {
   return text
     .normalize("NFC")
     .toLowerCase()
@@ -1911,7 +2132,7 @@ function normalizedWords(text: string): string {
 }
 
 /** The words a text graphic shows — between its outermost quotes — normalized; null when it quotes nothing. */
-function quotedText(description: string): string | null {
+export function quotedText(description: string): string | null {
   // Double quotes first; single quotes ('ai cũng xem được') only around several words (not an apostrophe).
   const double = /[“"]([^“”"]+)[”"]/.exec(description);
   const single = /[‘']([^‘’']{6,})[’']/.exec(description);
@@ -1948,11 +2169,12 @@ function shotsOf(scene: ScriptAnalysisRecord["scenes"][number]): SceneShot[] {
  * at a comma — where the reader pauses — when one is near, else at a space.
  */
 export function subtitleLines(narration: string): string[] {
-  // A line break ends a sentence too (a heading read out: "Tuần đầu tiên: hỗn loạn⏎Tuần đầu…").
+  // A line break ends a sentence too (a heading read out: "Tuần đầu tiên: hỗn loạn⏎Tuần đầu…"). Cues written in the
+  // narration ([cười]…) are sounds, not words: not on screen.
   const sentences = narration
     .split(/\s*\n\s*/)
     .flatMap((paragraph) =>
-      paragraph
+      stripVoiceCues(paragraph)
         .replace(/\s+/g, " ")
         .trim()
         .split(/(?<=[.!?…])\s+/),
@@ -1971,8 +2193,18 @@ export function subtitleLines(narration: string): string[] {
     const words = sentence.split(" ");
     const bare = (w: string) =>
       w.toLocaleLowerCase("vi").replace(/[^\p{L}]/gu, "");
+    // Inside a quotation (an odd number of straight quotes before, or a “ not closed yet): a line break there leaves
+    // the next line starting mid-quote — V4 26/11/2026: `"Anh chưa yêu` / `ai bao giờ" hay…`.
+    const insideQuote = (k: number) => {
+      const before = words.slice(0, k).join(" ");
+      const straight = (before.match(/"/g) ?? []).length;
+      const curly =
+        (before.match(/“/g) ?? []).length - (before.match(/”/g) ?? []).length;
+      return straight % 2 === 1 || curly > 0;
+    };
     const breakCost = (k: number) => {
       const before = words[k - 1]!;
+      if (insideQuote(k)) return 90;
       if (/[,;:.!?…"”]$/.test(before)) return 0;
       if (LEADS_INTO_NEXT.has(bare(before))) return 60;
       return PHRASE_STARTERS.has(bare(words[k]!)) ? 6 : 40;
@@ -2066,9 +2298,15 @@ export async function buildImagePlan(
   const warnings: EditPlanWarning[] = [];
   /** What the builder checked and fixed, or leaves for a person (rule, place, who acts). */
   const diagnostics: EditPlanDiagnostic[] = [];
+  /** The shot being laid out's ledger: which rule changed which layer (read only; `layout-ledger.ts`). */
+  let shotLedger: ShotLedger | null = null;
   const diag = (
     d: Omit<EditPlanDiagnostic, "autoFixed"> & { autoFixed?: boolean },
-  ) => diagnostics.push({ autoFixed: false, ...d });
+  ) => {
+    // A rule that fixed something on its own: what it changed goes on its name in the shot's ledger.
+    if (d.autoFixed && shotLedger) shotLedger.mark(d.ruleId);
+    return diagnostics.push({ autoFixed: false, ...d });
+  };
   // The on-screen words' fonts: picked by AI for the video's graphics style, among the free CapCut
   // fonts that write Vietnamese (subtitles keep their own font).
   const fonts = await textFontsFor(caller, video);
@@ -2080,6 +2318,12 @@ export async function buildImagePlan(
   });
   const media = new Map<string, TimelineMedia>();
   const visual: VisualClip[] = [];
+  /** Each shot's background clip (id prefix) → the picture it shows, for the build's events. */
+  const backgroundAssets = new Map<string, string>();
+  /** The picture the last background shown is (a shot without its own keeps it, maybe softened). */
+  let lastBackgroundAsset: string | undefined;
+  /** The shot before had a person on screen (a melt from it into another shot with a person shows two faces at once). */
+  let shotHadPeople = false;
   const subtitles: SubtitleCue[] = [];
   /** Every spoken line, shown or not (subtitles are the shown ones). */
   const speech: SubtitleCue[] = [];
@@ -2160,6 +2404,25 @@ export async function buildImagePlan(
     }
     images.set(pick.assetId, result);
     return result;
+  };
+
+  /** The video's own paper-texture background (a picked "nền giấy … texture" picture), for a shot planned on a flat colour. */
+  let paperMemo: Media | null | undefined;
+  const paperBackdrop = async (): Promise<Media | null> => {
+    if (paperMemo !== undefined) return paperMemo;
+    paperMemo = null;
+    for (const s of version.scenes)
+      for (const a of s.requiredAssets) {
+        // (Only a picture that IS a paper background: "Nền giấy nâu ấm có texture" — V4 27/11/2026 test: a living room
+        // whose words mentioned paper was taken.)
+        if (a.layer === "cutout" || !/^\s*(?:ảnh\s+)?nền\s+giấy|^\s*texture\s+giấy/i.test(a.description)) continue;
+        const pick = picks.get(a.id);
+        const image = pick ? await localImageOf(pick, s.index) : null;
+        if (!image) continue;
+        paperMemo = { paths: [image.path], width: image.width, height: image.height };
+        return paperMemo;
+      }
+    return paperMemo;
   };
 
   /** What the words say about a cutout's subject, for cutting its frames. */
@@ -2309,6 +2572,37 @@ export async function buildImagePlan(
     buildOps.flatMap((op) =>
       op.kind === "layer.box"
         ? [[`${op.sceneIndex}/${op.shotOrder}/${op.assetId}`, op.box] as const]
+        : [],
+    ),
+  );
+  /**
+   * A layer whose place is decided (28/11/2026 audit: ~20 rules after the AI review's box kept moving its layers, and
+   * the review's fix was undone): a box set by an edit (the AI review, a person) or a shot laid out from its scene
+   * thumbnail. The rules that move, grow or spread layers after placement leave it where it is.
+   */
+  /** Where a picture's box in a shot comes from, and whether it is locked (`shot-layout/decide.ts`). */
+  const decidedBox = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
+    decideBox({
+      editBox: boxByEdit.get(`${sceneIndex}/${shotOrder}/${asset.id}`),
+      aiBox: placing.boxes.get(asset.id),
+      fromThumbnail: placing.fromThumbnail.has(asset.id),
+      plannerBox: asset.box,
+    });
+  const pinnedLayer = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
+    decidedBox(sceneIndex, shotOrder, asset).locked;
+  /** Pictures mirrored by an edit, per shot (the newest edit of a picture wins). */
+  const flipByEdit = new Map(
+    buildOps.flatMap((op) =>
+      op.kind === "layer.flip"
+        ? [[`${op.sceneIndex}/${op.shotOrder}/${op.assetId}`, op.flip] as const]
+        : [],
+    ),
+  );
+  /** How recent each shot's box edit is (its place in the saved edits, oldest first). */
+  const editRank = new Map(
+    buildOps.flatMap((op, i) =>
+      op.kind === "layer.box"
+        ? [[`${op.sceneIndex}/${op.shotOrder}/${op.assetId}`, i] as const]
         : [],
     ),
   );
@@ -2630,6 +2924,57 @@ export async function buildImagePlan(
   }
   // Every layer is placed by numbers that Claude decided by the house layout rules (`editPlan.placeLayers`),
   // else the shot planner's box — never a guess from the words alone; the layout code below doesn't move them.
+  // What the bottom of each person's picture is, read off its pixels: a drawn desk strip across the whole picture, or the
+  // person's own straight cut. A note of the image tools ("bỏ dải mặt bàn…") is not the only sign of a deskless sprite —
+  // one erased by hand says something else (V4 27/11/2026: presenters on the near edge with the torso over the desk,
+  // others floating above it with a gap; user: "nhân vật cần đặt sát mép bàn").
+  const bottomKinds = new Map<string, "desk" | "body" | null>();
+  /** A sprite's own desk strip's height (share of its frame), for the ones that draw one and could not lose it. */
+  const stripShares = new Map<string, number>();
+  /** Pictures whose drawn desk strip was taken out for this build (their copy without it is what the build uses). */
+  const deskTakenOut = new Map<string, string>();
+  for (const scene of inRange) {
+    for (const asset of scene.requiredAssets) {
+      const pick = picks.get(asset.id);
+      if (asset.layer !== "cutout" || !isCharacter(asset) || !pick) continue;
+      const image = await localImageOf(pick, scene.index).catch(() => null);
+      if (!image) continue;
+      // (Another use of a picture already cleaned: the same copy.)
+      const cleaned = deskTakenOut.get(image.fileId);
+      if (cleaned) images.set(asset.id, { ...image, path: cleaned });
+      if (bottomKinds.has(image.fileId)) continue;
+      const grid = gridFromDescription(asset.description) ?? undefined;
+      const kind = await bottomCutKind(image.path, image.width, image.height, grid);
+      // A picture that draws its own desk under the person: that desk is taken out (frame by frame, hands kept) and the
+      // person is seated like one drawn without it — at the backdrop's desk's far edge, the real desk in front.
+      if (kind === "desk") {
+        const clean = await withoutDeskStrip(image.path, image.width, image.height, grid);
+        if (clean) {
+          images.set(asset.id, { ...image, path: clean.path });
+          bottomKinds.set(image.fileId, "body");
+          deskTakenOut.set(image.fileId, clean.path);
+          continue;
+        }
+        stripShares.set(image.fileId, await deskStripShare(image.path, image.width, image.height, grid));
+      }
+      bottomKinds.set(image.fileId, kind);
+    }
+  }
+  if (deskTakenOut.size > 0)
+    diag({
+      ruleId: "AST_DESK_TAKEN_OUT",
+      severity: "info",
+      message: `Bỏ dải bàn vẽ kèm dưới người ở ${deskTakenOut.size} ảnh (từng khung, giữ tay): người ngồi ở mép xa của bàn nền, bàn nền ở trước, tay đặt trên bàn.`,
+      owner: "builder",
+      autoFixed: true,
+    });
+  const isDesklessFile = (fileId: string) => {
+    if (bottomKinds.get(fileId) === "body") return true;
+    if (bottomKinds.get(fileId) === "desk") return false;
+    const part = editOf(caller, fileId)?.note.match(/(?:^|\s)bỏ\s+(.+)$/)?.[1];
+    return Boolean(part && isSurfacePart(part));
+  };
+  const shotThumbnails = pickedThumbnails(caller, picks, inRange);
   reportBuild(42, "AI đặt vị trí các lớp");
   const placing = await layerBoxesFor(
     caller,
@@ -2641,7 +2986,49 @@ export async function buildImagePlan(
       return image ? { fileId: image.fileId, path: image.path, width: image.width, height: image.height } : null;
     },
     (asset) => tagOf(asset)?.role,
+    // A picture whose drawn desk strip the image tools erased ("bỏ dải mặt bàn…"): its bottom is the person's cut.
+    isDesklessFile,
+    (fileId) => stripShares.get(fileId) ?? 0,
+    // The shot's scene thumbnail (one whole picture of it drawn before its pictures, 28/11/2026): the target layout.
+    (sceneIndex, shotOrder) => {
+      const t = shotThumbnails.get(thumbnailKey(sceneIndex, shotOrder));
+      return t ? { fileId: t.fileId, path: t.path } : null;
+    },
   );
+  // A person's framing as the layout AI SAW it in their picture (`editPlan.composeShot`) wins over the one the tags guessed
+  // from the words (giai đoạn 7: one look per frame owns what the frame shows).
+  for (const [id, seen] of placing.framing) {
+    const tag = tagging.elements.get(id);
+    if (tag && tag.framing !== "none" && tag.framing !== seen) tagging.elements.set(id, { ...tag, framing: seen });
+  }
+  /** The picture each line of words labels, as the layout AI said (asset ids). */
+  /** Where each picture got its place, per shot (for the reviewer). */
+  const layoutTrace: EditLayoutTrace[] = [];
+  const labelHosts = new Map(
+    [...placing.relations.values()].flat().flatMap((r) => (r.kind === "labelOf" ? [[r.dependent, r.host] as const] : [])),
+  );
+  // Bare shots (a chapter card with one small picture) get a picture the video already has, picked from its library by
+  // the AI — extra layers that join the shot now, nothing made and the script untouched (V4 s22/1, 27/11/2026).
+  const fillers = await fillersFor(
+    caller,
+    videoId,
+    inRange,
+    version.scenes,
+    picks,
+    isCharacter,
+    (asset) => readableAsset(asset),
+    (asset) => isLimbDescription(asset.description),
+    approvedScenesOf(caller, videoId),
+  ).catch(() => ({ assets: new Map<number, RequiredAsset[]>(), resources: [], note: "" }));
+  for (const resource of fillers.resources) picks.set(resource.assetId, resource);
+  if (fillers.note)
+    diag({
+      ruleId: "AST_FILLER",
+      severity: "info",
+      message: fillers.note,
+      owner: "builder",
+      autoFixed: true,
+    });
   if (placing.note)
     diag({
       ruleId: "PLAN_BOXES_AI",
@@ -2649,8 +3036,9 @@ export async function buildImagePlan(
       message: placing.note,
       owner: "builder",
     });
+  // (Before an edit's box is applied — that one comes in at LAY_REVIEW_BOX, after the house rules.)
   const screenBox = (asset: RequiredAsset) =>
-    placing.boxes.get(asset.id) ?? asset.box;
+    decideBox({ aiBox: placing.boxes.get(asset.id), fromThumbnail: false, plannerBox: asset.box }).box;
   // The narration read aloud (Voiceover): a voiced scene lasts as long as its voice.
   const voiceLines = listVoiceoverLines(videoId);
   const videoVoiced = inRange.some((scene) => voiceLines.has(scene.index));
@@ -2667,17 +3055,29 @@ export async function buildImagePlan(
 
   // The same heading in several scenes is shown once: where the voice says it (it lands
   // with the words), else on a silent title card (it is the whole point there), else the first.
+  /**
+   * A title (shown once in the video): words the plan calls a title, or set big. A small label beside an icon in a list
+   * ("HẸN HÒ" under a heart) is all caps too, but it is not a title.
+   */
+  const isTitle = (a: RequiredAsset) =>
+    Boolean(a.text) &&
+    isHeadingText(a.text!) &&
+    (/tiêu đề|title|heading/i.test(a.description) || (screenBox(a)?.height ?? 0) >= 0.15);
   const headingHome = new Map<string, number>();
   const homeScore = new Map<string, number>();
   for (const sc of inRange) {
     for (const a of sc.requiredAssets) {
-      if (!a.text || !isHeadingText(a.text)) continue;
+      if (!a.text || !isTitle(a)) continue;
       const key = speechText(a.text);
-      const score = speechText(sc.narration ?? "").includes(key)
-        ? 2
-        : !(sc.narration ?? "").trim()
-          ? 1
-          : 0;
+      // A chapter's card (a transition scene) is where its title belongs above all (V4 s22/1, 27/11/2026: "HẸN HÒ" was
+      // dropped from the chapter card because a small list label in scene 14 said the same words).
+      const score =
+        (sc.narrativeRole === "transition" ? 3 : 0) +
+        (speechText(sc.narration ?? "").includes(key)
+          ? 2
+          : !(sc.narration ?? "").trim()
+            ? 1
+            : 0);
       if (!headingHome.has(key) || score > homeScore.get(key)!) {
         headingHome.set(key, sc.index);
         homeScore.set(key, score);
@@ -2695,7 +3095,7 @@ export async function buildImagePlan(
     const narration = scene.narration?.trim() ?? "";
     const line = voiceLines.get(scene.index);
     const voice =
-      line && narration && line.textHash === narrationHash(narration)
+      line && narration && line.textHash === sceneVoiceHash(scene)
         ? line
         : null;
     const voiceFile = voice
@@ -2740,6 +3140,17 @@ export async function buildImagePlan(
       });
     }
     const plannedShots = shotsOf(scene);
+    // RULE [PACE_SCENE_HOLD]: the picture holds VOICE_TAIL_MS after the last word, FEELING_TAIL_MS when the last line
+    // ends on a feeling (its plan's laugh/sigh at the end, or the rules' reading of old scenes' words).
+    const tailMs =
+      narration &&
+      endsOnFeeling(narration, scene.voice, {
+        genre: video.videoGenre,
+        role: scene.narrativeRole,
+        hero: scene.heroMoment,
+      })
+        ? FEELING_TAIL_MS
+        : VOICE_TAIL_MS;
     // RULE (22/11/2026, "khoảng lặng lâu thì chuyển cảnh luôn, cảnh nào dư thì bỏ đi"): a shot repeating an earlier one's
     // pictures, or one the voice can't hold for a real look, is left out — the scene moves on instead of holding silence.
     // The reader's real pauses (voice time, inside the voice): a cut lands only on one.
@@ -2782,7 +3193,7 @@ export async function buildImagePlan(
           .join("|");
       const voiceSpan =
         voiceFile && voice
-          ? VOICE_LEAD_MS + voice.durationMs + VOICE_TAIL_MS
+          ? VOICE_LEAD_MS + voice.durationMs + tailMs
           : null;
       const trimmed = shotsToKeep(
         offered.map((shot) => ({
@@ -2835,8 +3246,14 @@ export async function buildImagePlan(
     let toldNoBox = false;
     /** Text already on screen in this scene, by its words: the same line in the next shot stays put. */
     const shownText = new Map<string, ClipTransform>();
+    /** The box edit (its rank) each shown text's place came from: a NEWER edit of a later shot moves it. */
+    const shownTextRank = new Map<string, number>();
     /** Where each picture of the shot before ended up (after the layout), by asset: a shot that carries it on keeps it there. */
     const laidBases = new Map<string, ClipTransform>();
+    /** The box edit (its rank) each carried picture's place came from: a NEWER edit of a later shot moves it. */
+    const laidEditRank = new Map<string, number>();
+    /** This shot's pictures that kept the place of the shot before (with the edit rank it came from). */
+    const keptRank = new Map<string, number>();
     /** What the scene's shots have shown so far (picture descriptions, sticker labels): no sticker repeats one. */
     const sceneSubjects: string[] = [];
     /** Where each person stood, by framing, in this scene's shots so far. */
@@ -2885,7 +3302,7 @@ export async function buildImagePlan(
       }
     }
     // (A sticker sheet isn't placed whole: its icons go where shots ask for them.)
-    const imageAssets = scene.requiredAssets.filter(
+    const imageAssets = [...scene.requiredAssets, ...(fillers.assets.get(scene.index) ?? [])].filter(
       (a) => (a.type === "image" || a.type === "graphic") && !isStickerSheet(a),
     );
     let placed = 0;
@@ -2980,8 +3397,18 @@ export async function buildImagePlan(
         : SCENE_HOLD_MAX_MS;
     const voiceSpanMs =
       voiceFile && voice
-        ? VOICE_LEAD_MS + voice.durationMs + VOICE_TAIL_MS
+        ? VOICE_LEAD_MS + voice.durationMs + tailMs
         : null;
+    if (voiceSpanMs !== null && tailMs !== VOICE_TAIL_MS) {
+      diag({
+        ruleId: "PACE_SCENE_HOLD",
+        severity: "info",
+        sceneIndex: scene.index,
+        message: `Câu cuối cảnh có cảm xúc: giữ hình ${(tailMs / 1000).toFixed(1)}s sau lời (thay vì ${(VOICE_TAIL_MS / 1000).toFixed(1)}s) để cảm xúc lắng trước khi chuyển cảnh.`,
+        owner: "builder",
+        autoFixed: true,
+      });
+    }
     if (voiceSpanMs !== null && needTotal > voiceSpanMs) {
       const extra = Math.min(holdMaxMs, needTotal - voiceSpanMs);
       diag({
@@ -3103,6 +3530,29 @@ export async function buildImagePlan(
         .filter((g) => (end ? g.at < v : g.at <= v))
         .reduce((sum, g) => sum + g.ms, 0);
 
+    // When the voice says the words each shot's pictures and on-screen words come on with (voice time). A cut never
+    // leaves a shot's words to be spoken during the shot before it, nor its own words after it is gone (V4 27/11/2026:
+    // s11's heading came on a sentence late — its words were said in shot 1; s14's three icons were on screen before
+    // "hẹn hò, hôn nhân, công sở" were said, in shot 3).
+    const cueSaid = (s: SceneShot): number[] => {
+      if (!spokenAt) return [];
+      const times: number[] = [];
+      for (const a of imageAssets) {
+        if (a.shot !== s.order || (a.type === "image" && a.layer !== "cutout")) continue;
+        const phrases = [
+          tagOf(a)?.cue?.trim(),
+          ...(a.type === "graphic" ? wordPhrases(a.text ?? "") : []),
+        ].filter((p): p is string => Boolean(p));
+        for (const phrase of phrases) {
+          const at = spokenAt(phrase, 0, Number.MAX_SAFE_INTEGER);
+          if (at === null) continue;
+          times.push(at);
+          break;
+        }
+      }
+      return times;
+    };
+
     for (const shot of shots) {
       // A voiced scene shares what's left of the voice among the shots still to come
       // (a cut moved to a pause takes from or gives to them all — never just the last one).
@@ -3136,9 +3586,19 @@ export async function buildImagePlan(
           Math.abs(c.at - plannedEnd) - SENTENCE_PAUSE_WEIGHT * c.length;
         // Where the voice pauses; and where one phrase ends and the next begins (read off the alignment) when the reader
         // doesn't pause there — a cut still falls between phrases, never in the middle of one.
-        const phraseEnds = (lineTimes ?? [])
-          .slice(0, -1)
-          .map(([, to]) => ({ at: valleyNear(to), length: 0, valley: true }));
+        // RULE (V4 27/11/2026, user: "lời thoại không được cắt ngang, kể cả chuyển cảnh mà chưa đọc hết thì vẫn phải đọc
+        // tiếp hoặc kéo dài cảnh đó ra"): only a line that ends a sentence or a clause (. ! ? … , ; :) is a place to cut —
+        // a subtitle line broken for its length ("…trên ứng dụng hẹn hò người") is in the middle of the words. A pause of
+        // the reader counts when it is at such an end; one anywhere else is a breath inside the sentence.
+        const closes = (i: number) => /[.!?…,;:]["”'»)]*$/.test((speechLines[i] ?? "").trim());
+        const lineEnds = (lineTimes ?? []).slice(0, -1).map(([, to], i) => ({
+          at: valleyNear(to),
+          length: 0,
+          valley: true,
+          clause: closes(i),
+        }));
+        const phraseEnds = lineEnds.filter((c) => c.clause);
+        const clauseTimes = (lineTimes ?? []).slice(0, -1).flatMap(([, to], i) => (closes(i) ? [to] : []));
         const realPauses = innerPauses.map((p) => ({
           at: Math.max(
             p.startMs + CUT_BEFORE_PHRASE_MS,
@@ -3146,7 +3606,12 @@ export async function buildImagePlan(
           ),
           length: p.endMs - p.startMs,
           valley: false,
+          // (No alignment: every pause of the reader is taken as one between phrases, as before.)
+          clause: !lineTimes || clauseTimes.some((t) => t >= p.startMs - 250 && t <= p.endMs + 250),
         }));
+        /** Places between sentences/clauses, best first; then, only when there is none, the rest. */
+        const clauseCuts = [...realPauses.filter((c) => c.clause), ...phraseEnds];
+        const otherCuts = [...realPauses.filter((c) => !c.clause), ...lineEnds.filter((c) => !c.clause)];
         const roomFor = ({ at }: { at: number }) =>
           at > shotStart + MIN_SHOT_MS &&
           at < voicedMs - voiceOffset - left * MIN_SHOT_MS;
@@ -3155,9 +3620,8 @@ export async function buildImagePlan(
         // put there breaks the phrase ("là bố của | bạn gái Tùng, …": the comma after "Tùng" was the pause to cut on).
         // A picture is up at least MIN_PICTURE_MS (the check `VIS_TOO_FAST` says so too): of the places to cut, those that
         // leave it that long win; only when none does, a nearer one (V4 19:37 export: two 1.3 s shots in scene 3).
-        const choose = (
-          list: { at: number; length: number; valley: boolean }[],
-        ) => {
+        type CutAt = { at: number; length: number; valley: boolean; clause?: boolean };
+        const choose = (list: CutAt[]) => {
           const longEnough = list.filter(
             ({ at }) => at >= shotStart + MIN_PICTURE_MS,
           );
@@ -3165,25 +3629,103 @@ export async function buildImagePlan(
             (a, b) => score(a) - score(b),
           )[0];
         };
-        const chosen =
-          choose(
-            realPauses.filter(
-              (c) =>
-                roomFor(c) && Math.abs(c.at - plannedEnd) <= CUT_TO_PAUSE_MS,
-            ),
-          ) ??
-          choose(
-            phraseEnds.filter(
-              (c) =>
-                roomFor(c) &&
-                Math.abs(c.at - plannedEnd) <=
-                  Math.min(CUT_TO_PAUSE_MS, Math.max(900, durationMs / 2)),
-            ),
-          );
-        if (chosen !== undefined) {
-          durationMs = chosen.at - shotStart;
-          if (chosen.valley) valleyCuts.push(chosen.at);
+        const near = (c: CutAt, ms: number) => roomFor(c) && Math.abs(c.at - plannedEnd) <= ms;
+        // (A sentence's end a little further off beats a cut inside the sentence: the shot is held longer instead.)
+        const chosen: CutAt | undefined =
+          choose(realPauses.filter((c) => c.clause && near(c, CUT_TO_PAUSE_MS))) ??
+          choose(phraseEnds.filter((c) => near(c, Math.min(CUT_TO_PAUSE_MS, Math.max(900, durationMs / 2))))) ??
+          choose(clauseCuts.filter((c) => near(c, CUT_TO_CLAUSE_MS))) ??
+          choose(clauseCuts.filter((c) => roomFor(c))) ??
+          choose(realPauses.filter((c) => !c.clause && near(c, CUT_TO_PAUSE_MS))) ??
+          choose(lineEnds.filter((c) => !c.clause && near(c, Math.min(CUT_TO_PAUSE_MS, Math.max(900, durationMs / 2)))));
+        // The cut keeps each shot's words in it: no later than the first words of the next shot's pictures, and (when
+        // that leaves room) no sooner than MIN_ON_SCREEN_MS after this shot's last ones.
+        const nextShot = shots[shots.indexOf(shot) + 1];
+        const nextCues = nextShot ? cueSaid(nextShot) : [];
+        const ownCues = cueSaid(shot);
+        // (Words the next shot only repeats — a title already up in this shot — were said before: not its mark.)
+        const ahead = nextCues.filter((c) => c > shotStart + MIN_SHOT_MS);
+        const hiRaw = ahead.length ? Math.min(...ahead) : undefined;
+        // The shot stays until the LINE that its words are in has been read (V4 s21/1, 27/11/2026: the three crossed-out
+        // pictures left the screen just as the line about them began) — at least MIN_ON_SCREEN_MS after their words.
+        const lineEnd = (at: number) =>
+          (lineTimes ?? []).find(([from, to]) => at >= from && at < to)?.[1] ?? at;
+        // (…the "1 s after the words" is capped by the next shot's first words: a label said at the end of its line used to
+        // push the lower bound past the upper one, the bound was dropped and the pictures left before their words — V4
+        // s14/2, 27/11/2026: heart, ring and briefcase on screen a sentence before "từ hẹn hò, hôn nhân, công sở".)
+        const loRaw = ownCues.length
+          ? Math.max(
+              ...ownCues.map((c) =>
+                Math.max(lineEnd(c), Math.min(c + MIN_ON_SCREEN_MS, hiRaw ?? Number.POSITIVE_INFINITY)),
+              ),
+            )
+          : undefined;
+        // The next shot's words in the middle of a sentence: the cut goes back to that sentence's start — or, when this
+        // shot's own words are in the same sentence, waits for its end, and the next shot's pictures come on at the cut
+        // (V4 s11, 27/11/2026: the cut fell on "tất cả" in "của tất cả mọi người đều công khai", where the next shot's
+        // heading words began).
+        // (Its words' LINE read is the firm bound; the extra second on screen gives way to a cut between sentences — V4
+        // s10/1, s14/2, s22/1, 27/11/2026: that second pushed the cut past the sentence's end, into the next one.)
+        const loHard = ownCues.length ? Math.max(...ownCues.map(lineEnd)) : undefined;
+        let hi = hiRaw;
+        if (hi !== undefined && lineTimes) {
+          const before = clauseCuts.filter((c) => roomFor(c) && c.at <= hi! + CUT_BEFORE_PHRASE_MS).map((c) => c.at);
+          const snap = before.length ? Math.max(...before) : undefined;
+          hi = snap !== undefined && (loHard === undefined || snap >= loHard - CUT_BEFORE_PHRASE_MS) ? snap : undefined;
         }
+        const lo =
+          loRaw !== undefined && (hi === undefined || loRaw <= hi)
+            ? loRaw
+            : loHard !== undefined && (hi === undefined || loHard <= hi + CUT_BEFORE_PHRASE_MS)
+              ? Math.min(loHard, hi ?? loHard)
+              : undefined;
+        const fits = (at: number) =>
+          (lo === undefined || at >= lo) && (hi === undefined || at <= hi);
+        const fitsHard = (at: number) =>
+          (loHard === undefined || at >= loHard - CUT_BEFORE_PHRASE_MS) && (hi === undefined || at <= hi);
+        let cut = chosen;
+        if ((lo !== undefined || hi !== undefined) && (!cut || !fits(cut.at))) {
+          // Between sentences above all: with both bounds, then this shot's line read, then the next shot's words not
+          // yet said, then anywhere between sentences; only then inside one.
+          cut =
+            choose(clauseCuts.filter((c) => roomFor(c) && fits(c.at))) ??
+            choose(clauseCuts.filter((c) => roomFor(c) && fitsHard(c.at))) ??
+            choose(clauseCuts.filter((c) => roomFor(c) && (loHard === undefined || c.at >= loHard - CUT_BEFORE_PHRASE_MS))) ??
+            choose(clauseCuts.filter((c) => roomFor(c) && (hi === undefined || c.at <= hi))) ??
+            choose(clauseCuts.filter((c) => roomFor(c))) ??
+            choose(otherCuts.filter((c) => roomFor(c) && fits(c.at)));
+          const planned = chosen?.at ?? shotStart + durationMs;
+          if (!cut && !fits(planned)) {
+            const target = Math.min(hi ?? Infinity, Math.max(lo ?? -Infinity, planned));
+            cut = { at: valleyNear(target), length: 0, valley: true, clause: false };
+            if (!fits(cut.at)) cut = { at: target, length: 0, valley: true, clause: false };
+          }
+          if (cut && cut !== chosen)
+            diag({
+              ruleId: "PACE_CUT_ON_CUE",
+              severity: "info",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Dời cú cắt để chữ/hình hiện đúng lúc lời đọc nói tới (${hi !== undefined ? "trước lời của shot sau" : "sau lời của chính shot này"}).`,
+              owner: "builder",
+            });
+        }
+        if (cut !== undefined && cut.at > shotStart) {
+          durationMs = cut.at - shotStart;
+          if (cut.valley) valleyCuts.push(cut.at);
+        }
+        // Measured: a cut that still falls inside a sentence (no sentence/clause end anywhere it could go) — the scene has
+        // more shots than its words have places to cut.
+        const cutAtVoice = cut !== undefined && cut.at > shotStart ? cut.at : shotStart + durationMs;
+        if (lineTimes && !clauseCuts.some((c) => Math.abs(c.at - cutAtVoice) <= CUT_BEFORE_PHRASE_MS + 40))
+          diag({
+            ruleId: "PACE_CUT_MID_SPEECH",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Cú cắt sau shot này rơi giữa câu (không có chỗ hết câu hay dấu phẩy nào đủ gần) — lời đọc bị cắt ngang. Cảnh có nhiều shot hơn số câu: gộp shot, hoặc lên shot lại để mỗi shot trọn một câu.`,
+            owner: "scene-prompt",
+          });
       }
       carryMs = 0;
       for (const sound of sceneSounds.filter((s) => s.shot === shot.order))
@@ -3256,6 +3798,42 @@ export async function buildImagePlan(
               beatShot ? BEAT_HOLD_MS : 0,
               soundHoldOf(shot),
             );
+      // The items of this shot come on at their words: the reader's real pause just before each gets long enough for it.
+      if (voicedMs && spokenAt) {
+        const from = toVoice(cursor);
+        const to = from + durationMs;
+        const cues = scene.requiredAssets
+          .filter((a) => a.shot === shot.order && !isCharacter(a) && (a.layer === "cutout" || a.type === "graphic"))
+          .map((a) => tagOf(a)?.cue?.trim())
+          .filter((c): c is string => Boolean(c));
+        let added = 0;
+        for (const cue of cues) {
+          if (added >= ITEM_BREATHS_PER_SHOT) break;
+          const v = spokenAt(cue, from, to);
+          if (v === null) continue;
+          const pause = innerPauses.find(
+            (p) => p.endMs >= v - 300 && p.endMs <= v + 60 && p.startMs > from + 200 && p.endMs < to - 150,
+          );
+          if (!pause || gaps.some((g) => g.at >= pause.startMs && g.at <= pause.endMs)) continue;
+          const have = pause.endMs - pause.startMs;
+          const add = ITEM_BREATH_MS - have;
+          if (add < MIN_BREATH_ADD_MS) continue;
+          const at = Math.round(pause.startMs + have / 2);
+          gaps.push({ at, ms: add, tl: toTimeline(at) });
+          gaps.sort((a, b) => a.at - b.at);
+          durationMs += add;
+          added++;
+          diag({
+            ruleId: "PACE_ITEM_BREATH",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Nghỉ thêm ${(add / 1000).toFixed(1)}s trước "${cue}" để item kịp hiện ra.`,
+            owner: "builder",
+            autoFixed: true,
+          });
+        }
+      }
       // RULE: the breath at a cut between phrases is a real one (a full stop's, a comma's), made longer when the reader's
       // is shorter — silence goes into the voice there, so a cut never lands on words running on.
       if (voicedMs && !last) {
@@ -3269,9 +3847,15 @@ export async function buildImagePlan(
             : undefined);
         if (breathPause) {
           const have = breathPause.endMs - breathPause.startMs;
+          // RULE (V37 review, 28/11/2026: "setup → thông tin bất ngờ → phản ứng; thử nghỉ 0.3–0.7 giây"): the line cut
+          // into a reaction shot is a punchline — it gets its beat before the face, even after a comma.
+          const next = shots[shots.indexOf(shot) + 1];
+          const intoReaction = next !== undefined && reactionShot(scene.index, next);
           const add =
-            (have >= SENTENCE_PAUSE_MS ? SENTENCE_BREATH_MS : COMMA_BREATH_MS) -
-            have;
+            Math.max(
+              have >= SENTENCE_PAUSE_MS ? SENTENCE_BREATH_MS : COMMA_BREATH_MS,
+              intoReaction ? PUNCHLINE_BEAT_MS : 0,
+            ) - have;
           if (add >= MIN_BREATH_ADD_MS) {
             gaps.push({ at: breathAt, ms: add, tl: cursor + durationMs });
             durationMs += add;
@@ -3446,8 +4030,27 @@ export async function buildImagePlan(
       // its whole point is the camera move ("đẩy máy vào…"), so that move plays
       // even under a locked-off recipe.
       const carried = own.length === 0 && lastShot !== null;
+      // RULE (V4 s25/2, 27/11/2026: the man across the table lost his head to the frame's top): an over-the-shoulder
+      // picture with the people drawn into it has the faces near its edges — the camera neither tilts nor pushes in on
+      // it (it would crop them further).
+      const peopleDrawnIn =
+        shot.angle === "overShoulder" &&
+        !own.some((a) => a.layer === "cutout" && isCharacter(a));
+      // RULE (V37 review, 28/11/2026: "zoom vẫn chạy trong lúc chữ nhỏ xuất hiện"): a shot with a screen, a form or a notice
+      // to READ holds still — no push-in, no drift, no pan while the viewer reads (a shot carried on for its camera move keeps it).
+      const holdForReading = !carried && own.some((a) => readableAsset(a) || tagOf(a)?.readable === true);
+      if (holdForReading)
+        diag({
+          ruleId: "CAM_STILL_FOR_READING",
+          severity: "info",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: "Shot có chữ/màn hình cần đọc: máy đứng yên (không đẩy, không trôi) để người xem đọc.",
+          owner: "builder",
+          autoFixed: true,
+        });
       const moving =
-        recipe.camera.motion === "none" && !carried
+        (recipe.camera.motion === "none" && !carried) || peopleDrawnIn || holdForReading
           ? []
           : cameraKnots(
               shot.cameraMovement,
@@ -3467,6 +4070,8 @@ export async function buildImagePlan(
         namedFirst(shot.subject, own);
       const pushIn =
         !carried &&
+        !peopleDrawnIn &&
+        !holdForReading &&
         recipe.camera.motion !== "none" &&
         pushInShot(scene.index, shot);
       const pushMs = pushIn
@@ -3489,6 +4094,8 @@ export async function buildImagePlan(
       let knots = pushIn
         ? pushInKnots(durationMs, target, pushGain, pushMs)
         : moving.length === 0 &&
+            !peopleDrawnIn &&
+            !holdForReading &&
             recipe.camera.holdDrift > 0 &&
             durationMs >= HOLD_DRIFT_FROM_MS
           ? driftKnots(
@@ -3515,6 +4122,28 @@ export async function buildImagePlan(
         }
         // A plain-colour background: the edit makes it (no picture generated for it).
         const solid = solidBackdropColor(asset);
+        // RULE (V4 s21/1, 27/11/2026, user: "cảnh này đang thiếu bg"): a plain colour is only for a card of words. A shot
+        // showing pictures stands on the video's paper texture (a "nền giấy" picture it already has), else it is reported.
+        const pictured = own.some(
+          (a) => a !== asset && !isEditorText(a) && !solidBackdropColor(a) && (a.layer === "cutout" || a.type === "image"),
+        );
+        if (solid && pictured) {
+          const paper = await paperBackdrop();
+          if (paper) {
+            resolved.push({ asset, media: paper });
+            diag({ ruleId: "VIS_PAPER_NOT_FLAT", severity: "info", sceneIndex: scene.index, shotOrder: shot.order, message: "Nền màu trơn của shot có hình → dùng nền giấy có vân của video.", owner: "builder", autoFixed: true });
+            continue;
+          }
+          diag({
+            ruleId: "VIS_FLAT_BACKDROP_WITH_ITEMS",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message:
+              "Shot có hình nhưng nền chỉ là màu trơn và video chưa có ảnh nền giấy nào để dùng — lên shot lại cảnh này với một nền (nền giấy có vân hoặc nền của cảnh).",
+            owner: "scene-prompt",
+          });
+        }
         if (solid) {
           const frame = await solidFrame(solid, canvas.width, canvas.height);
           resolved.push({
@@ -3565,7 +4194,15 @@ export async function buildImagePlan(
         // screen when the picture came back sharp — a blurred copy, no new picture.
         // (Always, not only when the picture measures sharp: a measure of edges passed the mother's crisp close-up as
         // soft, and one close-up stayed sharp among blurred ones. Blurring a picture that was already soft does no harm.)
-        if (asset.layer !== "cutout" && ASKS_BLUR.test(asset.description.normalize("NFC")) && media.paths[0]) {
+        // …but ONLY when a person is laid over it: a backdrop with the people drawn into it (an over-the-shoulder picture,
+        // V4 s25/2, 27/11/2026) is already as soft as it was meant to be, and blurring it again took the face of the man
+        // across the table.
+        if (
+          asset.layer !== "cutout" &&
+          ASKS_BLUR.test(asset.description.normalize("NFC")) &&
+          media.paths[0] &&
+          own.some((a) => a.layer === "cutout" && isCharacter(a))
+        ) {
           const paths = await blurredFrames(media.paths, media.width).catch(() => null);
           if (paths) {
             media = { ...media, paths };
@@ -3684,6 +4321,9 @@ export async function buildImagePlan(
           }
         }
       }
+      const prevHadPeople = shotHadPeople;
+      const hasPeople = resolved.some(({ asset }) => asset.layer === "cutout" && isCharacter(asset));
+      if (resolved.length > 0) shotHadPeople = hasPeople;
       if (resolved.length > 0) {
         lastShot = resolved.filter(({ asset }) => {
           const beat = beatOf(asset);
@@ -3771,7 +4411,9 @@ export async function buildImagePlan(
             });
           }
         }
-        const person = role === "cutout" && shotPeople.has(media);
+        // (`sheet`, not `media`: a loop cut down to its steady frames is a new object, and was taken for "not a person" —
+        // it got no breathing at all, the figure stood like a statue: V4 s14/2, s15/1, s15/3, s16/1, s18/1, s19/2.)
+        const person = role === "cutout" && shotPeople.has(sheet);
         const laid: LaidLayer = {
           person,
           base,
@@ -3806,6 +4448,7 @@ export async function buildImagePlan(
           frameMs,
           loop === "loop",
           person ? speakingAt : undefined,
+          person && loop !== "loop",
         ).forEach((slot, k) => {
           // A frame with no time on screen (a sprite cut off by a shorter shot): CapCut would still show it, past the cut.
           if (slot.to - slot.from < MIN_CLIP_MS) return;
@@ -3835,6 +4478,8 @@ export async function buildImagePlan(
               shotOrder: shot.order,
               ...(assetIndex >= 0 ? { assetIndex } : {}),
             },
+            // A person (it breathes): the held-still check judges these only.
+            ...(person ? { person: true } : {}),
           });
           laid.clips.push({
             clip: visual.at(-1)!,
@@ -3873,6 +4518,8 @@ export async function buildImagePlan(
       };
       /** What this shot laid down, by id — so a later pass can move a layer and re-run its motion. */
       const shotLayers = new Map<string, LaidLayer>();
+      const ledger = new ShotLedger();
+      shotLedger = ledger;
       const shotTexts = new Map<
         string,
         {
@@ -3929,8 +4576,30 @@ export async function buildImagePlan(
           lastTransitionAt = sceneStart;
         }
         // The planned way into this shot (a visible transition between two different pictures), with its sound.
+        // (A melt between two angles of one place or one talk is a cut: `cutInsteadOfMelt`.)
+        const prevBackground = version.scenes.flatMap((sc) => sc.requiredAssets).find((a) => a.id === lastBackgroundAsset);
+        const curBackground = frame && background === frame.media ? frame.asset : undefined;
+        // RULE (V39 2:29, 28/11/2026: the man's close-up at home still see-through over the café's wide shot with him in it):
+        // a melt between two shots that BOTH show people puts one face over the other — it is a cut, whatever the place.
+        const bothPeople = prevHadPeople && hasPeople;
+        const sameMoment = shot !== shots[0] || samePlace(prevBackground, curBackground) || bothPeople;
+        const meltCut =
+          planned &&
+          shot.transitionIn !== undefined &&
+          lastBackgroundClipId !== undefined &&
+          cutInsteadOfMelt(shot.transitionIn.type, shot.transitionIn.reason ?? "", sameMoment);
+        if (meltCut)
+          diag({
+            ruleId: "TRANS_CUT_SAME_PLACE",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Đổi góc trong cùng nơi chốn/cùng cuộc nói chuyện: cắt thẳng thay cho ${shot.transitionIn!.type} (hoà hình làm hai khuôn mặt chồng lên nhau).`,
+            owner: "builder",
+            autoFixed: true,
+          });
         const look =
-          planned && shot.transitionIn
+          planned && shot.transitionIn && !meltCut
             ? PLANNED_TRANSITIONS[shot.transitionIn.type]
             : undefined;
         if (look && lastBackgroundClipId) {
@@ -3990,6 +4659,34 @@ export async function buildImagePlan(
               priority: 2,
             });
           }
+        } else if (
+          // RULE (V4 27/11/2026, user: "đọc xong chữ biến mất thì chuyển cảnh cắt ngang như bị ngắt, cần làm nó liên kết
+          // giữa các cảnh"): a new scene in another place, with no planned way in, melts out of the one before in a short
+          // dissolve instead of a hard cut right after the last words — too short to read as a "transition".
+          !look &&
+          !meltCut &&
+          shot === shots[0] &&
+          lastBackgroundClipId &&
+          background.paths[0] !== lastBackgroundPath &&
+          !samePlace(prevBackground, curBackground) &&
+          // (Not out of a shot with a person: they would fade see-through over the new place — 28/11 audit.)
+          !prevHadPeople &&
+          durationMs >= SOFT_JOIN_MS * 3 &&
+          !transitions.some((t) => t.afterClipId === lastBackgroundClipId)
+        ) {
+          const ref = capcutRef(PLANNED_TRANSITIONS.dissolve!.key);
+          if (ref) transitions.push({ afterClipId: lastBackgroundClipId, ref: { ...ref, durationMs: SOFT_JOIN_MS } });
+          crossfadeEndingAt(visual, cursor, SOFT_JOIN_MS);
+          wholeFrameIntro = { kind: "fade", durationMs: SOFT_JOIN_MS };
+          diag({
+            ruleId: "TRANS_SOFT_JOIN",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Sang cảnh mới ở nơi khác: hoà hình ${SOFT_JOIN_MS} ms thay vì cắt gắt sau câu cuối.`,
+            owner: "builder",
+            autoFixed: true,
+          });
         }
         pendingTransition = null;
         pushLayer(
@@ -4003,6 +4700,9 @@ export async function buildImagePlan(
           loop,
         );
         lastBackgroundClipId = visual.at(-1)!.id;
+        // Step 3's editor view: which picture this shot's background is (its clip has no asset index).
+        if (frame && background === frame.media) lastBackgroundAsset = frame.asset.id;
+        if (lastBackgroundAsset) backgroundAssets.set(`s${scene.index}-${shot.order}-bg`, lastBackgroundAsset);
         lastBackgroundPath = background.paths.at(-1)!;
         if (frame !== null && frame.media === background)
           lastBackgroundReal = isRealBackground(frame.asset);
@@ -4088,9 +4788,11 @@ export async function buildImagePlan(
         }
         if (
           r.asset.text &&
-          isHeadingText(r.asset.text) &&
+          isTitle(r.asset) &&
           (headingHome.get(speechText(r.asset.text)) ?? scene.index) !==
-            scene.index
+            scene.index &&
+          // Never when it would leave the shot with just one small picture (an empty chapter card).
+          layered.filter((o) => o !== r && !o.media.text).length > 1
         ) {
           fixedHere(
             "TXT_HEADING_ONCE",
@@ -4106,8 +4808,12 @@ export async function buildImagePlan(
       {
         const reacting = reactionShot(scene.index, shot);
         // (What the speaker feels — a ?, a !, an angry face — IS the reaction: it stays, and isn't an idea icon.)
+        // (A picture the filler step chose for a bare shot is there on purpose: never the one dropped as "the same idea".)
         const counted = cutouts.filter(
-          (r) => iconLike(r) && !isCharacter(r.asset),
+          (r) =>
+            iconLike(r) &&
+            !isCharacter(r.asset) &&
+            !r.asset.id.startsWith("filler:"),
         );
         const icons = counted.filter(
           (r) => tagOf(r.asset)?.role !== "expressive",
@@ -4127,8 +4833,14 @@ export async function buildImagePlan(
             owner: "scene-prompt",
           });
         }
+        // (A pair the voice names one by one — each icon with its own words — is two ideas, and both stay: V4 s15/2,
+        // 27/11/2026: "về quyền riêng tư, về y tế" lost its medical icon.)
+        const ownCues = new Set(
+          icons.map((r) => tagOf(r.asset)?.cue?.trim().toLowerCase()).filter(Boolean),
+        );
+        const twoIdeas = icons.length === 2 && ownCues.size === 2;
         const drop = new Set(
-          reacting ? [] : counted.length === 2 ? icons.slice(1) : [],
+          reacting || twoIdeas ? [] : counted.length === 2 ? icons.slice(1) : [],
         );
         for (const r of drop) {
           fixedHere(
@@ -4144,469 +4856,57 @@ export async function buildImagePlan(
         if (isCharacter(r.asset)) shotPeople.add(r.media);
       // ---- house layout rules that hold whatever the boxes say (the user's own words, 19/11/2026) ----
       const shotBoxes = new Map<string, AssetBox>();
+      // (Every layer from its first box — the AI's, an edit's, the planner's — so the first rule that sets one is seen.)
+      ledger.watch(
+        "box",
+        () =>
+          new Map(
+            cutouts.flatMap(({ asset }) => {
+              const b = shotBoxes.get(asset.id) ?? screenBox(asset);
+              return b ? [[asset.id, { x: b.left + b.width / 2, y: b.top + b.height / 2, size: b.height }] as const] : [];
+            }),
+          ),
+      );
+      ledger.mark("(khung ban đầu)");
       /** People lowered so a lamp of the backdrop clears their head: their box may reach past the bottom edge. */
       const loweredForHead = new Set<string>();
-      {
-        const r3 = (v: number) => Math.round(v * 1000) / 1000;
-        const boxOfAsset = (a: RequiredAsset) =>
-          shotBoxes.get(a.id) ?? screenBox(a);
-        /** A box of `height` (share of the frame) for a picture of this pixel aspect. */
-        const widthFor = (media: Media, height: number) =>
-          (height * canvas.height * (media.width / Math.max(1, media.height))) /
-          canvas.width;
-        const people = cutouts.filter(({ asset }) => isCharacter(asset));
-        const faceMarks = cutouts.filter(
-          ({ asset, media }) =>
-            !media.text && !isCharacter(asset) && tagOf(asset)?.onFace === true,
-        );
-        // A hand or arm coming in from an edge is foreground, not an illustration: it doesn't count as the one picture
-        // beside a presenter, and the person is placed against it (V4 22/11/2026: Claude moved the father right, clear of
-        // the lamp, with the phone-in-hand on the left; the "one illustration → centre" rule put the lamp back on his head).
-        const limbLayers = cutouts.filter(
-          ({ asset, media }) =>
-            !media.text &&
-            !isCharacter(asset) &&
-            isLimbDescription(asset.description),
-        );
-        const heroes = cutouts.filter(({ asset, media }) => {
-          const tag = tagOf(asset);
-          return (
-            !media.text &&
-            !isCharacter(asset) &&
-            !isLimbDescription(asset.description) &&
-            !tag?.onFace &&
-            tag?.role !== "expressive" &&
-            tag?.role !== "symbol"
-          );
-        });
-        const presenter = people.length === 1 ? people[0]! : null;
-        // RULE: people are never small ("nhân vật bị bé quá"): a person cut at the waist/chest stands at least
-        // PERSON_MIN_HEIGHT.bust of the frame tall, a close-up .closeup, a whole figure .full — grown about the
-        // bottom (feet or cut line stay put), kept inside the frame. (Not one carried on: it keeps the shot before's.)
-        // Only a person alone in the shot: several people are one scene at one scale, sized against each other from
-        // the pictures (V3 20/11: three people grown to the same box height — the father, drawn head-to-belly behind
-        // the tray, came out with a head twice theirs).
-        for (const person of people.length === 1 ? people : []) {
-          if (carried || continuedIds.has(person.asset.id)) continue;
-          const b = boxOfAsset(person.asset);
-          if (!b) continue;
-          const framing = tagOf(person.asset)?.framing;
-          const min =
-            framing === "closeup"
-              ? PERSON_MIN_HEIGHT.closeup
-              : framing === "bust"
-                ? PERSON_MIN_HEIGHT.bust
-                : PERSON_MIN_HEIGHT.full;
-          if (b.height >= min) continue;
-          const bottom = b.top + b.height;
-          const height = Math.min(min, bottom - 0.04);
-          const width = (b.width * height) / b.height;
-          const cx = Math.min(
-            0.97 - width / 2,
-            Math.max(0.03 + width / 2, b.left + b.width / 2),
-          );
-          shotBoxes.set(person.asset.id, {
-            left: r3(cx - width / 2),
-            top: r3(bottom - height),
-            width: r3(width),
-            height: r3(height),
-          });
-          fixedHere(
-            "LAY_PERSON_SIZE",
-            `Người cao ${Math.round(b.height * 100)}% → ${Math.round(height * 100)}% khung (${framing ?? "full"}).`,
-          );
-        }
-        // RULE: a presenter with at most one illustration stands in the MIDDLE ("nhân vật cần đứng giữa nếu chỉ
-        // có 1 item minh họa"); the one illustration goes above the head, or beside when there's no room. (Not one
-        // carried on from the shot before: that one stays where it stood.)
-        // (A character of a story is not a presenter: a thing in their scene stays where it is — V4 22/11: Mẹ Linh alone at
-        // night with a plate on the table was centred and the plate sent above her head. Them, only with no item at all.)
-        if (
-          presenter &&
-          (isPresenter(presenter.asset)
-            ? heroes.length <= 1
-            : heroes.length === 0) &&
-          limbLayers.length === 0 &&
-          !carried &&
-          !continuedIds.has(presenter.asset.id)
-        ) {
-          const b = boxOfAsset(presenter.asset);
-          if (b && Math.abs(b.left + b.width / 2 - 0.5) > 0.04) {
-            let centred = { ...b, left: r3(0.5 - b.width / 2) };
-            // Words the move would put on the presenter go up to the title band, top-centre; a head that would
-            // still touch them comes down (the presenter smaller, on the same bottom line).
-            const overlaps = (a: AssetBox, c: AssetBox) =>
-              a.left < c.left + c.width &&
-              c.left < a.left + a.width &&
-              a.top < c.top + c.height &&
-              c.top < a.top + a.height;
-            let wordsBottom = 0;
-            for (const { asset, media } of cutouts) {
-              const tb = media.text ? boxOfAsset(asset) : undefined;
-              if (!tb || !overlaps(tb, centred)) continue;
-              const height = Math.min(tb.height, 0.14);
-              const width = Math.min(0.88, widthFor(media, height));
-              const moved = {
-                left: r3(0.5 - width / 2),
-                top: 0.08,
-                width: r3(width),
-                height: r3(height),
-              };
-              shotBoxes.set(asset.id, moved);
-              wordsBottom = Math.max(wordsBottom, moved.top + moved.height);
-            }
-            if (wordsBottom > 0 && centred.top < wordsBottom + 0.02) {
-              const bottom = centred.top + centred.height;
-              const height = bottom - (wordsBottom + 0.02);
-              const width = (centred.width * height) / centred.height;
-              centred = {
-                left: r3(0.5 - width / 2),
-                top: r3(wordsBottom + 0.02),
-                width: r3(width),
-                height: r3(height),
-              };
-            }
-            shotBoxes.set(presenter.asset.id, centred);
-            fixedHere(
-              "LAY_PRESENTER_CENTRE",
-              `Người dẫn ra giữa (${heroes.length} hình minh hoạ).`,
-            );
-            const hero = heroes[0];
-            const hb = hero ? boxOfAsset(hero.asset) : undefined;
-            if (hero && hb) {
-              const room = centred.top - 0.06;
-              if (room >= 0.16) {
-                const height = Math.min(
-                  0.3,
-                  room - 0.02,
-                  Math.max(hb.height, 0.16),
-                );
-                const width = Math.min(0.5, widthFor(hero.media, height));
-                shotBoxes.set(hero.asset.id, {
-                  left: r3(0.5 - width / 2),
-                  top: r3(centred.top - 0.02 - height),
-                  width: r3(width),
-                  height: r3(height),
-                });
-              } else {
-                const leftRoom = centred.left - 0.06;
-                const rightRoom = 0.94 - (centred.left + centred.width);
-                const width = Math.min(
-                  Math.max(leftRoom, rightRoom) - 0.03,
-                  Math.max(hb.width, 0.2),
-                );
-                const height = Math.min(
-                  0.6,
-                  (width * canvas.width * hero.media.height) /
-                    (Math.max(1, hero.media.width) * canvas.height),
-                );
-                const left =
-                  leftRoom >= rightRoom
-                    ? centred.left - 0.03 - width
-                    : centred.left + centred.width + 0.03;
-                shotBoxes.set(hero.asset.id, {
-                  left: r3(left),
-                  top: r3(Math.max(0.08, centred.top)),
-                  width: r3(width),
-                  height: r3(height),
-                });
-              }
-            }
-          }
-        }
-        // RULE (V4 22/11/2026: a hanging lamp rode on the father's and the mother's heads in close-ups): a person alone in a
-        // close-up or bust shot never stands with something of the backdrop over the head. The backdrop picture is read for
-        // anything that isn't wall over where the head will be, and the person slides sideways to the nearest clear place.
-        // (Not with a picture above the head in the same shot: that layout was made for the middle. And NOT for one
-        // character alone with no item at all: they stand in the MIDDLE unless the picture is cut at an edge — the
-        // user's rule, 22/11/2026 — so a lamp over the head is only reported, for the background to be made again.)
-        if (
-          people.length === 1 &&
-          heroes.length === 0 &&
-          !carried &&
-          !continuedIds.has(people[0]!.asset.id) &&
-          lastBackgroundPath
-        ) {
-          const person = people[0]!;
-          const framing = tagOf(person.asset)?.framing;
-          const b = boxOfAsset(person.asset);
-          if (
-            b &&
-            (framing === "closeup" || framing === "bust") &&
-            b.width >= 0.3
-          ) {
-            const bg = await readPixels(
-              lastBackgroundPath,
-              canvas.width,
-              canvas.height,
-            ).catch(() => null);
-            const alone = limbLayers.length === 0 && faceMarks.length === 0;
-            const slide = bg ? headClearanceSlide(bg, b) : 0;
-            // Alone in the middle (it stays there) or no sideways place is clear: lowered instead (V4 scene 4,
-            // 24/11/2026: the lamp hung just over the mother's head; scene 9's review had fixed the same by lowering).
-            const drop = bg && (slide === null || (slide && alone)) ? headClearanceDrop(bg, b) : 0;
-            if (drop) {
-              shotBoxes.set(person.asset.id, { ...b, top: r3(b.top + drop) });
-              loweredForHead.add(person.asset.id);
-              fixedHere("LAY_HEAD_CLEAR", `Hạ người ${Math.round(drop * 100)}% khung cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`);
-            } else if (slide && alone) {
-              diag({
-                ruleId: "LAY_HEAD_CLEAR",
-                severity: "warning",
-                sceneIndex: scene.index,
-                shotOrder: shot.order,
-                message:
-                  "Vật treo/dựng của nền (đèn, khung ảnh…) sát đầu người đứng giữa khung — người một mình ở giữa nên không dịch; tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
-                owner: "asset",
-              });
-            } else if (slide) {
-              shotBoxes.set(person.asset.id, {
-                ...b,
-                left: r3(b.left + slide),
-              });
-              fixedHere(
-                "LAY_HEAD_CLEAR",
-                `Dịch người ${Math.round(Math.abs(slide) * 100)}% khung sang ${slide > 0 ? "phải" : "trái"} cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`,
-              );
-            } else if (slide === null) {
-              diag({
-                ruleId: "LAY_HEAD_CLEAR",
-                severity: "warning",
-                sceneIndex: scene.index,
-                shotOrder: shot.order,
-                message:
-                  "Vật treo/dựng của nền (đèn, khung ảnh…) đè lên đầu người mà không dịch ngang nào tránh được — tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
-                owner: "asset",
-              });
-            }
-          }
-        }
-        // RULE (V4 scene 8, 22/11/2026: a phone "lying face down beside the plate, ~0.8 of its width" stood 87% of the
-        // frame tall over the plate): things keep their real size against each other. An item sized in its words against
-        // another item of the shot ("dài ~0,8 đường kính đĩa") is scaled to that; and no item stands taller than
-        // ITEM_MAX_HEIGHT of the frame (a person, words, a picture filling the frame are not items).
-        {
-          // (A screen or a page to read, and what a point-of-view shot holds up, may fill the frame: not capped.)
-          const items = cutouts.filter(
-            ({ asset, media }) =>
-              !media.text &&
-              !isCharacter(asset) &&
-              tagOf(asset)?.role !== "expressive" &&
-              !tagOf(asset)?.onFace &&
-              !readableAsset(asset) &&
-              shot.angle !== "pov",
-          );
-          const nouns = items.map(({ asset }) => ({
-            id: asset.id,
-            noun: itemNoun(asset.description),
-          }));
-          for (const { asset } of items) {
-            const b = boxOfAsset(asset);
-            if (!b) continue;
-            let next = b;
-            const against = sizeAgainst(
-              asset.placement ?? "",
-              nouns.filter((n) => n.id !== asset.id),
-            );
-            const ref = against
-              ? boxOfAsset(items.find((i) => i.asset.id === against.id)!.asset)
-              : undefined;
-            if (against && ref) {
-              const want =
-                against.ratio * longestSide(ref, canvas.width, canvas.height);
-              const have = longestSide(next, canvas.width, canvas.height);
-              if (have > want * 1.15) next = scaleBox(next, want / have);
-            }
-            if (next.height > ITEM_MAX_HEIGHT)
-              next = scaleBox(next, ITEM_MAX_HEIGHT / next.height);
-            if (next !== b) {
-              shotBoxes.set(asset.id, next);
-              fixedHere(
-                "LAY_ITEM_SIZE",
-                `Đồ vật về đúng cỡ (${Math.round(b.height * 100)}% → ${Math.round(next.height * 100)}% khung${against ? `, ~${against.ratio} lần vật cạnh nó theo lời` : ""}): ${asset.description.slice(0, 50)}`,
-              );
-            }
-          }
-        }
-        // A box the AI's review (or a person) set for a picture in this shot: it wins over every rule above.
-        for (const { asset } of cutouts) {
-          const box = boxByEdit.get(`${scene.index}/${shot.order}/${asset.id}`);
-          if (box) {
-            shotBoxes.set(asset.id, box);
-            fixedHere(
-              "LAY_REVIEW_BOX",
-              `Khung đặt theo lần xem lại của AI: ${asset.description.slice(0, 50)}`,
-            );
-          }
-        }
-        // RULE: a mark drawn ON a face (blush, sweat, anger veins, embarrassed lines) sits on the face of the
-        // person feeling it, sized to the face — never big in the middle of the frame like an illustration.
-        const host = presenter ?? people[0];
-        const hostBox = host ? boxOfAsset(host.asset) : undefined;
-        if (host && hostBox) {
-          const framing = tagOf(host.asset)?.framing;
-          const [faceY, faceW] =
-            framing === "closeup"
-              ? [0.5, 0.8]
-              : framing === "bust"
-                ? [0.3, 0.62]
-                : [0.13, 0.5];
-          for (const mark of faceMarks) {
-            const width = hostBox.width * faceW;
-            const height =
-              (width * canvas.width * mark.media.height) /
-              (Math.max(1, mark.media.width) * canvas.height);
-            const cx = hostBox.left + hostBox.width / 2;
-            const cy = hostBox.top + hostBox.height * faceY;
-            shotBoxes.set(mark.asset.id, {
-              left: r3(cx - width / 2),
-              top: r3(cy - height / 2),
-              width: r3(width),
-              height: r3(height),
-            });
-            fixedHere(
-              "LAY_FACE_MARK",
-              `Dán biểu cảm lên mặt: ${mark.asset.description.slice(0, 50)}`,
-            );
-          }
-        }
-        // RULE: a list (lines sharing a left edge, one under another, with the icons in their rows) is the content
-        // of its shot: when it's small in a frame with room ("3 item minh họa quá nhỏ trong khi màn hình còn trống
-        // nhiều"), the whole block grows together — one scale, its column kept — to fill the free side, centred
-        // in height between the title band and the subtitles.
-        {
-          // A line's box is as wide as its words (kept on its left edge): words centred in a wider box sit far from
-          // their icon, and the block's real width decides how much it can grow.
-          const lineItems = cutouts
-            .filter(({ media }) => media.text)
-            .map(({ asset, media }) => {
-              const box = boxOfAsset(asset);
-              return {
-                asset,
-                box: box
-                  ? {
-                      ...box,
-                      width: Math.min(box.width, widthFor(media, box.height)),
-                    }
-                  : undefined,
-              };
-            })
-            .filter((x): x is { asset: RequiredAsset; box: AssetBox } =>
-              Boolean(x.box),
-            );
-          const column = lineItems.filter((a) =>
-            lineItems.some(
-              (b) =>
-                b !== a &&
-                Math.abs(b.box.left - a.box.left) <= 0.03 &&
-                Math.abs(b.box.top - a.box.top) >= a.box.height * 0.6,
-            ),
-          );
-          if (column.length >= 2) {
-            const rows = column.map(({ box }) => box);
-            const icons = cutouts
-              .filter(({ asset, media }) => !media.text && !isCharacter(asset))
-              .map(({ asset }) => ({ asset, box: boxOfAsset(asset) }))
-              .filter((x): x is { asset: RequiredAsset; box: AssetBox } => {
-                if (!x.box) return false;
-                const mid = x.box.top + x.box.height / 2;
-                return rows.some(
-                  (r) => mid >= r.top && mid <= r.top + r.height,
-                );
-              });
-            const members = [...column, ...icons];
-            const left = Math.min(...members.map((m) => m.box.left));
-            const top = Math.min(...members.map((m) => m.box.top));
-            const right = Math.max(
-              ...members.map((m) => m.box.left + m.box.width),
-            );
-            const bottom = Math.max(
-              ...members.map((m) => m.box.top + m.box.height),
-            );
-            const personBox = presenter
-              ? boxOfAsset(presenter.asset)
-              : undefined;
-            const onLeft =
-              !personBox ||
-              personBox.left + personBox.width / 2 > (left + right) / 2;
-            const freeLeft = onLeft
-              ? 0.06
-              : personBox!.left + personBox!.width + 0.04;
-            const freeRight = onLeft
-              ? personBox
-                ? personBox.left - 0.04
-                : 0.94
-              : 0.94;
-            const band = { top: 0.1, bottom: 0.8 };
-            const scale = Math.min(
-              LIST_MAX_GROW,
-              (freeRight - freeLeft) / (right - left),
-              ((band.bottom - band.top) * 0.85) / (bottom - top),
-            );
-            {
-              // Too small for its frame: grows and centres in the free side; otherwise it stays where it was laid
-              // (its lines still trimmed to their words).
-              const grows = scale > 1.15;
-              const k = grows ? scale : 1;
-              const newH = (bottom - top) * k;
-              const newTop = grows
-                ? band.top + (band.bottom - band.top - newH) / 2
-                : top;
-              const newLeft = grows
-                ? freeLeft +
-                  Math.max(0, (freeRight - freeLeft - (right - left) * k) / 2)
-                : left;
-              for (const m of members) {
-                shotBoxes.set(m.asset.id, {
-                  left: r3(newLeft + (m.box.left - left) * k),
-                  top: r3(newTop + (m.box.top - top) * k),
-                  width: r3(m.box.width * k),
-                  height: r3(m.box.height * k),
-                });
-              }
-              if (grows)
-                fixedHere(
-                  "LAY_LIST_FILLS",
-                  `Danh sách ${column.length} dòng phóng ×${k.toFixed(1)} cho lấp phía trống.`,
-                );
-            }
-          }
-        }
-        // RULE: a new prominent picture in a shot that continues the frame takes the place of what left, big
-        // (≥ 40% of the frame's height) — not a small thing squeezed beside the presenter.
-        if (freedRegion) {
-          const region: AssetBox = freedRegion;
-          for (const hero of heroes.filter(
-            ({ asset }) => !continuedIds.has(asset.id),
-          )) {
-            const height = Math.min(0.8, Math.max(0.42, region.height));
-            let width = widthFor(hero.media, height);
-            const maxWidth = Math.max(0.2, region.width + 0.1);
-            const scale = width > maxWidth ? maxWidth / width : 1;
-            width *= scale;
-            const h = height * scale;
-            const cx = Math.min(
-              0.94 - width / 2,
-              Math.max(0.06 + width / 2, region.left + region.width / 2),
-            );
-            const cy = Math.min(
-              0.8 - h / 2,
-              Math.max(0.08 + h / 2, region.top + region.height / 2),
-            );
-            shotBoxes.set(hero.asset.id, {
-              left: r3(cx - width / 2),
-              top: r3(cy - h / 2),
-              width: r3(width),
-              height: r3(h),
-            });
-            fixedHere(
-              "LAY_HERO_TAKES_STAGE",
-              `Hình nổi bật mới chiếm chỗ các hình vừa rời khung: ${hero.asset.description.slice(0, 50)}`,
-            );
-          }
-        }
-      }
+      // The house rules on the boxes (stage B, shot-layout/house-rules.ts).
+      await applyHouseRules({
+        boxByEdit,
+        canvas,
+        carried,
+        continuedIds,
+        cutouts,
+        diag,
+        fixedHere,
+        freedRegion,
+        isCharacter,
+        isPresenter,
+        lastBackgroundPath,
+        loweredForHead,
+        pinnedLayer,
+        readableAsset,
+        scene,
+        screenBox,
+        shot,
+        shotBoxes,
+        shownText,
+        spokenAt,
+        tagOf,
+      });
       const placedBases: ClipTransform[] = [];
+      ledger.watch(
+        "placed",
+        () =>
+          new Map(
+            cutouts.flatMap(({ asset, media }, i) => {
+              const b = placedBases[i];
+              if (!b) return [];
+              const e = halfExtents(b, media, canvas);
+              return [[asset.id, { x: (b.x + 1) / 2, y: (b.y + 1) / 2, size: e.hh }] as const];
+            }),
+          ),
+      );
       const pinned: boolean[] = [];
       const grounded: boolean[] = [];
       /** Text already shown in an earlier shot of the scene: same place and size, no second entrance. */
@@ -4618,7 +4918,16 @@ export async function buildImagePlan(
               ? normalizedWords(asset.text)
               : quotedText(asset.description)
             : null;
-        const shown = words ? shownText.get(words) : undefined;
+        // Words already on screen keep their place — unless this shot has a box edit for them NEWER than the one
+        // their place came from (V4 s17, 27/11/2026: an AI fix moving "SỚM" off "NHIỀU" was ignored in every shot
+        // after the first, because held words never looked at the edits).
+        const textRank = editRank.get(`${scene.index}/${shot.order}/${asset.id}`);
+        const shown =
+          words &&
+          (textRank === undefined ||
+            textRank < (shownTextRank.get(words) ?? -1))
+            ? shownText.get(words)
+            : undefined;
         if (shown) {
           placedBases.push(shown);
           pinned.push(true);
@@ -4626,12 +4935,19 @@ export async function buildImagePlan(
           held.push(true);
           continue;
         }
-        // Carried on (a push-in on the same picture): exactly where the shot before laid it out.
+        // Carried on (a push-in on the same picture): exactly where the shot before laid it out — unless this shot has
+        // a box edit NEWER than the one the shot before used (V4 s17/3, 26/11/2026: a strike line kept shot 2's box over
+        // shot 3's own edit). An older edit of this shot gives way: one picture never jumps at a cut, the newest wins.
+        const ownRank = editRank.get(`${scene.index}/${shot.order}/${asset.id}`);
+        const rankBefore = laidEditRank.get(asset.id) ?? -1;
         const kept =
-          (carried || continuedIds.has(asset.id)) && !media.text
+          (carried || continuedIds.has(asset.id)) &&
+          !media.text &&
+          (ownRank === undefined || ownRank < rankBefore)
             ? laidBases.get(asset.id)
             : undefined;
         if (kept) {
+          keptRank.set(asset.id, rankBefore);
           placedBases.push(kept);
           pinned.push(true);
           grounded.push(false);
@@ -4705,8 +5021,11 @@ export async function buildImagePlan(
                 Math.min(PRESENTER_FULL_HEIGHT, sharpest),
               )
             : MIN_FIGURE_HEIGHT;
+        // (Only a person placed by words: a box — the AI's, an edit's, the thumbnail's, or one the house rules above set —
+        // already decided the size; growing it again here undid their caps and pushed heads into the words: 28/11 audit.)
         if (
           character &&
+          !boxed &&
           placement.axis === "height" &&
           placement.size < minHeight
         ) {
@@ -4738,12 +5057,12 @@ export async function buildImagePlan(
         );
         // A sprite fills its box with its typical drawing, not with the shared box of all its frames (one frame
         // reaching out — sweat drops, a raised arm — would leave the body small in the box).
-        if (boxed && media.subjectShare && media.subjectShare < 0.95) {
+        if (boxed && spriteBoxGrow(media.subjectShare) > 1) {
           base = {
             ...base,
             scale:
               Math.round(
-                base.scale * Math.min(1.25, 1 / media.subjectShare) * 10000,
+                base.scale * spriteBoxGrow(media.subjectShare) * 10000,
               ) / 10000,
           };
         }
@@ -4761,13 +5080,22 @@ export async function buildImagePlan(
         // EXCEPT a hand or an arm: its sleeve is cut by the picture's edge, and nothing in a frame hides that end the
         // way a desk hides a waist — so each side the picture cuts goes on the frame's edge, wherever the box was drawn.
         // (…and the edge its words say it comes in from: the cut end is there even when the pixels don't show it.)
+        // (…and any other thing whose words say it comes from a frame edge — a shaft of light "từ trên xuống" — cut by that
+        // edge the same way: V4 s21/2, 27/11/2026.)
+        const namedEdges =
+          asset.layer === "cutout" && !isCharacter(asset) && !isLimbDescription(asset.description)
+            ? namedEntryEdges(`${asset.description} ${asset.placement ?? ""}`)
+            : undefined;
+        const comesFromEdge = Boolean(
+          namedEdges && (namedEdges.top || namedEdges.bottom || namedEdges.left || namedEdges.right),
+        );
         const limbCut =
-          asset.layer === "cutout" && isLimbDescription(asset.description)
+          asset.layer === "cutout" && (isLimbDescription(asset.description) || comesFromEdge)
             ? (() => {
                 const named = namedEntryEdges(
                   `${asset.description} ${asset.placement ?? ""}`,
                 );
-                const seen = media.cut;
+                const seen = comesFromEdge ? undefined : media.cut;
                 return {
                   top: Boolean(seen?.top) || named.top,
                   bottom: Boolean(seen?.bottom) || named.bottom,
@@ -4802,8 +5130,26 @@ export async function buildImagePlan(
         // On the frame's bottom edge: a picture cut at its bottom whose box reaches the edge, or any picture the plan
         // put on the edge (V3 20/11: POV hands with a phone, drawn with a margin under the sleeves, stopped 3% short of
         // the edge and floated — the check called them a prop blown up).
+        // RULE (V4 s12/2, 28/11/2026, user: "tại sao nhân vật này lại bị xén đi nhiều vậy?"): a person cut flat at the
+        // bottom (chest, waist) has nothing in the frame to hide that cut unless they sit behind the backdrop's desk — so the
+        // cut goes on the frame's bottom edge even when the AI's box stopped short of it (the bust floated with the room
+        // showing under the cut).
+        const hiddenCut =
+          placing.rests.get(asset.id)?.behind === true ||
+          /\bsau\s+(?:bàn|quầy|mâm|vô\s+lăng)/iu.test(`${asset.placement ?? ""} ${asset.description}`);
+        const bustToEdge = bust && character && !touches.bottom && !hiddenCut;
+        if (bustToEdge)
+          diag({
+            ruleId: "LAY_BUST_ON_EDGE",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Người cắt ngang thân ở đáy ảnh mà khung không chạm đáy khung hình — đã dán đường cắt vào đáy khung: ${asset.description.slice(0, 50)}`,
+            owner: "builder",
+            autoFixed: true,
+          });
         const onBottomEdge = bust
-          ? touches.bottom
+          ? touches.bottom || bustToEdge
           : Boolean(planBox) && touches.bottom;
         // Resting on what the box's bottom says (a desk top, the floor) — also after a size floor made it bigger.
         if (boxed?.bottom != null && !onBottomEdge) {
@@ -4930,6 +5276,9 @@ export async function buildImagePlan(
         const box = halfExtents(base, media, canvas);
         grounded.push(bust || (character && base.y + box.hh >= 0.9));
       }
+      // (Changes made while placing by the boxes — height floors, edge snapping, sprite growth — have no rule name of
+      // their own: put on this step.)
+      ledger.mark("đặt theo khung (bước C)");
       const bases = avoidOverlap(
         cutouts.map(({ asset, media }, i) => ({
           base: placedBases[i]!,
@@ -4940,7 +5289,80 @@ export async function buildImagePlan(
         })),
         canvas,
       );
-      // A list ("dòng 1, dòng 2…" with icons beside its lines): one tidy column.
+      ledger.mark("avoidOverlap");
+      // Which pictures belong to another (a mark on a face, a cross on its paper, a bubble by its speaker), read now that
+      // every picture has its place — the end of the shot puts each back by its host if the host moved
+      // (`shot-layout/relations.ts`).
+      const boxNow = (base: ClipTransform, media: Media): AssetBox => {
+        const e = halfExtents(base, media, canvas);
+        return { left: (base.x - e.hw + 1) / 2, top: (base.y - e.hh + 1) / 2, width: e.hw, height: e.hh };
+      };
+      const placedThen = new Map(
+        cutouts.flatMap(({ asset, media }, i) => (bases[i] && !media.text ? [[asset.id, boxNow(bases[i]!, media)] as const] : [])),
+      );
+      const relations: Relation[] = [];
+      {
+        const pictures = cutouts.filter(({ media }) => !media.text);
+        const people = pictures.filter(({ asset }) => isCharacter(asset));
+        const things = pictures.filter(
+          ({ asset }) => !isCharacter(asset) && !isMarkDescription(asset.description) && !tagOf(asset)?.relational && !tagOf(asset)?.bubble && !tagOf(asset)?.onFace,
+        );
+        const nearest = (box: AssetBox, among: typeof pictures) =>
+          among
+            .map((c) => ({ c, box: placedThen.get(c.asset.id) }))
+            .filter((x): x is { c: (typeof pictures)[number]; box: AssetBox } => Boolean(x.box))
+            .sort((a, b) => Math.abs(a.box.left + a.box.width / 2 - (box.left + box.width / 2)) - Math.abs(b.box.left + b.box.width / 2 - (box.left + box.width / 2)))[0];
+        // What the layout AI said belongs to what comes first (giai đoạn 7); the guesses below are for the rest.
+        const inShot = new Set(pictures.map(({ asset }) => asset.id));
+        const said = new Set<string>();
+        for (const r of placing.relations.get(`${scene.index}/${shot.order}`) ?? []) {
+          if (r.kind === "labelOf" || !inShot.has(r.dependent) || !inShot.has(r.host)) continue;
+          relations.push({ kind: r.kind, dependent: r.dependent, host: r.host });
+          said.add(r.dependent);
+        }
+        for (const { asset } of pictures) {
+          const box = placedThen.get(asset.id);
+          if (!box || isCharacter(asset) || said.has(asset.id)) continue;
+          const tag = tagOf(asset);
+          if (tag?.onFace) {
+            const host = nearest(box, people);
+            if (host) relations.push({ kind: "faceMarkOf", dependent: asset.id, host: host.c.asset.id });
+          } else if (tag?.bubble && tag.role !== "expressive") {
+            const host = nearest(box, people);
+            if (host) relations.push({ kind: "bubbleOf", dependent: asset.id, host: host.c.asset.id });
+          } else if (isMarkDescription(asset.description) || tag?.relational) {
+            const best = things
+              .map((c) => ({ c, cover: placedThen.get(c.asset.id) ? coverage(box, placedThen.get(c.asset.id)!) : 0 }))
+              .sort((a, b) => b.cover - a.cover)[0];
+            if (best && best.cover >= 0.3) relations.push({ kind: "markOn", dependent: asset.id, host: best.c.asset.id });
+          }
+        }
+      }
+      // The ledger reads the layers where they are now (as shares of the frame), and later where they were laid.
+      const shareOf = (base: ClipTransform, media: Media) => {
+        const e = halfExtents(base, media, canvas);
+        return { x: (base.x + 1) / 2, y: (base.y + 1) / 2, size: e.hh };
+      };
+      ledger.watch(
+        "base",
+        () => new Map(cutouts.flatMap(({ asset, media }, i) => (bases[i] ? [[asset.id, shareOf(bases[i]!, media)] as const] : []))),
+      );
+      ledger.watch(
+        "laid",
+        () =>
+          new Map(
+            [...shotLayers].flatMap(([key, layer]) => {
+              const at = /-c(\d+)$/.exec(key);
+              const owner = at ? cutouts[Number(at[1]) - 1] : undefined;
+              if (!owner) return [];
+              return [[owner.asset.id, { ...shareOf(layer.base, layer.media), flip: layer.clips[0]?.clip.flip?.horizontal === true }] as const];
+            }),
+          ),
+      );
+      ledger.watch(
+        "text",
+        () => new Map([...shotTexts].map(([key, t]) => [`chữ ${key}`, { x: (t.base.x + 1) / 2, y: (t.base.y + 1) / 2, size: t.base.scale || 1 }])),
+      );
       const {
         lines: listLines,
         pageOf,
@@ -4967,7 +5389,13 @@ export async function buildImagePlan(
       const nodes = cutouts
         .map((c, i) => ({ c, i }))
         .filter(({ c }) => !c.media.text && isPortrait(c.asset));
-      if (nodes.length >= 2 && nodes.length <= 3) {
+      // (Not when a node or the connector was placed by an edit or from the scene thumbnail: the shot keeps that layout —
+      // giai đoạn 4.)
+      if (
+        nodes.length >= 2 &&
+        nodes.length <= 3 &&
+        !cutouts.some(({ asset, media }) => !media.text && pinnedLayer(scene.index, shot.order, asset))
+      ) {
         const who = (a: RequiredAsset) =>
           mainNameOf(a.description) ??
           (isUnknownPortrait(a) ? "?" : a.description);
@@ -5046,9 +5474,7 @@ export async function buildImagePlan(
       if (
         speakerAt >= 0 &&
         !held[speakerAt] &&
-        !cutouts.some(({ asset }) =>
-          boxByEdit.has(`${scene.index}/${shot.order}/${asset.id}`),
-        )
+        !cutouts.some(({ asset }) => pinnedLayer(scene.index, shot.order, asset))
       ) {
         const who = mainNameOf(cutouts[speakerAt]!.asset.description) ?? "?";
         const key = `${who}|${shot.shotSize}`;
@@ -5081,9 +5507,16 @@ export async function buildImagePlan(
       // A shot whose pictures the AI's review (or a person) boxed is laid out: its people are not rescaled, put on one
       // floor line or spread again — V4 23/11: the review moved Linh and her mother onto the sofa and this rule put
       // them back where they were, so the same error stayed in the video after "fixing" it.
-      const editedHere = cutouts.some(({ asset }) =>
-        boxByEdit.has(`${scene.index}/${shot.order}/${asset.id}`),
-      );
+      // (…nor a shot laid out from its scene thumbnail; nor people standing beside people sitting — one height for all
+      // made the seated presenter as tall as the lawyer standing by him, undoing GEO_PEOPLE_SCALE: 28/11 audit.)
+      const postureWords = (a: RequiredAsset) => `${a.description} ${a.placement ?? ""}`.normalize("NFC");
+      const hasWord = (text: string, word: string) => new RegExp(`(?<!\\p{L})${word}(?!\\p{L})`, "iu").test(text);
+      const charactersHere = cutouts.filter(({ asset, media }) => !media.text && isCharacter(asset));
+      const mixedPosture =
+        charactersHere.some(({ asset }) => hasWord(postureWords(asset), "đứng")) &&
+        charactersHere.some(({ asset }) => hasWord(postureWords(asset), "ngồi"));
+      const editedHere =
+        mixedPosture || cutouts.some(({ asset }) => pinnedLayer(scene.index, shot.order, asset));
       const figures = cutouts
         .map((_, i) => i)
         .filter((i) => {
@@ -5462,7 +5895,17 @@ export async function buildImagePlan(
               ? normalizedWords(asset.text)
               : quotedText(asset.description)
             : null;
-        if (words) shownText.set(words, bases[i]!);
+        if (words) {
+          if (!shownText.has(words) || editRank.has(`${scene.index}/${shot.order}/${asset.id}`))
+            shownTextRank.set(
+              words,
+              Math.max(
+                shownTextRank.get(words) ?? -1,
+                editRank.get(`${scene.index}/${shot.order}/${asset.id}`) ?? -1,
+              ),
+            );
+          shownText.set(words, bases[i]!);
+        }
       });
       // When each comes on: all at the cut, or — built up — the main subject (the
       // largest) at the cut so the frame is never empty, the rest one after
@@ -5506,6 +5949,15 @@ export async function buildImagePlan(
           phrase && spokenAt
             ? spokenAt(phrase, shotFrom, shotFrom + durationMs)
             : null;
+        // Said just before this shot (the cut came a little after its words): on at the cut, not spread over the
+        // shot's first 60% as if never said (V4 s11/2, 27/11/2026: the heading came on a sentence late).
+        if (
+          at === null &&
+          phrase &&
+          spokenAt &&
+          spokenAt(phrase, Math.max(0, shotFrom - 6000), shotFrom) !== null
+        )
+          return min;
         // …but long enough before the cut to be read (a label said on the shot's last word came and went in 0.3 s).
         return at === null
           ? null
@@ -5516,13 +5968,24 @@ export async function buildImagePlan(
               ),
             );
       };
+      // RULE (V25 26/11/2026, user: "item cần xuất hiện khớp với lời đọc"): each picture comes on at the words that
+      // call it — the `cue` the tagging AI copied from the narration ("tình yêu" for a heart icon) — before any guess
+      // from its description's words, which the voice seldom says as written.
+      const cueAt = (asset: RequiredAsset) => {
+        const cue = tagOf(asset)?.cue?.trim();
+        return cue ? saidAt(cue) : null;
+      };
       const spoken = cutouts.map(({ asset }) =>
-        asset.type === "graphic"
-          ? saidAt(
-              asset.text?.split(/\r?\n/)[0] ??
-                quotedText(asset.description) ??
-                undefined,
-            )
+        isCharacter(asset)
+          ? null
+          : (cueAt(asset) ?? spokenFallback(asset)),
+      );
+      function spokenFallback(asset: RequiredAsset): number | null {
+        return asset.type === "graphic"
+          ? (wordPhrases(asset.text ?? "")
+              .map((p) => saidAt(p))
+              .find((at) => at !== null) ??
+              saidAt(quotedText(asset.description) ?? undefined))
           : // Set beside a line ("bên phải dòng “Mấy người”"): comes with that line's words, shown or not.
             (saidAt(quotedText(asset.placement ?? "") ?? undefined) ??
             // …or the words its description quotes (an eye "ý 'ai cũng xem được'" comes with them).
@@ -5531,27 +5994,90 @@ export async function buildImagePlan(
               subjectWords(asset.description.replace(SPRITE_PREFIX, ""))
                 .slice(0, 3)
                 .join(" "),
-            )),
-      );
+            ));
+      }
       // An icon is never what keeps the frame from being empty (the picture behind does): it pops on
       // when its words are said, like any other item.
       if (
         main >= 0 &&
         !isCharacter(cutouts[main]!.asset) &&
-        iconLike(cutouts[main]!) &&
+        (iconLike(cutouts[main]!) ||
+          // …and so does any picture illustrating the words, over a backdrop that keeps the frame from being empty
+          // (V25: half the items were standing there from the cut, no entrance, before the voice named them).
+          (lastBackgroundPath !== null && cueAt(cutouts[main]!.asset) !== null)) &&
         spoken[main] !== null
-      )
+      ) {
         anchor = -1;
+        if (!iconLike(cutouts[main]!))
+          fixedHere(
+            "MOT_ITEM_ON_CUE",
+            `Item vào khi lời đọc "${tagOf(cutouts[main]!.asset)?.cue ?? ""}", có hiệu ứng (không đứng sẵn từ cú cắt): ${cutouts[main]!.asset.description.slice(0, 50)}`,
+          );
+      }
       // With no subject, the first line is there from the cut only in a shot of words — a drawn
       // picture (an icon over a full-frame page) still waits for its words.
       if (main < 0 && !cutouts[0]?.media.text && spoken[0] !== null)
         anchor = -1;
+      // RULE (V4 s11/2, s30/1, 27/11/2026: a second of bare paper after the cut, then the title and pictures; "item xuất
+      // hiện chậm quá"): with no person on screen the frame is never empty for long — whatever the voice calls FIRST comes
+      // on within HERO_WAIT_MS of the cut, even when its words are said later; the rest follow their words.
+      if (
+        !carried &&
+        continuedIds.size === 0 &&
+        !cutouts.some(({ asset }) => isCharacter(asset))
+      ) {
+        const early = cutouts
+          .map((_, i) => i)
+          .filter((i) => spoken[i] !== null)
+          .sort((a, b) => spoken[a]! - spoken[b]!)[0];
+        if (early !== undefined && spoken[early]! > lead + HERO_WAIT_MS) {
+          spoken[early] = lead + HERO_WAIT_MS;
+          diag({
+            ruleId: "MOT_FIRST_ON_CUT",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: "Shot không có người: hình/chữ được gọi đầu tiên vào ngay sau cú cắt, không chờ lời đọc nói tới.",
+            owner: "builder",
+            autoFixed: true,
+          });
+        }
+      }
+      // RULE (V4 27/11/2026, user: "item cần xuất hiện luôn vì đó là item chính chứ không phải item minh họa cho câu
+      // nói" — a close shot of the fruit basket and the plate of peels: the table alone after the cut, then the things
+      // came on with words that weren't about them): in a shot with no person, the things set in the place and the
+      // picture that IS the shot (its largest, SUBJECT_AREA of the frame or more) are there from the cut.
+      const noPerson = !cutouts.some(({ asset }) => isCharacter(asset));
+      const subjectOfShot = (i: number) => {
+        const { asset, media } = cutouts[i]!;
+        const tag = tagOf(asset);
+        return (
+          noPerson &&
+          !carried &&
+          !media.text &&
+          asset.type !== "graphic" &&
+          !tag?.enters &&
+          !tag?.emerges &&
+          // (Set in the place by its words — on the table, in a hand — not merely placed relative to something: a red X
+          // crossing a picture out is an action that comes with its words.)
+          !ILLUSTRATION_ROLES.has(tag?.role ?? "") &&
+          (isSetPieceText(asset.placement ?? "") || (i === main && area(i) >= SUBJECT_AREA))
+        );
+      };
+      const subjects = cutouts.map((_, i) => i).filter(subjectOfShot);
+      if (subjects.includes(main)) anchor = main;
+      if (subjects.length > 0)
+        fixedHere(
+          "MOT_SUBJECT_ON_CUT",
+          `Shot không có người: chủ thể của shot có mặt từ cú cắt, không chờ lời — ${subjects.map((i) => cutouts[i]!.asset.description.slice(0, 30)).join("; ")}`,
+        );
       // RULE: a thing set in the place (resting on a surface or held — a laptop on the desk, a phone in a hand)
       // that doesn't walk in and isn't named by the voice is there from the cut, like the room around it: it
       // never fades in half-way through a shot.
       const setPiece = (i: number) => {
         const { asset } = cutouts[i]!;
         const tag = tagOf(asset);
+        if (subjects.includes(i)) return true;
         return (
           asset.type !== "graphic" &&
           !isCharacter(asset) &&
@@ -5593,7 +6119,33 @@ export async function buildImagePlan(
       for (const [icon, line] of iconLine)
         if (!held[icon])
           listAt.set(icon, Math.min(durationMs - 300, listAt.get(line)! + 80));
-      const appearAt = (i: number) => listAt.get(i) ?? firstAppear(i);
+      const plainAppear = (i: number) => listAt.get(i) ?? firstAppear(i);
+      // RULE (V4 s21/1, 27/11/2026: the X over the stars was up from the cut, before the stars it crosses out): a mark laid
+      // over another picture (an X, a strike, a circle) comes on MARK_AFTER_MS after that picture is fully on.
+      const markOver = new Map<number, number>();
+      cutouts.forEach(({ asset, media }, i) => {
+        const tag = tagOf(asset);
+        if (media.text || isCharacter(asset) || !tag?.relational || tag.role !== "symbol") return;
+        const me = halfExtents(bases[i]!, media, canvas);
+        const target = cutouts.findIndex(({ asset: other, media: om }, j) => {
+          if (j === i || om.text || isCharacter(other) || tagOf(other)?.relational) return false;
+          const o = halfExtents(bases[j]!, om, canvas);
+          return (
+            Math.abs(bases[i]!.x - bases[j]!.x) < me.hw + o.hw &&
+            Math.abs(bases[i]!.y - bases[j]!.y) < me.hh + o.hh
+          );
+        });
+        if (target >= 0) markOver.set(i, target);
+      });
+      const appearAt = (i: number): number => {
+        const own = plainAppear(i);
+        const target = markOver.get(i);
+        if (target === undefined) return own;
+        return Math.min(
+          Math.max(0, durationMs - MIN_ON_SCREEN_MS / 2),
+          Math.max(own, plainAppear(target) + ENTRANCE_MAX_MS + MARK_AFTER_MS),
+        );
+      };
       // A list's page leaves when the next page's first line comes on.
       const leavesAt = (i: number) => {
         // Carried on until the new prominent picture arrives: they leave as it comes on.
@@ -5770,7 +6322,8 @@ export async function buildImagePlan(
             ),
             style: {
               size,
-              bold: true,
+              // A heavy face is not bolded again (V4 27/11/2026: a fake-bold Coiny under a thick outline read as a smudge).
+              bold: !HEAVY_FACE.test(face.name),
               font: face,
               // On a plate: dark words on paper, whatever is behind.
               // (No paper plate: the title's outline keeps it readable on any picture.)
@@ -5778,7 +6331,14 @@ export async function buildImagePlan(
             },
             maxWidth,
             align: listLines.has(i) ? "left" : media.text.align,
-            origin: { sceneIndex: scene.index, shotOrder: shot.order },
+            // Which of the scene's pictures these words are: the review moves words by boxing that picture.
+            origin: {
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              ...(scene.requiredAssets.indexOf(asset) >= 0
+                ? { assetIndex: scene.requiredAssets.indexOf(asset) }
+                : {}),
+            },
           });
           if (textIntro) {
             freshTexts.add(texts.at(-1)!);
@@ -6312,1087 +6872,46 @@ export async function buildImagePlan(
           );
         });
       }
-      // ---- the content zone: one tidy layout instead of each thing where its own note put it ----
-      // Left alone: anything placed against something particular, a list, what the last shot
-      // showed, a piece lined up on its subject, and big pictures that are the shot's backdrop.
-      if (main >= 0 && isCharacter(cutouts[main]!.asset) && !carried) {
-        const id = (suffix: string) =>
-          `s${scene.index}-${shot.order}-${suffix}`;
-        /** Placed next to another picture of this shot (named in its placement by two of its words). */
-        const nextToSibling = (i: number) => {
-          const placement = (
-            cutouts[i]!.asset.placement ?? ""
-          ).toLocaleLowerCase("vi");
-          return cutouts.some(({ asset, media }, j) => {
-            if (j === i || media.text || isCharacter(asset)) return false;
-            const words = subjectWords(
-              asset.description.replace(SPRITE_PREFIX, ""),
-            ).slice(0, 4);
-            return words
-              .slice(0, -1)
-              .some((word, k) => placement.includes(`${word} ${words[k + 1]}`));
-          });
-        };
-        const fixed = (i: number) =>
-          // Laid out by Claude by the house rules (a box): placed exactly there, not laid out again here.
-          Boolean(
-            shotBoxes.get(cutouts[i]!.asset.id) ?? screenBox(cutouts[i]!.asset),
-          ) ||
-          isCharacter(cutouts[i]!.asset) ||
-          // Shown in the shot before: words stay put; a picture joins this shot's layout (sizes even).
-          (held[i] &&
-            (Boolean(cutouts[i]!.media.text) || !iconLike(cutouts[i]!))) ||
-          // (Words set "under" or "beside" another picture follow the house layout — that picture moved too.)
-          (pinned[i] && !cutouts[i]!.media.text) ||
-          listLines.has(i) ||
-          iconLine.has(i) ||
-          aligned.has(i) ||
-          // (Words that would once have had a paper plate follow the house text layout: no plates now.)
-          (plated.has(i) && !cutouts[i]!.media.text) ||
-          isPhoto(cutouts[i]!.asset) ||
-          [...shotLayers.keys()].some((key) =>
-            key.startsWith(`${id(`c${i + 1}`)}b`),
-          ) ||
-          // Set against something particular — unless that's another picture of the shot
-          // ("cạnh địa cầu"): then the two are one group, laid out together.
-          (flag(cutouts[i]!.asset, "relational", () =>
-            RELATIONAL_PLACEMENT.test(cutouts[i]!.asset.placement ?? ""),
-          ) &&
-            !nextToSibling(i) &&
-            tagOf(cutouts[i]!.asset)?.role !== "symbol" &&
-            !(tagOf(cutouts[i]!.asset) && iconLike(cutouts[i]!))) ||
-          screenArea(bases[i]!, cutouts[i]!.media, canvas) > BACKDROP_AREA;
-        const pictures: {
-          layer: LaidLayer;
-          about: string;
-          tag?: ElementTag;
-        }[] = [];
-        const titles: {
-          text: NonNullable<ReturnType<typeof shotTexts.get>>;
-        }[] = [];
-        cutouts.forEach((_, i) => {
-          if (fixed(i)) return;
-          const layer = shotLayers.get(id(`c${i + 1}`));
-          const text = shotTexts.get(`c${i + 1}`);
-          if (layer)
-            pictures.push({
-              layer,
-              about: cutouts[i]!.asset.description,
-              tag: tagOf(cutouts[i]!.asset),
-            });
-          else if (text) titles.push({ text });
-        });
-        for (const [key, layer] of shotLayers) {
-          const k = /-k(\d+)$/.exec(key);
-          const sticker = k ? stickers[Number(k[1]) - 1] : undefined;
-          if (k && !besideStickers.has(Number(k[1]) - 1))
-            pictures.push({
-              layer,
-              about: sticker?.label ?? "",
-              tag: sticker ? tagging.elements.get(sticker.key) : undefined,
-            });
-        }
-        for (const [key, text] of shotTexts)
-          if (key.startsWith("t")) titles.push({ text });
-        // ---- the layout, by the house rules (learned from the user's own fixes in CapCut) ----
-        //  · no picture: the presenter centred, presenting, the words popping up;
-        //  · one hero picture: the presenter on one side (the side that has them facing into the
-        //    frame; else the right), the picture big in the other part, centred in its free area —
-        //    or, beside a centred presenter, balanced by their expressive graphics on the other side;
-        //  · two: the presenter centred, the two flanking them, same height;
-        //  · three or more: symmetric — split either side of a centred presenter, or a grid over the
-        //    free part beside one in a corner (a close bust, or one facing/pointing hard one way);
-        //  · expressive graphics (bubbles, ?/!, faces) round the head: one centred above it, two either
-        //    side, more on an arc;
-        //  · a symbol that goes with a line of words (⚠ by "LƯU Ý") sits right after the words;
-        //  · words: titles top-centre (over the content part in a split layout); one main block at a
-        //    time — a heading carried on from the shot before becomes a small tilted badge by the
-        //    head, a carried sentence goes;
-        //  · pictures fill their free area (no big empty spaces) and never overlap.
-        // A presenter cut at a side edge stays on it; one held by something else in the shot stays put.
-        const speakerMedia = cutouts[main]!.media;
-        const drawnCut =
-          speakerMedia.cut?.left || speakerMedia.cut?.right
-            ? 0
-            : await straightSideOf(speakerMedia);
-        const cutSide = speakerMedia.cut?.left
-          ? -1
-          : speakerMedia.cut?.right
-            ? 1
-            : drawnCut;
-        const isExpressive = (p: (typeof pictures)[number]) =>
-          p.tag
-            ? p.tag.role === "expressive"
-            : EXPRESSIVE.test(p.about) && !OTHERS_WORDS.test(p.about);
-        const isSymbol = (p: (typeof pictures)[number]) =>
-          p.tag ? p.tag.role === "symbol" : TEXT_SYMBOL.test(p.about);
-        const firstOn = (l: LaidLayer) => l.clips[0]?.from ?? 0;
-        // Only one symbol goes with the words; several are a set of pictures (laid out as heroes).
-        const symbols =
-          pictures.filter(isSymbol).length === 1
-            ? pictures.filter(isSymbol)
-            : [];
-        const expressive = pictures
-          .filter((p) => !symbols.includes(p) && isExpressive(p))
-          .map((p) => p.layer);
-        const heroes = pictures
-          .filter((p) => !symbols.includes(p) && !isExpressive(p))
-          .map((p) => p.layer)
-          .sort((a, b) => firstOn(a) - firstOn(b));
-        // One sign and one short heading with nothing else to show (⚠ with "LƯU Ý"): the sign is the
-        // picture — big, on the free side — and the heading sits just over the presenter's head.
-        const wordsOf = (text: string) =>
-          text.replace(/\s+/g, " ").trim().split(" ").length;
-        const headingOverHead =
-          symbols.length === 1 &&
-          heroes.length === 0 &&
-          expressive.length === 0 &&
-          titles.length === 1 &&
-          wordsOf(titles[0]!.text.clip.text) <= SHORT_TITLE_WORDS;
-        if (headingOverHead) {
-          heroes.push(symbols.splice(0)[0]!.layer);
-          fixedHere(
-            "LAY_SIGN_HERO",
-            "Ký hiệu đi một mình với tiêu đề ngắn: ký hiệu to ở phía trống, tiêu đề trên đầu người dẫn.",
-          );
-        }
-        // A presenter filling one side (a close-up at an edge) with no picture beside them: their
-        // thought/feeling graphics fill the free side instead of sitting small by the head.
-        // (Otherwise — even beside a presenter at a side — they arc round the head.)
-        if (
-          heroes.length === 0 &&
-          expressive.length > 0 &&
-          tagOf(cutouts[main]!.asset)?.framing === "closeup"
-        ) {
-          heroes.push(...expressive.splice(0));
-        }
-        const otherFixed = cutouts.some(
-          (c, i) =>
-            i !== main && !c.media.text && !isCharacter(c.asset) && fixed(i),
-        );
-        /** Where each picture is really drawn inside its file: sizes and centres go by the drawing, not the file. */
-        const drawnOf = new Map<
-          LaidLayer,
-          { left: number; right: number; top: number; bottom: number }
-        >();
-        for (const p of pictures)
-          drawnOf.set(p.layer, await drawnBoxOf(p.layer.media));
-        const tails = new Map<LaidLayer, -1 | 0 | 1>();
-        for (const layer of expressive)
-          tails.set(
-            layer,
-            await tailSide(
-              layer.media.paths[0]!,
-              layer.media.width,
-              layer.media.height,
-            ),
-          );
-        // Beside a centred presenter, the expressive side is the one their tail points from:
-        // a tail pointing left sits right of the presenter (and the hero picture takes the left).
-        const firstTail =
-          expressive.map((l) => tails.get(l) ?? 0).find((t) => t !== 0) ?? 0;
-        const expressiveSide: -1 | 1 =
-          firstTail > 0 ? -1 : firstTail < 0 ? 1 : -1;
-        const tagged = tagOf(cutouts[main]!.asset)?.facing;
-        const facing = tagged
-          ? tagged === "left"
-            ? -1
-            : tagged === "right"
-              ? 1
-              : 0
-          : await facingOf(speakerMedia);
-        const e0 = halfExtents(bases[main]!, speakerMedia, canvas);
-        const closeBust = speakerMedia.cutBottom === true && e0.hw > 0.28;
-        const awaySide = (facing === 0 ? 1 : -facing) as -1 | 1;
-        const wanted: -1 | 0 | 1 =
-          heroes.length === 0 || heroes.length === 2
-            ? 0
-            : heroes.length === 1
-              ? expressive.length > 0 && facing === 0
-                ? 0
-                : awaySide
-              : closeBust || facing !== 0
-                ? awaySide
-                : 0;
-        // (A big close presenter moves only to the middle — beside things there's no room for them.)
-        // Cut straight down one side (drawn in the picture): on that edge of the frame, the cut on it.
-        const drawn = await drawnBoxOf(speakerMedia);
-        const cutToEdge = drawnCut !== 0 && !otherFixed && !crowd.has(main);
-        if (
-          cutToEdge ||
-          (!pinned[main] &&
-            cutSide === 0 &&
-            !otherFixed &&
-            !crowd.has(main) &&
-            (wanted === 0 || e0.hw <= MAX_MOVABLE_SPEAKER_HW))
-        ) {
-          // Flush: the drawn cut (not the picture's transparent margin) on the frame's edge.
-          const x = cutToEdge
-            ? drawnCut > 0
-              ? 1.005 - (2 * drawn.right - 1) * e0.hw
-              : -1.005 - (2 * drawn.left - 1) * e0.hw
-            : wanted === 0
-              ? 0
-              : wanted *
-                (closeBust && heroes.length >= 3
-                  ? 0.97 - e0.hw
-                  : Math.min(SIDE_X, SAFE_X - e0.hw));
-          if (Math.abs(x - bases[main]!.x) > 0.01) {
-            const key = id(`c${main + 1}`);
-            for (const [layerId, layer] of shotLayers) {
-              if (layerId !== key && !layerId.startsWith(`${key}b`)) continue;
-              const base = { ...layer.base, x };
-              layer.base = base;
-              const breathing = personKnots(base, layer.media, layerId);
-              for (const { clip, from, to, first } of layer.clips) {
-                const moved = animateLayer(
-                  breathing,
-                  base,
-                  from,
-                  to,
-                  first && !layer.capcutIntro ? layer.intro : undefined,
-                );
-                clip.transform = moved.transform;
-                if (moved.keyframes) clip.keyframes = moved.keyframes;
-                else delete clip.keyframes;
-              }
-            }
-            bases[main] = { ...bases[main]!, x };
-          }
-          if (cutToEdge) flush.set(main, drawnCut > 0 ? 1 : -1);
-          fixedHere(
-            "LAY_PRESENTER",
-            cutToEdge
-              ? `Người dẫn bị cắt dọc: áp sát mép ${drawnCut > 0 ? "phải" : "trái"}.`
-              : wanted === 0
-                ? `Người dẫn ở giữa (${heroes.length} hình chính).`
-                : `Người dẫn ${wanted > 0 ? "bên phải" : "bên trái"}${facing ? " (quay mặt/chỉ vào khung)" : ""}, ${heroes.length} hình chính bên kia.`,
-          );
-        }
-        const sp = halfExtents(bases[main]!, speakerMedia, canvas);
-        const sx = bases[main]!.x;
-        const where = Math.abs(sx) < 0.12 ? 0 : Math.sign(sx);
-        const leftZone = {
-          from: -SAFE_X,
-          to: Math.min(0, sx) - (where >= 0 ? sp.hw : 0) - ITEM_GAP,
-        };
-        const rightZone = {
-          from: Math.max(0, sx) + (where <= 0 ? sp.hw : 0) + ITEM_GAP,
-          to: SAFE_X,
-        };
-        if (where > 0) leftZone.to = sx - sp.hw - ITEM_GAP;
-        if (where < 0) rightZone.from = sx + sp.hw + ITEM_GAP;
-        /** Beside a presenter at one side: the rest of the frame. */
-        const contentZone = where > 0 ? leftZone : where < 0 ? rightZone : null;
-
-        const move = (layer: LaidLayer, base: ClipTransform) => {
-          layer.base = base;
-          for (const { clip, from, to, first } of layer.clips) {
-            const moved = animateLayer(
-              knots,
-              base,
-              from,
-              to,
-              first && !layer.capcutIntro ? layer.intro : undefined,
-            );
-            clip.transform = moved.transform;
-            if (moved.keyframes) clip.keyframes = moved.keyframes;
-            else delete clip.keyframes;
-          }
-        };
-        type Words = NonNullable<ReturnType<typeof shotTexts.get>>;
-        const moveText = (text: Words, base: ClipTransform) => {
-          text.base = base;
-          const moved = animateLayer(
-            knots,
-            base,
-            text.from,
-            text.to,
-            text.intro,
-          );
-          text.clip.transform = moved.transform;
-          if (moved.keyframes) text.clip.keyframes = moved.keyframes;
-          else delete text.clip.keyframes;
-        };
-        const textHw = (clip: TextClip, scale = 1) =>
-          Math.min(
-            clip.maxWidth,
-            (Math.max(
-              ...clip.text
-                .split(/\r?\n/)
-                .map((line) => textWidth(line) * faceWidthOf(clip.style.font)),
-            ) *
-              clip.style.size *
-              canvas.height) /
-              canvas.width,
-          ) * scale;
-        const textHh = (clip: TextClip, scale = 1) =>
-          clip.text.split(/\r?\n/).length * clip.style.size * 1.1 * scale;
-
-        // ---- words: one main block; titles top-centre ----
-        const badges: Words[] = [];
-        const freshWords =
-          titles.length > 0 ||
-          cutouts.some(
-            ({ media }, i) =>
-              media.text && !held[i] && shotTexts.has(`c${i + 1}`),
-          );
-        if (freshWords) {
-          cutouts.forEach(({ asset, media }, i) => {
-            if (!media.text || !held[i]) return;
-            const entry = shotTexts.get(`c${i + 1}`);
-            if (!entry) return;
-            // (A heading as the script wrote it — every word on screen is in capitals now.)
-            if (isHeadingText(asset.text?.trim() || entry.clip.text)) {
-              badges.push(entry);
-              return;
-            }
-            const at = texts.indexOf(entry.clip);
-            if (at >= 0) texts.splice(at, 1);
-            shotTexts.delete(`c${i + 1}`);
-            freshTexts.delete(entry.clip);
-            textWords.delete(entry.clip);
-            fixedHere(
-              "TXT_ONE_BLOCK",
-              `Bỏ chữ cũ còn sót khi có chữ mới: "${entry.clip.text.slice(0, 40)}"`,
-            );
-          });
-        }
-        const titleX =
-          contentZone && heroes.length > 0
-            ? (contentZone.from + contentZone.to) / 2
-            : 0;
-        let wordsBottom = TITLE_SAFE_TOP;
-        titles.forEach(({ text }) => {
-          const hw = textHw(text.clip);
-          const hh = textHh(text.clip);
-          const short =
-            text.clip.text.replace(/s+/g, " ").trim().split(" ").length <=
-            SHORT_TITLE_WORDS;
-          const x = Math.max(
-            -0.96 + hw,
-            Math.min(0.96 - hw, short ? 0 : titleX),
-          );
-          moveText(text, { ...text.base, x, y: wordsBottom + hh, rotation: 0 });
-          wordsBottom += 2 * hh + 0.04;
-        });
-        // A symbol that goes with the words: right after the first title, text-sized; the pair centred.
-        const unitOf = (layer: LaidLayer) =>
-          halfExtents({ ...IDENTITY_TRANSFORM, scale: 1 }, layer.media, canvas);
-        /**
-         * A picture fitted in a cell by what's drawn (two icons in files with different transparent
-         * margins come out the same size): its drawn half-size, and (ofx, ofy) where the drawing's
-         * middle sits from the file's middle at scale 1 — a placed box is the drawing's.
-         */
-        const fitCell = (layer: LaidLayer, hwMax: number, hhMax: number) => {
-          const unit = unitOf(layer);
-          const d = drawnOf.get(layer) ?? {
-            left: 0,
-            right: 1,
-            top: 0,
-            bottom: 1,
-          };
-          const vw = Math.max(0.01, unit.hw * (d.right - d.left));
-          const vh = Math.max(0.01, unit.hh * (d.bottom - d.top));
-          const scale = Math.max(0.01, Math.min(hhMax / vh, hwMax / vw));
-          return {
-            scale,
-            hw: vw * scale,
-            hh: vh * scale,
-            ofx: unit.hw * (d.left + d.right - 1),
-            ofy: unit.hh * (d.top + d.bottom - 1),
-          };
-        };
-        type Fit = ReturnType<typeof fitCell>;
-        /** Several pictures made one size to the eye: the same drawn area (a wide handshake isn't bigger than a square pillow). */
-        const evenOut = (fits: Fit[]): Fit[] => {
-          const size = Math.min(
-            ...fits.map((fit) => Math.sqrt(fit.hw * fit.hh)),
-          );
-          return fits.map((fit) => {
-            const r = size / Math.sqrt(fit.hw * fit.hh);
-            return {
-              ...fit,
-              scale: fit.scale * r,
-              hw: fit.hw * r,
-              hh: fit.hh * r,
-            };
-          });
-        };
-        /** A layer's base putting its drawing's middle at (x, y). */
-        const drawnAt = (
-          layer: LaidLayer,
-          x: number,
-          y: number,
-          scale: number,
-          rotation: number,
-          ofx = 0,
-          ofy = 0,
-        ): ClipTransform => ({
-          ...layer.base,
-          x: x - ofx * scale,
-          y: y - ofy * scale,
-          scale,
-          rotation,
-        });
-        const lead = titles[0]?.text;
-        for (const symbol of symbols) {
-          if (!lead) {
-            expressive.push(symbol.layer);
-            continue;
-          }
-          const hw = textHw(lead.clip);
-          const fit = fitCell(symbol.layer, 0.12, lead.clip.style.size * 0.9);
-          const shift = fit.hw + 0.0125;
-          moveText(lead, { ...lead.base, x: lead.base.x - shift });
-          move(
-            symbol.layer,
-            drawnAt(
-              symbol.layer,
-              lead.base.x + hw + 0.025 + fit.hw,
-              lead.base.y,
-              fit.scale,
-              0,
-              fit.ofx,
-              fit.ofy,
-            ),
-          );
-          fixedHere(
-            "LAY_SYMBOL_INLINE",
-            `Ký hiệu đi liền chữ: ${symbol.about.slice(0, 40)}`,
-          );
-        }
-        // A heading carried on from the shot before: a small tilted badge just above the head.
-        const headTop = bases[main]!.y - sp.hh + 2 * drawn.top * sp.hh;
-        if (headingOverHead) {
-          const words = titles[0]!.text;
-          const hw = textHw(words.clip);
-          const hh = textHh(words.clip);
-          moveText(words, {
-            ...words.base,
-            x: Math.max(-0.94 + hw, Math.min(0.94 - hw, sx)),
-            y: Math.max(TITLE_SAFE_TOP + hh, headTop - hh - 0.02),
-            rotation: 0,
-          });
-          // The top is free again for the picture.
-          wordsBottom = TITLE_SAFE_TOP;
-        }
-        const wordBoxes = () =>
-          [...shotTexts.values()]
-            .filter((t) => !badges.includes(t))
-            .map((t) => ({
-              x: t.base.x,
-              y: t.base.y,
-              hw: textHw(t.clip, t.base.scale || 1),
-              hh: textHh(t.clip, t.base.scale || 1),
-            }));
-        badges.forEach((badge, k) => {
-          const scale = 0.75;
-          const hw = textHw(badge.clip, scale);
-          const hh = textHh(badge.clip, scale);
-          const taken = wordBoxes();
-          const clear = (x: number, y: number) =>
-            taken.every(
-              (o) =>
-                Math.abs(x - o.x) >= hw + o.hw + 0.03 ||
-                Math.abs(y - o.y) >= hh + o.hh + 0.03,
-            );
-          const inward = where > 0 ? -1 : 1;
-          // Close over the head (a hair's gap), sliding aside before rising.
-          const spots = [0, 0.12, 0.24, -0.12, 0.36].flatMap((dx) =>
-            [0, 0.04, -0.06, -0.12].map((dy) => ({
-              x: Math.max(-0.94 + hw, Math.min(0.94 - hw, sx + inward * dx)),
-              y: Math.max(
-                TITLE_SAFE_TOP + hh,
-                headTop - hh - 0.012 - k * 2.2 * hh + dy,
-              ),
-            })),
-          );
-          const spot = spots.find((p) => clear(p.x, p.y)) ?? spots[0]!;
-          moveText(badge, {
-            ...badge.base,
-            x: spot.x,
-            y: spot.y,
-            scale,
-            rotation: k % 2 ? -15 : 15,
-          });
-          badgeClips.add(badge.clip);
-          fixedHere(
-            "TXT_HEADING_BADGE",
-            `Tiêu đề lặp lại thành nhãn nghiêng cạnh đầu: "${badge.clip.text}"`,
-          );
-        });
-
-        // ---- what's taken: the presenter, what's held in place, every line of words ----
-        type Box = { x: number; y: number; hw: number; hh: number };
-        const blocked: Box[] = [
-          { x: sx, y: bases[main]!.y, hw: sp.hw * 0.85, hh: sp.hh },
-        ];
-        cutouts.forEach(({ media }, i) => {
-          if (i === main || media.text || !fixed(i)) return;
-          const e = halfExtents(bases[i]!, media, canvas);
-          blocked.push({ x: bases[i]!.x, y: bases[i]!.y, hw: e.hw, hh: e.hh });
-        });
-        for (const text of shotTexts.values()) {
-          const scale = text.base.scale || 1;
-          blocked.push({
-            x: text.base.x,
-            y: text.base.y,
-            hw: textHw(text.clip, scale),
-            hh: textHh(text.clip, scale),
-          });
-        }
-        for (const symbol of symbols)
-          if (lead)
-            blocked.push({
-              x: symbol.layer.base.x,
-              y: symbol.layer.base.y,
-              ...unitOf(symbol.layer),
-              hw: unitOf(symbol.layer).hw * symbol.layer.base.scale,
-              hh: unitOf(symbol.layer).hh * symbol.layer.base.scale,
-            });
-        // Clear by at least 3% of the frame (never against a head, a hand or the words).
-        const hits = (b: Box) =>
-          blocked.some(
-            (o) =>
-              Math.abs(b.x - o.x) < b.hw + o.hw + ITEM_GAP &&
-              Math.abs(b.y - o.y) < b.hh + o.hh + ITEM_GAP,
-          );
-        /** Places a group, sliding it within the safe area (then a little smaller) until it touches nothing. */
-        const placeGroup = (
-          boxes: (Box & {
-            layer: LaidLayer;
-            scale: number;
-            rotation: number;
-            ofx?: number;
-            ofy?: number;
-          })[],
-          label: string,
-        ): boolean => {
-          if (boxes.length === 0) return true;
-          const cx = boxes.reduce((sum, b) => sum + b.x, 0) / boxes.length;
-          const cy = boxes.reduce((sum, b) => sum + b.y, 0) / boxes.length;
-          for (const k of [1, 0.9, 0.8, 0.7, 0.6, 0.5]) {
-            for (const dy of [0, 0.06, -0.06, 0.12, -0.12, 0.2]) {
-              for (const dx of [0, 0.08, -0.08, 0.16, -0.16]) {
-                const moved = boxes.map((b) => ({
-                  ...b,
-                  x: cx + (b.x - cx) * k + dx,
-                  y: cy + (b.y - cy) * k + dy,
-                  hw: b.hw * k,
-                  hh: b.hh * k,
-                  scale: b.scale * k,
-                }));
-                const inside = moved.every(
-                  (b) =>
-                    b.y - b.hh >= TITLE_SAFE_TOP &&
-                    b.y + b.hh <= SUBTITLE_BAND_TOP &&
-                    Math.abs(b.x) + b.hw <= 0.96,
-                );
-                if (inside && !moved.some(hits)) {
-                  for (const b of moved) {
-                    blocked.push(b);
-                    move(
-                      b.layer,
-                      drawnAt(
-                        b.layer,
-                        b.x,
-                        b.y,
-                        b.scale,
-                        b.rotation,
-                        b.ofx,
-                        b.ofy,
-                      ),
-                    );
-                  }
-                  if (k < 1 || dx !== 0 || dy !== 0) {
-                    diag({
-                      ruleId: "LAY_GROUP_REFIT",
-                      severity: "info",
-                      sceneIndex: scene.index,
-                      shotOrder: shot.order,
-                      message: `${label}: dời${k < 1 ? `, thu còn ${Math.round(k * 100)}%` : ""} để không chồng lấn.`,
-                      owner: "builder",
-                      autoFixed: true,
-                    });
-                  }
-                  return true;
-                }
-              }
-            }
-          }
-          for (const b of boxes) {
-            blocked.push(b);
-            move(
-              b.layer,
-              drawnAt(b.layer, b.x, b.y, b.scale, b.rotation, b.ofx, b.ofy),
-            );
-          }
-          diag({
-            ruleId: "GEO_CRITICAL_OCCLUDED",
-            severity: "warning",
-            sceneIndex: scene.index,
-            shotOrder: shot.order,
-            message: `${label}: không tìm được chỗ trống hoàn toàn — kiểm tra chồng lấn.`,
-            owner: "builder",
-          });
-          return false;
-        };
-
-        // ---- hero pictures: big, filling their free area, symmetric ----
-        const yTop = wordsBottom + 0.02;
-        const yBot = SUBTITLE_BAND_TOP - 0.02;
-        const yMid = (yTop + yBot) / 2;
-        const band = Math.max(0.12, (yBot - yTop) / 2);
-        const centre = (z: { from: number; to: number }) => (z.from + z.to) / 2;
-        const widthOf = (z: { from: number; to: number }) =>
-          Math.max(0.1, z.to - z.from);
-        type Placed = Box & {
-          layer: LaidLayer;
-          scale: number;
-          rotation: number;
-          ofx?: number;
-          ofy?: number;
-        };
-        const at = (
-          layer: LaidLayer,
-          x: number,
-          y: number,
-          fit: Fit,
-        ): Placed => ({ layer, x, y, ...fit, rotation: 0 });
-        if (heroes.length === 1) {
-          const zone =
-            contentZone ??
-            (expressive.length > 0 && expressiveSide > 0
-              ? leftZone
-              : rightZone);
-          const big = contentZone !== null;
-          const fit = fitCell(
-            heroes[0]!,
-            Math.min(big ? HERO_HW : FLANK_HW, widthOf(zone) / 2 - 0.02),
-            Math.min(big ? HERO_HH : FLANK_HH, band),
-          );
-          placeGroup([at(heroes[0]!, centre(zone), yMid, fit)], "Hình chính");
-        } else if (heroes.length === 2) {
-          const zones = contentZone
-            ? [
-                {
-                  from: contentZone.from,
-                  to: centre(contentZone) - ITEM_GAP / 2,
-                },
-                {
-                  from: centre(contentZone) + ITEM_GAP / 2,
-                  to: contentZone.to,
-                },
-              ]
-            : [leftZone, rightZone];
-          // Same height both sides.
-          const fits = heroes.map((h, k) =>
-            fitCell(
-              h,
-              Math.min(FLANK_HW, widthOf(zones[k]!) / 2 - 0.02),
-              Math.min(FLANK_HH, band),
-            ),
-          );
-          const even = evenOut(fits);
-          placeGroup(
-            heroes.map((h, k) => at(h, centre(zones[k]!), yMid, even[k]!)),
-            "Hai hình đối xứng",
-          );
-        } else if (heroes.length >= 3) {
-          let group: Placed[];
-          if (contentZone) {
-            const cols = heroes.length <= 4 ? 2 : 3;
-            const rows = Math.ceil(heroes.length / cols);
-            const cw = widthOf(contentZone) / cols;
-            const ch = (yBot - yTop) / rows;
-            // One size for all (the same height), a real gap between them, the grid as tight as its
-            // pictures and centred in the free part; a short last row centred under the others.
-            const fits = heroes.map((h) =>
-              fitCell(
-                h,
-                Math.min(GRID_HW, cw / 2 - GRID_GAP / 2),
-                Math.min(GRID_HH, ch / 2 - GRID_GAP / 2),
-              ),
-            );
-            const even = evenOut(fits);
-            const cellW = Math.max(...even.map((fit) => fit.hw)) * 2 + GRID_GAP;
-            const cellH = Math.max(...even.map((fit) => fit.hh)) * 2 + GRID_GAP;
-            group = heroes.map((h, n) => {
-              const row = Math.floor(n / cols);
-              const inRow = Math.min(cols, heroes.length - row * cols);
-              return at(
-                h,
-                centre(contentZone) + ((n % cols) - (inRow - 1) / 2) * cellW,
-                yMid + (row - (rows - 1) / 2) * cellH,
-                even[n]!,
-              );
-            });
-          } else {
-            const leftCount = Math.ceil(heroes.length / 2);
-            // One size to the eye for all of them, either side.
-            const even = evenOut(
-              heroes.map((h, n) => {
-                const zone = n < leftCount ? leftZone : rightZone;
-                const count =
-                  n < leftCount ? leftCount : heroes.length - leftCount;
-                return fitCell(
-                  h,
-                  Math.min(GRID_HW, widthOf(zone) / 2 - GRID_GAP / 2),
-                  Math.min(GRID_HH, (yBot - yTop) / count / 2 - GRID_GAP / 2),
-                );
-              }),
-            );
-            const sameHh = Math.max(...even.map((fit) => fit.hh));
-            group = heroes.map((h, n) => {
-              const onLeft = n < leftCount;
-              const count = onLeft ? leftCount : heroes.length - leftCount;
-              const row = onLeft ? n : n - leftCount;
-              const zone = onLeft ? leftZone : rightZone;
-              const ch = (yBot - yTop) / count;
-              const cellH = sameHh * 2 + GRID_GAP;
-              return at(
-                h,
-                centre(zone),
-                yMid + (row - (count - 1) / 2) * Math.min(ch, cellH),
-                even[n]!,
-              );
-            });
-          }
-          placeGroup(group, "Nhóm hình đối xứng");
-          // Said one after another: the one being said stands out, those before step back (dim).
-          heroes.forEach((layer, n) => {
-            const next = heroes[n + 1]?.clips[0]?.from;
-            if (next === undefined) return;
-            for (const c of layer.clips) {
-              if (c.to <= next) continue;
-              const rel = Math.max(0, next - c.from);
-              const kept = (c.clip.keyframes ?? []).filter(
-                (k) => k.opacity === undefined || k.atMs < rel,
-              );
-              const hasStart = kept.some((k) => k.opacity !== undefined);
-              c.clip.keyframes = [
-                ...kept,
-                ...(hasStart
-                  ? []
-                  : [{ atMs: 0, opacity: c.clip.transform.opacity }]),
-                ...(rel > 0 ? [{ atMs: rel, opacity: 1 }] : []),
-                {
-                  atMs: Math.min(c.to - c.from, rel + DIM_MS),
-                  opacity: DIM_OPACITY,
-                },
-              ].sort((a, b) => a.atMs - b.atMs);
-            }
-          });
-        }
-
-        // ---- expressive graphics round the head ----
-        if (expressive.length > 0) {
-          const head = { x: sx, y: headTop + Math.min(0.18, sp.hh * 0.3) };
-          // Beside a centred presenter with one hero picture: they balance it on the other side.
-          const balancing = heroes.length === 1 && where === 0;
-          // Beside a presenter at one side: round the head on its inner side — except a bubble whose
-          // tail points out of the frame, which goes on the head's outer side so its tail points at it
-          // (never mirrored: that would turn its ? or ! backwards).
-          const slots = new Map<
-            LaidLayer,
-            { k: number; m: number; outer: boolean }
-          >();
-          {
-            const outer = expressive.filter(
-              (l) => where !== 0 && (tails.get(l) ?? 0) === -where,
-            );
-            const inner = expressive.filter((l) => !outer.includes(l));
-            outer.forEach((l, k) =>
-              slots.set(l, { k, m: outer.length, outer: true }),
-            );
-            inner.forEach((l, k) =>
-              slots.set(l, { k, m: inner.length, outer: false }),
-            );
-          }
-          const spots = (
-            fit: { hw: number; hh: number },
-            n: number,
-            count: number,
-            layer: LaidLayer,
-          ): Box[] => {
-            // One alone: right on top of the head, close.
-            if (count === 1 && !balancing)
-              return [
-                {
-                  x: head.x,
-                  y: headTop - fit.hh - 0.01,
-                  hw: fit.hw,
-                  hh: fit.hh,
-                },
-              ];
-            if (balancing) {
-              const ch = (yBot - yTop) / count;
-              return [
-                {
-                  x: centre(expressiveSide > 0 ? rightZone : leftZone),
-                  y: count === 1 ? head.y : yTop + (n + 0.5) * ch,
-                  hw: fit.hw,
-                  hh: fit.hh,
-                },
-              ];
-            }
-            if (where !== 0) {
-              // Towards the middle of the frame: above the head, then round its inner side.
-              const slot = slots.get(layer)!;
-              const deg = slot.outer
-                ? 90 - where * (35 + 25 * slot.k)
-                : 90 +
-                  where *
-                    (slot.m === 1 ? 25 : 10 + (75 * slot.k) / (slot.m - 1));
-              const a = (deg * Math.PI) / 180;
-              return [
-                {
-                  x: head.x + (sp.hw * 0.45 + fit.hw) * Math.cos(a),
-                  y: head.y - (0.2 + fit.hh) * Math.sin(a),
-                  hw: fit.hw,
-                  hh: fit.hh,
-                },
-              ];
-            }
-            if (count === 2) {
-              const d = n === 0 ? -1 : 1;
-              return [
-                {
-                  x: head.x + d * (sp.hw * 0.7 + fit.hw + 0.02),
-                  y: head.y - 0.06,
-                  hw: fit.hw,
-                  hh: fit.hh,
-                },
-              ];
-            }
-            const deg = 150 - (120 * n) / (count - 1);
-            const a = (deg * Math.PI) / 180;
-            return [
-              {
-                x: head.x + (sp.hw * 0.5 + fit.hw + 0.04) * Math.cos(a),
-                y: head.y - (0.2 + fit.hh) * Math.sin(a),
-                hw: fit.hw,
-                hh: fit.hh,
-              },
-            ];
-          };
-          // What they keep off: the head itself (not the presenter's whole box) and everything else taken.
-          const headH = Math.min(
-            0.34,
-            (bases[main]!.y + sp.hh - headTop) * 0.32,
-          );
-          const headBox: Box = {
-            x: sx,
-            y: headTop + headH / 2,
-            hw: Math.min(sp.hw * 0.5, 0.18),
-            hh: headH / 2,
-          };
-          const around = [headBox, ...blocked.slice(1)];
-          // (Right on the head is the point: no margin from it, a little from everything else.)
-          const hitsAround = (b: Box) =>
-            around.some((o) => {
-              const gap = o === headBox ? 0 : 0.02;
-              return (
-                Math.abs(b.x - o.x) < b.hw + o.hw + gap &&
-                Math.abs(b.y - o.y) < b.hh + o.hh + gap
-              );
-            });
-          const clampBox = (b: Box): Box => ({
-            ...b,
-            x: Math.max(-0.94 + b.hw, Math.min(0.94 - b.hw, b.x)),
-            y: Math.max(
-              TITLE_SAFE_TOP + b.hh,
-              Math.min(SUBTITLE_BAND_TOP - b.hh, b.y),
-            ),
-          });
-          expressive.forEach((layer, n) => {
-            const fit = balancing
-              ? fitCell(
-                  layer,
-                  Math.min(
-                    0.26,
-                    widthOf(expressiveSide > 0 ? rightZone : leftZone) / 2 -
-                      0.02,
-                  ),
-                  EXPRESSIVE_BALANCE_HH,
-                )
-              : fitCell(layer, 0.14, EXPRESSIVE_HH);
-            let box = clampBox(spots(fit, n, expressive.length, layer)[0]!);
-            // Its tail points at the head: a bubble on the wrong side of the head goes to the other side.
-            const tail = tails.get(layer) ?? 0;
-            if (
-              tail !== 0 &&
-              Math.abs(box.x - head.x) > 0.02 &&
-              Math.sign(head.x - box.x) !== tail
-            ) {
-              const mirrored = clampBox({ ...box, x: 2 * head.x - box.x });
-              if (!hitsAround(mirrored)) box = mirrored;
-            }
-            // Taken (a title above the head, a picture): round the head on an arc — on the side its tail
-            // points at the head from (higher up rather than the wrong side) — then a little smaller, until
-            // free. It's never dropped: what the presenter feels is the point.
-            const tailOk = (b: Box) =>
-              tail === 0 ||
-              Math.abs(b.x - head.x) <= 0.02 ||
-              Math.sign(head.x - b.x) === tail;
-            let scale = fit.scale;
-            if (hitsAround(box)) {
-              let found = false;
-              // Smaller where it is first (its bottom kept: one over the head stays right on it)…
-              for (const k of [0.85, 0.7]) {
-                const inPlace = clampBox({
-                  x: box.x,
-                  y: box.y + box.hh - fit.hh * k,
-                  hw: fit.hw * k,
-                  hh: fit.hh * k,
-                });
-                if (!hitsAround(inPlace)) {
-                  box = inPlace;
-                  scale = fit.scale * k;
-                  found = true;
-                  break;
-                }
-              }
-              // …then round the head on an arc.
-              if (!found)
-                search: for (const k of [1, 0.8, 0.65]) {
-                  for (const grow of [0, 0.1, 0.2, 0.3]) {
-                    for (let step = 0; step < 18; step++) {
-                      const deg =
-                        90 + (step % 2 ? -1 : 1) * Math.ceil(step / 2) * 10;
-                      const a = (deg * Math.PI) / 180;
-                      const b = clampBox({
-                        x:
-                          head.x +
-                          (sp.hw * 0.45 + fit.hw * k + 0.03 + grow) *
-                            Math.cos(a),
-                        y: head.y - (0.2 + fit.hh * k + grow) * Math.sin(a),
-                        hw: fit.hw * k,
-                        hh: fit.hh * k,
-                      });
-                      if (!hitsAround(b) && tailOk(b)) {
-                        box = b;
-                        scale = fit.scale * k;
-                        found = true;
-                        break search;
-                      }
-                    }
-                  }
-                }
-              if (!found) {
-                box = { ...box, hw: fit.hw * 0.65, hh: fit.hh * 0.65 };
-                scale = fit.scale * 0.65;
-                diag({
-                  ruleId: "LAY_EXPRESSIVE_CROWDED",
-                  severity: "warning",
-                  sceneIndex: scene.index,
-                  shotOrder: shot.order,
-                  message:
-                    "Hình biểu cảm không còn chỗ trống quanh đầu — đặt sát đầu, thu nhỏ; kiểm tra chồng lấn.",
-                  owner: "builder",
-                });
-              }
-            }
-            blocked.push(box);
-            around.push(box);
-            move(
-              layer,
-              drawnAt(
-                layer,
-                box.x,
-                box.y,
-                scale,
-                ARC_TILT[n % ARC_TILT.length]!,
-                fit.ofx,
-                fit.ofy,
-              ),
-            );
-          });
-        }
-      } else if (!carried) {
-        // No presenter: a symbol (a pictogram for the words) still sits right after its heading, text-sized.
-        const heading = [...shotTexts.values()].find(({ clip }) =>
-          isHeadingText(clip.text),
-        );
-        if (heading) {
-          const words = heading.clip;
-          const hw =
-            Math.min(
-              words.maxWidth,
-              (Math.max(
-                ...words.text
-                  .split(/\r?\n/)
-                  .map(
-                    (line) => textWidth(line) * faceWidthOf(words.style.font),
-                  ),
-              ) *
-                words.style.size *
-                canvas.height) /
-                canvas.width,
-            ) * (heading.base.scale || 1);
-          cutouts.forEach(({ asset, media }, i) => {
-            if (
-              media.text ||
-              tagOf(asset)?.role !== "symbol" ||
-              cutouts.filter((o) => tagOf(o.asset)?.role === "symbol")
-                .length !== 1
-            )
-              return;
-            const layer = shotLayers.get(
-              "s" + scene.index + "-" + shot.order + "-c" + (i + 1),
-            );
-            if (!layer) return;
-            const unit = halfExtents(
-              { ...IDENTITY_TRANSFORM, scale: 1 },
-              layer.media,
-              canvas,
-            );
-            const scale = Math.min(
-              (words.style.size * 0.9) / unit.hh,
-              0.12 / unit.hw,
-            );
-            const shift = unit.hw * scale + 0.0125;
-            const textBase = { ...heading.base, x: heading.base.x - shift };
-            heading.base = textBase;
-            const movedText = animateLayer(
-              knots,
-              textBase,
-              heading.from,
-              heading.to,
-              heading.intro,
-            );
-            words.transform = movedText.transform;
-            if (movedText.keyframes) words.keyframes = movedText.keyframes;
-            else delete words.keyframes;
-            const base = {
-              ...layer.base,
-              x: textBase.x + hw + 0.025 + unit.hw * scale,
-              y: textBase.y,
-              scale,
-              rotation: 0,
-            };
-            layer.base = base;
-            for (const { clip, from, to, first } of layer.clips) {
-              const moved = animateLayer(
-                knots,
-                base,
-                from,
-                to,
-                first && !layer.capcutIntro ? layer.intro : undefined,
-              );
-              clip.transform = moved.transform;
-              if (moved.keyframes) clip.keyframes = moved.keyframes;
-              else delete clip.keyframes;
-            }
-            bases[i] = base;
-            fixedHere(
-              "LAY_SYMBOL_INLINE",
-              "Ký hiệu đi liền chữ: " + asset.description.slice(0, 40),
-            );
-          });
-        }
-      }
+      // ---- the content zone (stage I, shot-layout/content-zone.ts) ----
+      await layContentZone({
+        aligned,
+        badgeClips,
+        bases,
+        besideStickers,
+        canvas,
+        carried,
+        crowd,
+        cutouts,
+        diag,
+        faceWidthOf,
+        fixedHere,
+        flag,
+        flush,
+        freshTexts,
+        held,
+        iconLike,
+        iconLine,
+        isCharacter,
+        isPhoto,
+        knots,
+        listLines,
+        main,
+        personKnots,
+        pinned,
+        pinnedLayer,
+        plated,
+        scene,
+        screenBox,
+        shot,
+        shotBoxes,
+        shotLayers,
+        shotTexts,
+        stickers,
+        tagOf,
+        tagging,
+        textWords,
+        texts,
+      });
       // Every line of words whole inside the frame: slid in from the edge, and a little smaller if it's
       // wider than the frame (capitals and a bigger size can push a label set at a side out of it).
       for (const words of shotTexts.values()) {
@@ -7408,23 +6927,46 @@ export async function buildImagePlan(
             clip.style.size *
             canvas.height) /
             canvas.width) *
-          scale;
+          scale *
+          TEXT_FIT_MARGIN;
         let next = words.base;
         if (hw > SAFE_X) {
           next = { ...next, scale: (scale * SAFE_X) / hw };
           hw = SAFE_X;
         }
         const x = Math.max(-0.96 + hw, Math.min(0.96 - hw, next.x));
-        if (next === words.base && Math.abs(x - next.x) < 0.005) continue;
-        next = { ...next, x };
+        // At rest inside is not enough: the camera's push-in and the pop's overshoot grow the words and carry them
+        // outward (V4 s14/3, 27/11/2026: "SỨC KHỎE" inside at rest, cut by the right edge on screen). Measured on
+        // every keyframe as animated, and moved in by what still hangs out.
+        const restScale = next.scale || 1;
+        const hangs = (frames: { x?: number; scale?: number }[], baseX: number) => {
+          let over = 0;
+          for (const f of frames) {
+            const fx = f.x ?? baseX;
+            const fhw = (hw * (f.scale ?? restScale)) / restScale;
+            over = Math.max(over, fx + fhw - 0.96, -0.96 - (fx - fhw));
+          }
+          return over;
+        };
+        let placed = { ...next, x };
+        let moved = animateLayer(knots, placed, words.from, words.to, words.intro);
+        for (let tries = 0; tries < 3; tries++) {
+          const frames = [moved.transform, ...(moved.keyframes ?? [])];
+          const over = hangs(frames, moved.transform.x);
+          if (over <= 0.002) break;
+          const right = frames.some(
+            (f) => (f.x ?? moved.transform.x) > 0,
+          );
+          placed = { ...placed, x: placed.x + (right ? -1 : 1) * (over + 0.005) };
+          moved = animateLayer(knots, placed, words.from, words.to, words.intro);
+        }
+        if (
+          next === words.base &&
+          Math.abs(placed.x - next.x) < 0.005
+        )
+          continue;
+        next = placed;
         words.base = next;
-        const moved = animateLayer(
-          knots,
-          next,
-          words.from,
-          words.to,
-          words.intro,
-        );
         clip.transform = moved.transform;
         if (moved.keyframes) clip.keyframes = moved.keyframes;
         else delete clip.keyframes;
@@ -7608,10 +7150,17 @@ export async function buildImagePlan(
       });
       // Pictures carried into the next shot keep where this shot's layout finally put them.
       laidBases.clear();
+      laidEditRank.clear();
       cutouts.forEach(({ asset, media }, i) => {
         const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
-        if (layer && !media.text) laidBases.set(asset.id, layer.base);
+        if (!layer || media.text) return;
+        laidBases.set(asset.id, layer.base);
+        const rank =
+          keptRank.get(asset.id) ??
+          editRank.get(`${scene.index}/${shot.order}/${asset.id}`);
+        if (rank !== undefined) laidEditRank.set(asset.id, rank);
       });
+      keptRank.clear();
       // Words carried into the next shot keep where this shot's layout finally put them.
       cutouts.forEach(({ asset }, i) => {
         const words =
@@ -7676,6 +7225,406 @@ export async function buildImagePlan(
           });
           break;
         }
+      });
+      // Which way each picture faces: one decision per picture (`shot-layout/facing.ts`) — an edit, then the scene
+      // thumbnail (by its pixels, then by its facing), then the pair rule (two people face each other; V4 s24/1, s27/1:
+      // "nhân vật nam ngồi phi logic, có thể lật ảnh để fix"). People are not pulled in towards a table (V29: "nhân vật
+      // ghép đè lên bàn"). A flip the builder had to guess also goes back to the picture: it was drawn the wrong way.
+      {
+        const laidHere = cutouts
+          .map(({ asset, media }, i) => ({ asset, media, layer: shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`) }))
+          .filter(({ media, layer }) => layer && !media.text);
+        const decisions = await decideFacing(
+          laidHere.map(({ asset, media, layer }) => {
+            const tagged = tagOf(asset)?.facing;
+            const fromTag: -1 | 0 | 1 = tagged === "left" ? -1 : tagged === "right" ? 1 : 0;
+            return {
+              assetId: asset.id,
+              person: isCharacter(asset) && !isGroup(asset),
+              x: layer!.base.x,
+              editFlip: flipByEdit.get(`${scene.index}/${shot.order}/${asset.id}`),
+              mirrored: placing.mirrored.has(asset.id),
+              thumbnailFacing: placing.facing.get(asset.id),
+              // The legs' lean; when it is unclear (a three-quarter pose), the lean, then the way the tagging AI saw it.
+              measure: async () => (await legsFacingOf(media)) || (await facingOf(media, 0.55)) || fromTag,
+              measureWeak: () => facingOf(media, 0.55, FACING_LEAN / 2),
+            };
+          }),
+        );
+        const message = {
+          "thumbnail-pixels": "Lật ngang cho khớp ảnh cảnh mẫu (đo bằng điểm ảnh)",
+          "thumbnail-facing": "Lật ngang cho đúng hướng trong ảnh cảnh mẫu",
+          pair: "Lật ngang người quay lưng về người đối diện",
+        } as const;
+        decisions.forEach((d, k) => {
+          const { asset, layer } = laidHere[k]!;
+          if (d.flip) for (const { clip } of layer!.clips) clip.flip = { ...clip.flip, horizontal: true };
+          else if (d.flip === false) for (const { clip } of layer!.clips) if (clip.flip) delete clip.flip.horizontal;
+          if (d.rule && d.source && d.source !== "edit")
+            fixedHere(d.rule, `${message[d.source]}: ${asset.description.slice(0, 40)}`);
+          if (d.pictureFault)
+            diag({
+              ruleId: "AST_DRAWN_FACING_WRONG",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Ảnh vẽ quay ngược hướng cảnh cần (bộ dựng đã lật để chữa): ${asset.description.slice(0, 50)} — nên vẽ lại đúng hướng (chữ, tay thuận, chi tiết hai bên sẽ đúng).`,
+              owner: "asset",
+            });
+        });
+        ledger.mark("lật hướng (LAY_FACING_FROM_THUMBNAIL / LAY_FACE_THE_TABLE)");
+      }
+      // CHECK (28/11/2026, scene thumbnails): a layer of a shot laid out from its scene thumbnail ends where and as big as
+      // it is there. A builder rule that moved it away (or a box the AI misread) shows here, with the numbers.
+      {
+        const off: string[] = [];
+        cutouts.forEach(({ asset, media }, i) => {
+          if (media.text || !placing.fromThumbnail.has(asset.id)) return;
+          const target = placing.boxes.get(asset.id);
+          const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+          if (!target || !layer) return;
+          const e = halfExtents(layer.base, media, canvas);
+          const dx = Math.abs(layer.base.x - ((target.left + target.width / 2) * 2 - 1)) / 2;
+          const dy = Math.abs(layer.base.y - ((target.top + target.height / 2) * 2 - 1)) / 2;
+          const size = Math.max(e.hw / Math.max(0.01, target.width), e.hh / Math.max(0.01, target.height));
+          if (Math.max(dx, dy) > THUMBNAIL_OFF_SHARE || size < 1 - THUMBNAIL_SIZE_SHARE || size > 1 + THUMBNAIL_SIZE_SHARE)
+            off.push(
+              `${asset.description.slice(0, 40)} (lệch ${Math.round(Math.max(dx, dy) * 100)}% khung, cỡ ×${size.toFixed(2)})`,
+            );
+        });
+        if (off.length)
+          diag({
+            ruleId: "LAY_OFF_THUMBNAIL",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Lớp khác chỗ/cỡ so với ảnh cảnh mẫu: ${off.join("; ")}`,
+            owner: "builder",
+          });
+      }
+      // A presenter with exactly two illustrations stands in the middle with one on each side (V4 s14/3, 27/11/2026: the
+      // presenter off to the left, the coin and the stethoscope both in the right half). Reported when both are on one side.
+      {
+        const people = cutouts.filter(({ asset, media }) => !media.text && isCharacter(asset) && !isGroup(asset));
+        const items = cutouts
+          .map(({ asset, media }, i) => ({ asset, media, layer: shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`) }))
+          .filter(
+            ({ asset, media, layer }) =>
+              layer &&
+              !media.text &&
+              !isCharacter(asset) &&
+              !isLimbDescription(asset.description) &&
+              !tagOf(asset)?.onFace &&
+              tagOf(asset)?.role !== "expressive" &&
+              !tagOf(asset)?.relational &&
+              !tagOf(asset)?.bubble,
+          );
+        const presenter = cutouts
+          .map(({ asset, media }, i) => ({ asset, media, layer: shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`) }))
+          .find(({ asset, media, layer }) => layer && !media.text && isCharacter(asset) && isPresenter(asset));
+        if (people.length === 1 && presenter && items.length === 2) {
+          const px = presenter.layer!.base.x;
+          const sides = items.map((it) => Math.sign(it.layer!.base.x - px));
+          if (sides[0] === sides[1] || Math.abs(px) > 0.15)
+            diag({
+              ruleId: "LAY_TWO_ITEMS_ONE_SIDE",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Người dẫn với đúng hai hình minh hoạ phải đứng giữa, mỗi hình một bên (đối xứng) — ở đây ${sides[0] === sides[1] ? "cả hai hình nằm cùng một phía" : "người dẫn lệch khỏi giữa khung"}: lên shot lại hoặc đặt lại khung.`,
+              owner: "scene-prompt",
+            });
+        }
+      }
+      // A shot on bare paper (or a flat colour) with almost nothing on it — a chapter card with one small picture — reads as
+      // an empty page (V4 s22/1, 27/11/2026). Pictures there cover under 12% of the frame, no person, for 1.5 s or more.
+      if (lastBackgroundAsset) {
+        const bg = version.scenes.flatMap((sc) => sc.requiredAssets).find((a) => a.id === lastBackgroundAsset);
+        if (bg && PAPER_BACKDROP.test(bg.description) && durationMs >= 1500) {
+          const people = cutouts.some(({ asset }) => isCharacter(asset));
+          const area = cutouts.reduce((sum, { asset, media }, i) => {
+            if (media.text || isCharacter(asset)) return sum;
+            const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+            if (!layer) return sum;
+            const e = halfExtents(layer.base, media, canvas);
+            return sum + e.hw * e.hh;
+          }, 0);
+          if (!people && area < 0.12)
+            diag({
+              ruleId: "VIS_NEAR_EMPTY",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Shot trên nền giấy trơn gần như trống: hình chỉ phủ ${Math.round(area * 100)}% khung, không có người, giữ ${(durationMs / 1000).toFixed(1)} s — thêm một hình minh hoạ hợp ý lời đọc (bước điền shot trơn) hoặc lên shot lại.`,
+              owner: "scene-prompt",
+            });
+        }
+      }
+      // The one resolve pass (plan "tối ưu quy trình", giai đoạn 4): cards grown and gathered, words off pictures,
+      // pictures apart, readable ones off the subtitles, labels under their pictures, marks and bubbles back by their host.
+      resolveShot({
+        scene,
+        shot,
+        cutouts,
+        canvas,
+        shotLayers,
+        shotTexts,
+        knots,
+        version,
+        lastBackgroundAsset,
+        own,
+        continuedIds,
+        boxByEdit,
+        relations,
+        placedThen,
+        isCharacter,
+        tagOf,
+        isTitle,
+        faceWidthOf,
+        pinnedLayer,
+        fixedHere,
+        diag,
+        boxNow,
+        labelHostOf: (id) => labelHosts.get(id),
+      });
+      // The person sitting behind a desk of the backdrop is cut ON the desk's edge: its FAR edge when the sprite has no desk
+      // of its own (the strip was erased), its NEAR edge when it draws one. Checked against what the AI read off the picture
+      // (V4 s12/1, s15/3, s17/1, 27/11/2026: the torso ran over the desk top to the frame's bottom). A presenter with no such
+      // note in front of a backdrop that has a desk is reported too: the seating never ran for them.
+      cutouts.forEach(({ asset, media }, i) => {
+        if (media.text || !isCharacter(asset) || !isPresenter(asset)) return;
+        const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+        if (!layer) return;
+        const rest = placing.rests.get(asset.id);
+        const e = halfExtents(layer.base, media, canvas);
+        const bottom = (layer.base.y + e.hh + 1) / 2;
+        const fileId = /^\/api\/files\/([^/?#]+)/.exec(picks.get(asset.id)?.candidate.url ?? "")?.[1];
+        const deskless = fileId ? isDesklessFile(fileId) : false;
+        if (rest?.behind) {
+          const edge = deskless ? rest.surfaceTop : rest.surfaceBottom;
+          if (Math.abs(bottom - Math.min(1, edge)) > 0.03 && !(bottom >= 1 && edge >= 0.97))
+            diag({
+              ruleId: "LAY_CUT_NOT_ON_EDGE",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              layerIds: [layer.clips[0]?.clip.id ?? ""],
+              message: `Người dẫn ngồi sau ${rest.surface} nhưng đáy người ở ${Math.round(bottom * 100)}% khung, mép ${deskless ? "xa" : "gần"} của bàn ở ${Math.round(edge * 100)}% — người phải kết thúc đúng ở mép bàn.`,
+              owner: "builder",
+            });
+        } else if (!rest && lastBackgroundAsset) {
+          const bgText = version.scenes
+            .flatMap((sc) => sc.requiredAssets)
+            .find((a) => a.id === lastBackgroundAsset)?.description;
+          if (bgText && /bàn|mặt bàn/i.test(bgText) && !asset.box)
+            diag({
+              ruleId: "LAY_NO_SURFACE_NOTE",
+              severity: "info",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: "Nền có bàn nhưng AI dàn khung không ghi mặt bàn cho người dẫn (restsOn) — việc ngồi sát mép bàn không chạy cho shot này.",
+              owner: "builder",
+            });
+        }
+      });
+      // A speech or thought bubble hangs by the head of whoever speaks it: its middle is within a person's width of that
+      // person's. Reported when none is (V4 s24/1, 27/11/2026: "bubble chat ghép lệch" — it stood far up and left of the man's
+      // head, its tail pointing at the gap between him and a plant).
+      {
+        const people = cutouts
+          .map(({ asset, media }, i) => ({ asset, media, layer: shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`) }))
+          .filter(({ asset, media, layer }) => layer && !media.text && isCharacter(asset) && !isGroup(asset));
+        if (people.length > 0)
+          cutouts.forEach(({ asset, media }, i) => {
+            const text = asset.description.normalize("NFC");
+            if (media.text || isCharacter(asset) || !(tagOf(asset)?.bubble || /bong bóng|bóng (?:thoại|nghĩ)|khung thoại/i.test(text))) return;
+            const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+            if (!layer) return;
+            const me = halfExtents(layer.base, media, canvas);
+            const gaps = people.map(({ media: pm, layer: pl }) => {
+              const e = halfExtents(pl!.base, pm, canvas);
+              return Math.abs(layer.base.x - pl!.base.x) - e.hw - me.hw;
+            });
+            if (Math.min(...gaps) <= 0.04) return;
+            diag({
+              ruleId: "LAY_BUBBLE_OFF_SPEAKER",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              layerIds: [layer.clips[0]?.clip.id ?? ""],
+              message: `Bong bóng thoại/nghĩ cách xa người nói (nằm ngoài tầm đầu của mọi người trong shot): ${text.slice(0, 50)} — đặt ngay trên đầu người nói, đuôi chỉ vào đầu.`,
+              owner: "builder",
+            });
+          });
+      }
+      // RULE (V4 27/11/2026, user: "chèn item minh họa thì bg phía sau cần tối giản để nổi bật item"; "nếu không đổi dc bg
+      // thì cần làm hiệu ứng tối nền"): when an illustration comes on over a scene with people, the backdrop dims
+      // (brightness 0 → DIM_BACKDROP over DIM_IN_MS as the first one comes on) and is back at the cut. People and the
+      // illustrations are layers above it, so they stay bright. (`motion.md`: làm tối nền.)
+      {
+        const shotEnd = cursor + durationMs;
+        const people = cutouts.some(({ asset }) => isCharacter(asset));
+        // A story scene (people acting in their place, no presenter) dims only for a photo or portrait shown as evidence:
+        // its speech bubbles and feelings are part of the scene (V4 2:32, 28/11/2026, user: "cảnh này làm tối nền thì vô
+        // lí quá" — two people at a café table, a speech bubble came on and the whole café went dark).
+        const storyScene = !cutouts.some(({ asset }) => isCharacter(asset) && isPresenter(asset));
+        const firstItem = cutouts
+          .map(({ asset, media }, i) => ({ asset, media, i }))
+          .filter(
+            ({ asset, media, i }) =>
+              !media.text &&
+              !isCharacter(asset) &&
+              // (A thing set in the place — on the desk, in a hand — is part of the scene; one placed beside something,
+              // "nổi cạnh màn hình", is still an illustration: V4 27/11/2026, the locked page over the wall got no dim.)
+              !isSetPieceText(asset.placement ?? "") &&
+              // RULE (V4 s19/2, 28/11/2026, user: "cảnh này không phải item minh họa không cần làm tối nền" — a "?" over the
+              // presenter's head dimmed the room): only an ILLUSTRATION the voice is about dims the backdrop — not a feeling
+              // by a head (?, !, sweat), a speech/thought bubble, a mark on another picture (a cross, a circle, an arrow) or
+              // a small sign beside words.
+              !DIM_SKIP_ROLES.has(tagOf(asset)?.role ?? "") &&
+              !tagOf(asset)?.bubble &&
+              !tagOf(asset)?.onFace &&
+              !tagOf(asset)?.relational &&
+              (!storyScene || DIM_STORY_ROLES.has(tagOf(asset)?.role ?? "")) &&
+              (ILLUSTRATION_ROLES.has(tagOf(asset)?.role ?? "") ||
+                // (An icon the tagger called the shot's "hero" is still an illustration when it is small beside people.)
+                (tagOf(asset)?.role === "hero" &&
+                  bases[i] !== undefined &&
+                  screenArea(bases[i]!, media, canvas) < 0.2)),
+          )
+          .map(({ i }) => shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`)?.clips[0]?.clip.startMs)
+          .filter((at): at is number => at !== undefined)
+          // (A picture carried on from the shot before is already up: the dim starts at this shot's cut.)
+          .map((at) => Math.max(at, cursor))
+          .sort((a, b) => a - b)[0];
+        // (Not on bare paper or a flat colour: nothing there is busy, and it only turned the card brown — V4 s22/1 test.)
+        const plainBackdrop = Boolean(
+          lastBackgroundAsset &&
+            PAPER_BACKDROP.test(
+              version.scenes.flatMap((sc) => sc.requiredAssets).find((a) => a.id === lastBackgroundAsset)?.description ?? "",
+            ),
+        );
+        if (people && !plainBackdrop && firstItem !== undefined && firstItem < shotEnd - DIM_IN_MS) {
+          // A black layer between the backdrop and the people, fading in to BACKDROP_DIM_OPACITY as the first illustration comes on
+          // and gone at the cut. (CapCut keeps a clip's brightness keyframes but does NOT apply them — measured on V29's MP4,
+          // 27/11/2026: the backdrop stayed as bright; opacity keyframes do play.)
+          const black = await solidFrame("#000000", canvas.width, canvas.height);
+          visual.push({
+            id: `s${scene.index}-${shot.order}-dim`,
+            mediaId: mediaFor(black.path, { width: black.width, height: black.height }, false),
+            role: "cutout",
+            startMs: firstItem,
+            durationMs: shotEnd - firstItem,
+            layer: DIM_LAYER,
+            fit: "cover",
+            transform: { x: 0, y: 0, scale: 1, rotation: 0, opacity: 0 },
+            keyframes: [
+              { atMs: 0, opacity: 0 },
+              { atMs: DIM_IN_MS, opacity: BACKDROP_DIM_OPACITY, easing: "cubicOut" },
+              { atMs: shotEnd - firstItem, opacity: BACKDROP_DIM_OPACITY },
+            ],
+          });
+          fixedHere("VIS_DIM_BEHIND_ITEMS", "Làm tối nền (lớp phủ đen mờ) khi hình minh hoạ hiện ra, cho hình nổi lên");
+        }
+      }
+      // RULE (V4 27/11/2026: a mic drawn on the shared podcast room's desk AND one drawn in front of the presenter's chest,
+      // shot after shot): a thing there is only one of, named in the backdrop's words and a layer's, is shown twice —
+      // unless the image tools already took it out of one of them ("bỏ micro…"). Reported with the fix: take it out of
+      // the backdrop (the sprite's one lies over the person; erasing it would leave a hole).
+      {
+        // (The shot's own backdrop; the one carried on when it has none — `lastBackgroundAsset` is not always set.)
+        const bgAsset =
+          own.find((a) => a.layer !== "cutout" && a.type === "image") ??
+          version.scenes.flatMap((s) => s.requiredAssets).find((a) => a.id === lastBackgroundAsset);
+        const fileOf = (assetId: string) =>
+          /^\/api\/files\/([^/?#]+)/.exec(picks.get(assetId)?.candidate.url ?? "")?.[1];
+        const removed = (assetId: string) =>
+          editOf(caller, fileOf(assetId) ?? "")?.note.toLowerCase() ?? "";
+        const named = (text: string) =>
+          SINGULAR_PROPS.filter(
+            (p) =>
+              p.re.test(text) &&
+              !(p.not && p.not.test(text)) &&
+              !new RegExp(`(?:không|chưa|chẳng)[^.,;]{0,12}(?:${p.re.source})`, "i").test(text),
+          );
+        if (bgAsset) {
+          const inBg = named(bgAsset.description).filter((p) => !p.re.test(removed(bgAsset.id)));
+          for (const { asset, media } of cutouts) {
+            if (media.text) continue;
+            const both = named(asset.description).filter(
+              (p) => inBg.includes(p) && !p.re.test(removed(asset.id)),
+            );
+            // A person's picture that ends in a strip across its whole width drew its own desk, whatever its words say.
+            const desk = inBg.find((p) => p.name === "bàn");
+            if (desk && !both.includes(desk) && isCharacter(asset) && bottomKinds.get(fileOf(asset.id) ?? "") === "desk")
+              both.push(desk);
+            if (both.length === 0) continue;
+            diag({
+              ruleId: "AST_DUP_PROP",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `${both.map((p) => p.name).join(", ")} có cả trong nền và trong "${asset.description.slice(0, 40)}" — hiện hai cái.${both.some((p) => p.name === "bàn") ? " Với cái bàn: xoá dải bàn của SPRITE bằng \"Sửa tự động\" (thẻ \"sprite vẽ kèm bàn\" trong hộp lỗi), người sẽ ngồi ở mép xa của bàn nền." : ""} Xoá ở NỀN (bút xoá ảnh nền), hoặc vẽ lại nền không có ${both.map((p) => p.name).join(", ")}.`,
+              owner: "asset",
+            });
+          }
+        }
+      }
+      // A real photo standing in a row of drawn items reads as from another video (V4 s21/1, 27/11/2026: a photographed
+      // camera between a drawn page and drawn stars). Reported for the picture step: draw it, or make them all photos.
+      {
+        const items = cutouts.filter(
+          ({ asset, media }) => !media.text && !isCharacter(asset) && !isLimbDescription(asset.description),
+        );
+        const photos = items.filter(({ asset }) => isRealPhotoItem(asset) || isPhoto(asset));
+        if (photos.length > 0 && items.length - photos.length >= 1 && items.length >= 3)
+          diag({
+            ruleId: "AST_PHOTO_AMONG_DRAWN",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Ảnh chụp thật (${photos.map(({ asset }) => asset.description.slice(0, 30)).join(", ")}) đứng cùng hàng với hình vẽ — lệch phong cách. Vẽ lại vật đó theo phong cách nhà, hoặc dùng ảnh thật cho cả hàng.`,
+            owner: "asset",
+          });
+      }
+      // A hand or arm cut at the wrist/sleeve must keep its cut on the frame's edge through the whole shot: a cut
+      // edge in the open reads as a hand floating in the air (V4 s22/2, s23/1, 27/11/2026 — not seen by the AI review).
+      cutouts.forEach(({ asset, media }, i) => {
+        if (asset.layer !== "cutout" || isCharacter(asset)) return;
+        const named = namedEntryEdges(`${asset.description} ${asset.placement ?? ""}`);
+        const comes = named.top || named.bottom || named.left || named.right;
+        if (!isLimbDescription(asset.description) && !comes) return;
+        const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+        const first = layer?.clips[0]?.clip;
+        const cut = comes ? named : media.cut;
+        if (!first || !cut) return;
+        const states = [
+          first.transform,
+          ...(first.keyframes ?? []).map((k) => ({ ...first.transform, ...k })),
+        ].filter((s) => (s.opacity ?? 1) >= 0.5);
+        const floating = new Set<string>();
+        for (const state of states) {
+          const e = halfExtents(state, media, canvas);
+          const gap = {
+            top: state.y - e.hh + 1,
+            bottom: 1 - (state.y + e.hh),
+            left: state.x - e.hw + 1,
+            right: 1 - (state.x + e.hw),
+          };
+          for (const side of ["top", "bottom", "left", "right"] as const)
+            if (cut[side] && gap[side] > 0.03) floating.add(side);
+        }
+        if (floating.size === 0) return;
+        diag({
+          ruleId: "LAY_STUB_FLOATING",
+          severity: "error",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          layerIds: [first.id],
+          atMs: first.startMs,
+          message: `Tay/cánh tay cụt lơ lửng: mép cắt (${[...floating].join(", ")}) không chạm mép khung — ${asset.description.slice(0, 50)}`,
+          owner: "builder",
+        });
       });
       // A face cropped in half by a close-up (cut at a side edge): a medium shot with a gentle push-in reads better.
       cutouts.forEach(({ asset, media }, i) => {
@@ -7844,6 +7793,96 @@ export async function buildImagePlan(
         }
       }
 
+      // Where each picture of the shot finally stands (after every pass above), for the check of what a review or a person
+      // boxed: the drawing's own box, camera at rest — not a clip's start transform, which a push-in and an entrance move.
+      for (const layer of shotLayers.values()) {
+        const e = halfExtents(layer.base, layer.media, canvas);
+        const grow = spriteBoxGrow(layer.media.subjectShare);
+        // The frame sits on its bottom edge and grows about its centre line: shrink the same way to get the drawing's box.
+        const width = e.hw / grow;
+        const height = e.hh / grow;
+        const bottom = (layer.base.y + 1) / 2 + e.hh / 2;
+        const round3 = (v: number) => Math.round(v * 1000) / 1000;
+        const laid: [number, number, number, number] = [
+          round3((layer.base.x + 1) / 2 - width / 2),
+          round3(bottom - height),
+          round3(width),
+          round3(height),
+        ];
+        for (const { clip } of layer.clips)
+          if (clip.origin) clip.origin = { ...clip.origin, laid };
+      }
+
+      // What the ledger saw: a layer property two or more rules changed in turn (they fight over it).
+      ledger.mark("(cuối shot)");
+      shotLedger = null;
+      const fights = ledger.conflicts();
+      // A fight the registry doesn't know (no order declared, not one of the old ones written down): a new rule is
+      // fighting an old one — the registry says which is meant to win, or the rule is wrong.
+      const undeclared = fights.flatMap((f) => {
+        const rules = f.rules.filter((rule) => !rule.startsWith(STAGE_PREFIX));
+        return rules.slice(1).flatMap((later, i) => {
+          const earlier = rules[i]!;
+          if (earlier === later || declaredAfter(later, earlier)) return [];
+          if (RULE_BY_ID.get(later)?.legacyConflict || RULE_BY_ID.get(earlier)?.legacyConflict) return [];
+          return [`${earlier} → ${later}`];
+        });
+      });
+      if (undeclared.length)
+        diagnostics.push({
+          ruleId: "QA_RULE_UNDECLARED",
+          severity: "warning",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: `Luật sửa đè nhau mà sổ đăng ký chưa khai thứ tự: ${[...new Set(undeclared)].join("; ")} — khai \`after\` trong rules/registry.ts hoặc sửa luật.`,
+          owner: "builder",
+          autoFixed: false,
+        });
+      // Where each picture got its place and what moved it after — for the reviewer (giai đoạn 7).
+      for (const [i, { asset, media }] of cutouts.entries()) {
+        const layerId = `s${scene.index}-${shot.order}-c${i + 1}`;
+        if (media.text || !shotLayers.has(layerId)) continue;
+        const moves = [
+          ...new Set(
+            ledger
+              .entries()
+              .filter((e) => e.layer === asset.id)
+              .flatMap((e) => e.rules)
+              .filter((r) => !r.startsWith(STAGE_PREFIX) && !r.startsWith("(") && !r.startsWith("đặt theo khung")),
+          ),
+        ];
+        const aiRules = placing.ruleRefs.get(asset.id);
+        layoutTrace.push({ layerId, source: decidedBox(scene.index, shot.order, asset).source, moves, ...(aiRules ? { aiRules } : {}) });
+      }
+      // (A regression run can ask for the whole ledger of every shot.)
+      if (process.env.SUNBEE_LEDGER_DUMP === "1" && ledger.entries().length)
+        diagnostics.push({
+          ruleId: "QA_RULE_LEDGER",
+          severity: "info",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: ledger
+            .entries()
+            .map((e) => `${own.find((a) => a.id === e.layer)?.description.slice(0, 20) ?? e.layer} ${PROP_WORDS[e.prop]}: ${e.rules.join(" → ")}`)
+            .join(" | "),
+          owner: "builder",
+          autoFixed: false,
+        });
+      if (fights.length)
+        diagnostics.push({
+          ruleId: "QA_RULE_CONFLICT",
+          severity: "info",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: `Nhiều luật cùng sửa một lớp: ${fights
+            .map((f) => {
+              const what = /^chữ /.test(f.layer) ? f.layer : (own.find((a) => a.id === f.layer)?.description.slice(0, 28) ?? f.layer);
+              return `${what} (${PROP_WORDS[f.prop]}): ${f.rules.join(" → ")}`;
+            })
+            .join("; ")}`,
+          owner: "builder",
+          autoFixed: false,
+        });
       cursor += durationMs;
     }
 
@@ -7922,6 +7961,23 @@ export async function buildImagePlan(
         i -= 2;
       }
     }
+    // RULE (V37 review 02:29, 28/11/2026: "Anh chưa yêu ai bao giờ" in the speech bubble AND in the subtitles): a line
+    // whose words are what a speech bubble of the scene already shows is not subtitled again — the viewer reads it once.
+    const bubbleWords = scene.requiredAssets
+      .filter((a) => tagging.elements.get(a.id)?.bubble || /bong bóng|bóng (?:thoại|nghĩ)|khung thoại/iu.test(a.description))
+      .map((a) => plainWordsOf(a.text ?? quotedText(a.description) ?? ""))
+      .filter((w) => w.length > 0);
+    const inBubble = (text: string) => {
+      const words = plainWordsOf(text);
+      return (
+        words.length > 0 &&
+        bubbleWords.some((b) => {
+          const shown = new Set(b);
+          return words.filter((w) => shown.has(w)).length >= Math.max(2, Math.ceil(words.length * 0.8));
+        })
+      );
+    };
+    let bubbleSkipped = 0;
     cues.forEach(({ from, to, text }, i) => {
       if (to > from) {
         const start =
@@ -7940,10 +7996,20 @@ export async function buildImagePlan(
           origin: { sceneIndex: scene.index },
         };
         speech.push(cue);
-        if (recipe.subtitles.enabled)
+        if (recipe.subtitles.enabled && inBubble(text)) bubbleSkipped += 1;
+        else if (recipe.subtitles.enabled)
           subtitles.push({ ...cue, origin: { sceneIndex: scene.index } });
       }
     });
+    if (bubbleSkipped)
+      diag({
+        ruleId: "TXT_NO_SUBTITLE_UNDER_BUBBLE",
+        severity: "info",
+        sceneIndex: scene.index,
+        message: `Bỏ ${bubbleSkipped} dòng phụ đề trùng chữ trong bong bóng thoại (người xem chỉ đọc một lần).`,
+        owner: "builder",
+        autoFixed: true,
+      });
 
     scenes.push({
       sceneIndex: scene.index,
@@ -7954,6 +8020,17 @@ export async function buildImagePlan(
       imagesWanted: imageAssets.length,
       subtitles: recipe.subtitles.enabled ? lines.length : 0,
       ...(narration && !voiceFile ? { unvoiced: true as const } : {}),
+    });
+    // Step 3's editor view: this scene, laid, with where each of its pictures sits.
+    emitSceneLaid({
+      sceneIndex: scene.index,
+      startMs: sceneStart,
+      durationMs: sceneMs,
+      visual,
+      media,
+      canvas,
+      assetIds: scene.requiredAssets.map((a) => a.id),
+      backgroundAssets,
     });
   }
   if (missingNarration > 0)
@@ -8000,7 +8077,7 @@ export async function buildImagePlan(
     });
   }
 
-  return finishPlan({
+  const plan = await finishPlan({
     caller,
     admin,
     video,
@@ -8030,6 +8107,7 @@ export async function buildImagePlan(
     unvoiced,
     beforeAssemble: () => checkPicturePace(visual, cursor, diag, diagramShots),
   });
+  return layoutTrace.length ? { ...plan, layoutTrace } : plan;
 }
 
 /**

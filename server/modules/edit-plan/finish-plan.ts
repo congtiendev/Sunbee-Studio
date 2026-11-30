@@ -72,6 +72,8 @@ import { textDirectionFor } from "./text-direction.js";
 import type { TextFonts } from "./text-fonts.js";
 import { finishTexts, isHeadingText, speechText, withSubtitleKeys, type TextRole } from "./text-motion.js";
 import { reportBuild } from "./fresh-build.js";
+import { addSwarmCursors } from "./swarm-cursors.js";
+import { emitBuildDone, emitNewAudio, emitTexts } from "./build-events.js";
 
 /**
  * The part of an edit plan every video format shares, once its picture track is laid: the voice levelled,
@@ -164,6 +166,8 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
   /** Where the video ends: the build's end, pushed later when the last sound effect still rings past it. */
   let cursor = builtEnd;
   const audio: AudioClip[] = [...voiceClips];
+  /** Step 3's editor view hears of each sound, music and ambience clip once, as its stage adds it. */
+  const sentAudio = new Set<string>();
   // The recipe's effect level is how far under the voice's loudness an effect sits while it speaks (default 9 dB).
   const underVoiceDb = Math.max(SFX_IN_PAUSE_UNDER_DB, -recipe.sfx.volumeDb || SFX_UNDER_VOICE_DB);
   // ---- the voice: about −16 LUFS with its true peak under −2 dBTP (room for the effects) ----
@@ -492,6 +496,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
     const under = Math.min(MUSIC_UNDER_VOICE_MAX_DB, Math.max(MUSIC_UNDER_VOICE_MIN_DB, -recipe.music.volumeDb));
     const spoken = speech.map((c) => ({ startMs: c.startMs, endMs: c.startMs + c.durationMs }));
     const beds = audio.filter((c) => c.role === "sfx" && c.id.startsWith("bed-"));
+    emitNewAudio(audio, media, sentAudio);
     reportBuild(84, "AI chọn nhạc nền");
     const picked = await musicCuesFor(
       caller,
@@ -571,6 +576,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
   // Scenes the edit plan calls abstract (place "") have none.
   const placed = scenes.filter((s) => version.scenes.find((v) => v.index === s.sceneIndex)?.place !== "");
   if (recipe.sfx.enabled && voiceClips.length > 0 && cursor > 0 && placed.length > 0) {
+    emitNewAudio(audio, media, sentAudio);
     reportBuild(88, "AI chọn âm nền");
     const ambience = await ambienceFor(
       caller,
@@ -620,6 +626,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
   }
 
   // ---- the whole mix, measured as it will play: an effect that makes the stack clip is turned down ----
+  emitNewAudio(audio, media, sentAudio);
   reportBuild(91, "Cân âm lượng");
   if (audio.length > 1 && cursor > 0) await checkMix(audio, [...media.values()], cursor, diag, true);
 
@@ -685,8 +692,12 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
     return !headline;
   });
   const keyedSubtitles = shownSubtitles.map((cue) => withSubtitleKeys(cue, finalTexts, DEFAULT_SUBTITLE_STYLE));
+  emitNewAudio(audio, media, sentAudio);
+  emitTexts(finalTexts, keyedSubtitles);
 
   ctx.beforeAssemble?.();
+  // Decoration the user switched on in step 3 (no AI, over everything, outside the shots).
+  await addSwarmCursors({ video, canvas, scenes, visual, media, cursor, diag });
 
   const timeline: Timeline = {
     version: TIMELINE_VERSION,
@@ -705,6 +716,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
     effects,
     musicCues,
   };
+  emitBuildDone(cursor);
   // An asset without a shot is checked once per shot: report each problem once.
   const unique = [...new Map(warnings.map((w) => [`${w.code}|${w.sceneIndex}|${w.detail}`, w])).values()];
   return {

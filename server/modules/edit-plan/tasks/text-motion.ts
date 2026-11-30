@@ -94,7 +94,7 @@ export const textMotionTask = defineTask<TextMotionInput, TextMotionOutput>({
     const text = [
       `PHONG CÁCH ĐỒ HOẠ CỦA VIDEO: ${input.styleName}\n${input.styleSummary.trim() || "(không có mô tả)"}`,
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về CHỮ VÀ CHUYỂN ĐỘNG — đọc kỹ rồi áp dụng cho từng chữ; khi các mục lệch nhau thì LUẬT NHÀ (SKILL.md §9) thắng:\n${input.skillRules}`]
+        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về CHỮ VÀ CHUYỂN ĐỘNG — đọc kỹ rồi áp dụng cho từng chữ; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`]
         : []),
       "CÁC CHỮ TRÊN HÌNH (theo thứ tự xuất hiện):",
       ...input.items.map(

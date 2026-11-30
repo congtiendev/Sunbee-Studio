@@ -131,7 +131,12 @@ export interface LibrarySound extends SoundFeatures {
   /** The whole file. */
   durationMs: number;
   meanings: SoundMeaning[];
+  /** When to use it, when the catalog says ("Dùng khi …"). */
+  use?: string;
 }
+
+/** A meaning written on a sound in the catalog (tag `nghia:<meaning>`): set by hand, it beats the guess from the name. */
+const TAG_MEANING = /^nghia:([a-z]+)$/;
 
 /** Bump when what's measured changes. */
 const FEATURES_VERSION = 1;
@@ -213,10 +218,24 @@ export function soundLibrary(): Promise<LibrarySound[]> {
         store[sound.id] = { ...features, key };
         changed = true;
       }
-      const meanings = NAMED.filter(
-        ([m, re, fits]) => re.test(sound.name) && (!fits || fits(features)) && (sound.duration <= MAX_ACCENT_SEC || LONG_MEANINGS.has(m)),
-      ).map(([m]) => m);
-      out.push({ id: sound.id, name: sound.name, path, durationMs: Math.round(sound.duration * 1000), meanings: [...new Set(meanings)], ...features });
+      const tagged = sound.tags.flatMap((t) => {
+        const m = TAG_MEANING.exec(t)?.[1];
+        return m && m in SOUND_MEANINGS ? [m as SoundMeaning] : [];
+      });
+      const meanings = tagged.length
+        ? tagged
+        : NAMED.filter(
+            ([m, re, fits]) => re.test(sound.name) && (!fits || fits(features)) && (sound.duration <= MAX_ACCENT_SEC || LONG_MEANINGS.has(m)),
+          ).map(([m]) => m);
+      out.push({
+        id: sound.id,
+        name: sound.name,
+        path,
+        durationMs: Math.round(sound.duration * 1000),
+        meanings: [...new Set(meanings)],
+        ...(found.use ? { use: found.use } : {}),
+        ...features,
+      });
     }
     if (changed) {
       await mkdir(join(dataDir(), "cache"), { recursive: true });

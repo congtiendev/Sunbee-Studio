@@ -1,4 +1,5 @@
 import type { AssetBox, CameraMovement } from "../../../shared/types.js";
+import { SAFE_EDGE_BASE, TEXT_SAFE_EDGE_BASE } from "../../../shared/frame-zones.js";
 import { ease, type ClipTransform, type TimelineKeyframe, type VisualClip } from "../../../shared/timeline.js";
 
 /**
@@ -139,8 +140,8 @@ export function placementScale(
  * How far inside the frame's edge a layer is kept (in half-canvas units):
  * pictures keep ~3% of the frame clear, text ~5% (title-safe).
  */
-export const SAFE_EDGE = 0.94;
-export const TEXT_SAFE_EDGE = 0.9;
+export const SAFE_EDGE = SAFE_EDGE_BASE;
+export const TEXT_SAFE_EDGE = TEXT_SAFE_EDGE_BASE;
 
 /**
  * Keeps a "contain"-fitted layer entirely inside the frame: shrinks it when
@@ -355,18 +356,35 @@ export function fadeOutEndingAt(clips: VisualClip[], atMs: number, fadeMs: numbe
   return faded;
 }
 
-/** The layer an outgoing picture is lifted to while it dissolves into the next shot (clear of every layer a shot uses). */
+/**
+ * The layer an outgoing picture is lifted by while it dissolves into the next shot: clear of every layer a shot uses
+ * (the words go up past 50 — 50 collided with a text layer and the CapCut export refused the timeline, 28/11/2026) and
+ * below `DECOR_LAYER` (300), so the previews, checks and the AI review still see the lifted pictures as part of their shot.
+ */
 export const CROSSFADE_LIFT = 100;
+/** How many lift tiers a dissolve may use (100, 200) before the layers reach `DECOR_LAYER` (300). */
+export const CROSSFADE_TIERS = 3;
 
 /**
  * A true cross-dissolve of the pictures and words that end exactly at `atMs`: each stays on for `ms` more, fading out
  * while the next shot's come in over the same stretch. Two clips on one layer may not overlap, so the outgoing ones are
- * moved to a layer of their own (`CROSSFADE_LIFT` above). Backgrounds (layer 0) are left alone. Mutates the clips.
+ * moved to a layer of their own (`CROSSFADE_LIFT` above — one tier higher still when that layer is taken over the stretch:
+ * two one-shot scenes dissolving into each other lifted the first one's tail onto the layer the second, itself lifted by
+ * its own dissolve, already stood on, and the CapCut export refused the timeline, 28/11/2026). Backgrounds (layer 0) are
+ * left alone. Mutates the clips.
  */
 export function crossfadeEndingAt(clips: VisualClip[], atMs: number, ms: number): number {
   let moved = 0;
   for (const clip of clips) {
     if (clip.layer <= 0 || clip.layer >= CROSSFADE_LIFT || Math.abs(clip.startMs + clip.durationMs - atMs) > 2) continue;
+    const from = clip.startMs;
+    const to = clip.startMs + clip.durationMs + ms;
+    let tier = 1;
+    while (
+      tier < CROSSFADE_TIERS &&
+      clips.some((o) => o !== clip && o.layer === clip.layer + tier * CROSSFADE_LIFT && o.startMs < to && o.startMs + o.durationMs > from)
+    )
+      tier++;
     const dur = clip.durationMs;
     const hold = clip.keyframes?.length
       ? clip.keyframes
@@ -378,7 +396,7 @@ export function crossfadeEndingAt(clips: VisualClip[], atMs: number, ms: number)
       scale: last.scale ?? clip.transform.scale,
       opacity: last.opacity ?? clip.transform.opacity,
     };
-    clip.layer += CROSSFADE_LIFT;
+    clip.layer += tier * CROSSFADE_LIFT;
     clip.durationMs = dur + ms;
     // Still where it was at the cut, then fading out over the stretch it stays.
     clip.keyframes = [
@@ -496,7 +514,7 @@ export function badCoverFit(image: { width: number; height: number }, canvas: { 
 // ---------- camera ----------
 
 /** The camera at one moment: everything in frame is scaled by `s` about the centre, then shifted by (cx, cy). */
-interface CameraKnot {
+export interface CameraKnot {
   atMs: number;
   s: number;
   cx: number;
@@ -587,7 +605,7 @@ function cameraAt(knots: CameraKnot[], atMs: number): CameraKnot {
 }
 
 /**
- * A person breathing on top of the shot's camera: a slow swell (~1%) and a faint rise, anchored at
+ * A person breathing on top of the shot's camera: a slow swell (~2%), a faint rise and sway, anchored at
  * their feet (or the frame's bottom for a bust), phase-shifted per person so two people don't
  * breathe in step. Returns the camera knots with the breath composed in, sampled every quarter
  * breath — what keeps a held drawing from looking pasted on.
@@ -597,7 +615,8 @@ export function withBreath(
   durationMs: number,
   anchor: { x: number; y: number },
   phaseMs: number,
-  amount = 0.012,
+  // (0.012 was ~1% of a figure's height: not seen once exported, a held sprite looked like a statue — V4 27/11/2026.)
+  amount = 0.022,
   periodMs = 3400,
 ): CameraKnot[] {
   const step = periodMs / 4;
@@ -607,7 +626,9 @@ export function withBreath(
     const b = 1 + amount * 0.5 * (1 - Math.cos((2 * Math.PI * (at + phaseMs)) / periodMs));
     // Breath about the anchor: (p - a)·b + a  ⇒  scale b, shift a·(1 − b).
     const cam = cameraAt(knots, at);
-    out.push({ atMs: at, s: cam.s * b, cx: cam.s * anchor.x * (1 - b) + cam.cx, cy: cam.s * anchor.y * (1 - b) + cam.cy });
+    // A faint side sway (about 0.5% of the width, a slower beat than the breath): the weight shifting from side to side.
+    const sway = 0.01 * Math.sin((2 * Math.PI * (at + phaseMs)) / (periodMs * 1.7));
+    out.push({ atMs: at, s: cam.s * b, cx: cam.s * anchor.x * (1 - b) + cam.cx + sway, cy: cam.s * anchor.y * (1 - b) + cam.cy });
     if (at >= durationMs) break;
   }
   return out;
@@ -644,15 +665,17 @@ const POP_SAMPLES = [0.2, 0.4, 0.6, 2 / 3, 0.8, 0.9, 1];
 /** A walk is long (about a second), so it is sampled evenly enough to stay smooth in straight segments. */
 const WALK_SAMPLES = [0.1, 0.2, 0.3, 0.42, 0.55, 0.68, 0.8, 0.9, 1];
 /** Where every entrance starts (share of full size) and the most it may overshoot: calm, never bouncy. */
-const POP_FROM = 0.94;
-const POP_OVERSHOOT = 1.03;
+// A pop (an illustration coming on) must READ as an entrance: 0.94 → 1.03 over ~130 ms was +10% in 4–6 frames and the
+// user saw "no animation" in the CapCut render of V4 (27/11/2026). Words never pop (they settle: see `entranceOf`).
+const POP_FROM = 0.65;
+const POP_OVERSHOOT = 1.07;
 const SETTLE_FROM = 0.96;
 /** A "rise" travels at most this far (canvas units ≈ 1.5% of the frame's height). */
 const RISE_MAX = 0.03;
 
 /**
  * The intro's effect `t` ms into it: size factor and opacity. Entrances are
- * calm (5–7 frames, nothing bouncing past 103%): a pop grows 94% → 103% → 100%
+ * short (5–7 frames, an illustration's pop overshoots 7% at most): a pop grows 65% → 107% → 100%
  * while fading in; a settle 96% → 100% while fading in; a rise slides up a
  * step and fades in, no overshoot; a fade only ramps opacity.
  */
@@ -759,4 +782,46 @@ export function restOn(
 ): ClipTransform {
   const { hh } = halfExtents(base, image, canvas);
   return { ...base, y: round(bottom * 2 - 1 - hh) };
+}
+
+/** Transitions that show two pictures at once, one melting into the other. */
+const MELTS = new Set(["dissolve", "morph"]);
+
+/** What a transition's reason says when it marks a change of TIME or a memory (a melt means something there). */
+const TIME_CHANGE = /(?<!\p{L})(?:sau\s+đó|phút\s+sau|giờ\s+sau|hôm\s+sau|ngày\s+sau|năm\s+sau|tối\s+đó|đêm\s+đó|sáng\s+hôm|thời\s+gian\s+trôi|hồi\s+tưởng|ký\s+ức|kí\s+ức|nhớ\s+lại|giấc\s+mơ|mơ\s+thấy|tưởng\s+tượng|flashback|time\s*skip|ngày\s+xưa|hồi\s+đó|trước\s+đây)(?!\p{L})/iu;
+
+/** The place a background shows, from its words: the set names, else its first words without the framing ("Nền cận xoá phông …"). */
+function placeOf(background: { description: string; sets?: string[] }): { sets: string[]; words: string } {
+  const words = background.description
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/^\s*(?:ảnh\s+)?nền\s+(?:(?:cận|toàn|trung)\s+(?:cảnh\s+)?)?(?:xoá|xóa)?\s*(?:phông)?\s*/u, "")
+    .split(/[,.;:(]/u)[0]!
+    .trim()
+    .split(/\s+/u)
+    .slice(0, 5)
+    .join(" ");
+  return { sets: background.sets ?? [], words };
+}
+
+/** Two backgrounds of the same place (a set name in common, or the same place words): a change of angle, not of place. */
+export function samePlace(
+  a: { description: string; sets?: string[] } | undefined,
+  b: { description: string; sets?: string[] } | undefined,
+): boolean {
+  if (!a || !b) return false;
+  const pa = placeOf(a);
+  const pb = placeOf(b);
+  if (pa.sets.some((s) => pb.sets.includes(s))) return true;
+  return pa.words.length >= 8 && pa.words === pb.words;
+}
+
+/**
+ * RULE (V37 review, 28/11/2026: a close-up of the father still see-through over the family's wide shot at 00:05, two
+ * presenters of different sizes at 01:03, the man's close-up over the café at 02:28): a change of angle in the same place
+ * or the same talk is a straight CUT — a melt there shows two faces at once. A melt stays only for a change of time, a
+ * memory, or another place.
+ */
+export function cutInsteadOfMelt(type: string, reason: string, sameMoment: boolean): boolean {
+  return MELTS.has(type) && sameMoment && !TIME_CHANGE.test(reason);
 }

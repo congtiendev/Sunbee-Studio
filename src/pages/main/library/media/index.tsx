@@ -34,10 +34,13 @@ import {
   TrashBinIcon,
   UploadIcon,
   XIcon,
+  FolderIcon,
+  SendIcon,
 } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { MediaPreviewDialog, MediaTile } from "@/pages/main/library/media/media-tile";
 import { formatSize, UploadDialog } from "@/pages/main/library/media/upload-dialog";
+import { TelegramDialog } from "@/pages/main/library/media/telegram-dialog";
 import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
 import { systemCategoryOf } from "@/pages/main/library/sound-effects/category-style";
 import { NowPlayingBar } from "@/pages/main/library/sound-effects/now-playing-bar";
@@ -122,12 +125,30 @@ export default function AssetLibraryPage() {
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const [editing, setEditing] = useState<LibraryAsset | null>(null);
   const [previewing, setPreviewing] = useState<LibraryAsset | null>(null);
   const [generating, setGenerating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LibraryAsset | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  /** The folders of the library, and the one open (the first, until one is picked). */
+  const [folders, setFolders] = useState<Awaited<ReturnType<typeof apiClient.assets.library.folders>>>([]);
+  const [folder, setFolder] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.assets.library.folders().then(
+      (list) => {
+        if (cancelled) return;
+        setFolders(list);
+        setFolder((open) => (open && list.some((f) => f.key === open) ? open : (list[0]?.key ?? null)));
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   // Search as you type (debounced); the server matches name, tags and description.
   useEffect(() => {
@@ -135,7 +156,12 @@ export default function AssetLibraryPage() {
     const timer = setTimeout(() => {
       setSearching(true);
       apiClient.assets.library
-        .list({ q: query.trim() || undefined, type: typeFilter === "all" ? undefined : (typeFilter as LibraryMediaType) })
+        .list({
+          q: query.trim() || undefined,
+          type: typeFilter === "all" ? undefined : (typeFilter as LibraryMediaType),
+          // A search looks through every folder; otherwise only the open one shows.
+          folder: query.trim() ? undefined : (folder ?? undefined),
+        })
         .then((list) => {
           if (!cancelled) setAssets(list);
         })
@@ -152,7 +178,7 @@ export default function AssetLibraryPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, typeFilter, reloadKey]);
+  }, [query, typeFilter, reloadKey, folder]);
 
   const reload = () => setReloadKey((key) => key + 1);
 
@@ -226,12 +252,43 @@ export default function AssetLibraryPage() {
               <SparkIcon className="size-4" />
               {t("generateButton")}
             </Button>
+            <Button type="button" variant="outline" className="h-11 gap-1.5 rounded-full" onClick={() => setTelegramOpen(true)}>
+              <SendIcon className="size-4" />
+              {t("telegram.button")}
+            </Button>
             <Button type="button" className="h-11 gap-1.5 rounded-full" onClick={() => setUploadOpen(true)}>
               <UploadIcon className="size-4" />
               {t("uploadButton")}
             </Button>
           </div>
         </div>
+
+        {folders.length > 0 && !query.trim() && (
+          <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label={t("folders.title")}>
+            {folders.map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                role="tab"
+                aria-selected={folder === f.key}
+                onClick={() => {
+                  player.stop();
+                  setFolder(f.key);
+                }}
+                className={cn(
+                  "flex h-9 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
+                  folder === f.key
+                    ? "border-brand-500 bg-brand-500 text-white"
+                    : "border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5",
+                )}
+              >
+                <FolderIcon className="size-4" />
+                {f.kind === "project" ? (f.name ?? t("folders.project")) : t(`folders.${f.kind}`)}
+                <span className="text-xs tabular-nums opacity-70">{f.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="mb-5">
           <CategoryChips
@@ -318,6 +375,7 @@ export default function AssetLibraryPage() {
       <NowPlayingBar />
 
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} onUploaded={reload} />
+      <TelegramDialog open={telegramOpen} onOpenChange={setTelegramOpen} onImported={reload} />
 
       <MediaPreviewDialog
         asset={previewing}

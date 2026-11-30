@@ -26,6 +26,11 @@ export interface CheckPicturesInput {
   /** The roster names seen in the scene (who is who; their looks are compared by `asset.checkLooks`, not here). */
   roster: string[];
   pictures: PictureToCheck[];
+  /**
+   * The scene thumbnails of the scene's shots (`shared/shot-thumbnail.ts`): one whole picture per shot showing how it
+   * must look — the shot's pictures were drawn to match it. Sent after the pictures, a reference only (not judged).
+   */
+  thumbnails?: { shot: number; image: string }[];
   provider: ProviderKey;
 }
 
@@ -81,6 +86,11 @@ const PICTURES_PROMPT =
   "- chữ trên màn hình/giấy sai NGHĨA, hoặc hiện SAI KHUNG làm lộ điều chưa tới lúc (sprite: chữ mô tả nói chỉ có ở khung cuối mà đã có từ khung giữa);\n" +
   "- sprite sheet: các ô vẽ người/vật khác nhau (đổi áo, đổi kính, đổi cỡ), hoặc mô tả nói giữ nguyên vị trí mà vật/tay nhảy chỗ giữa các ô;\n" +
   "- trạng thái mô tả nhấn mạnh mà thiếu hẳn (\"trán lấm tấm mồ hôi\" mà không có giọt nào ở mọi ô).\n" +
+  "- VẼ HAI LẦN trong cùng một shot: ảnh NỀN và một ảnh LỚP TÁCH NỀN của CÙNG shot (cùng \"Cảnh n · shot k\") cùng vẽ một vật (micro, bàn/mép bàn, laptop, cốc, điện thoại…) — ghép lớp lên nền sẽ thành hai cái (V25 26/11/2026: micro ở nền và micro trong sprite người dẫn). Báo ở ảnh nào nên bỏ vật đó (thường là ẢNH NỀN, vì vật trong sprite nằm trước người và xoá đi sẽ thủng): \"vẽ trùng <vật> với <ảnh kia> — xoá <vật> khỏi ảnh này\". Mô tả của từng ảnh có ghi vật đó cũng vẫn là lỗi. CHỈ tính vật ĐỨNG RIÊNG (micro, cốc, laptop, điện thoại, đèn…): mặt bàn, MÉP BÀN, sàn, tường, ghế lớn KHÔNG BAO GIỜ là vật để xoá — sprite vẽ kèm mép bàn thì bộ dựng đặt mép đó trùng khít mép bàn của nền, hai cái thành một (26/11/2026: \"xoá micro và mép bàn\" làm AI xoá cả mặt bàn của nền).\n" +
+  "- NỀN RỐI SAU ITEM: ảnh NỀN của một shot có item minh hoạ (icon, đồ vật minh hoạ, bong bóng, chữ) ghép lên mà vùng item hiện ra đầy đồ, nhiều chi tiết, nhiều màu — item sẽ chìm, người xem không nhìn ra (luật V25: nền sau item phải tối giản). Báo \"nền rối sau item — tạo lại nền tối giản (ít đồ, mảng phẳng, chừa trống vùng item)\".\n" +
+  "- HÌNH KHÔNG NÓI ĐƯỢC Ý: người xem lướt 2–3 giây không hiểu hình muốn nói gì với câu chuyện của cảnh — biểu tượng trừu tượng (khiên, trái tim, ổ khoá, dấu) đè lên che gần hết người/vật chính, hoặc ghép hai ý thành một khối khó đọc (V4 27/11/2026: khiên có trái tim che kín nhóm bóng người của gia đình — người dùng: \"nhìn vô nghĩa quá\"). Báo \"hình không nói được ý — tách biểu tượng ra khỏi chủ thể (đặt cạnh, nhỏ hơn) hoặc vẽ lại cảnh cụ thể\". Thanh/vạch dày lạ không thuộc vật nào cũng là lỗi.\n" +
+  "- LỆCH PHONG CÁCH: một ảnh của cảnh vẽ khác hẳn các ảnh còn lại — bóng loáng như nhựa/kim loại, có vệt sáng phản chiếu, dựng khối 3D, ảnh chụp thật, hoặc nét mảnh khác hẳn nét nâu dày của các ảnh kia (V37 28/11/2026: nhẫn kim cương bóng loáng, máy quay giả 3D, icon y tế nét mảnh — nổi lệch giữa các hình giấy). Báo \"lệch phong cách: <thấy gì> — vẽ lại theo nét và màu của video\". Ảnh thật chỉ đúng khi nó là BẰNG CHỨNG về một thứ có thật được nêu tên (người thật, sản phẩm, trang báo); một đồ vật chung chung (máy quay, điện thoại, cái nhẫn) mà là ảnh chụp thì cũng là lệch phong cách.\n" +
+  "- KHÁC ẢNH CẢNH MẪU (khi có ảnh \"ẢNH CẢNH MẪU · shot k\" — ảnh tham chiếu cả shot, KHÔNG chấm nó): ảnh của shot đó khác ảnh mẫu ở điều người xem thấy — nhân vật quay NGƯỢC hướng, sai tư thế (đứng/ngồi, tay đặt trên bàn hay giấu), sai người, thiếu/thừa vật, vật khác kiểu dáng hay màu. Báo \"khác ảnh cảnh mẫu: <thấy gì> — ảnh mẫu là <gì>\". Ảnh mẫu có người mà NỀN của shot không có người là ĐÚNG (người là lớp riêng).\n" +
   "VÀO `minor` (không phải lỗi): cỡ chữ, chữ hơi khác mà cùng nghĩa (thiếu \"Tổng:\" mà vẫn \"0 lần\"), đồ trang trí thêm trên nền, số ngón tay, màu quần, nơ tóc, tay trái hay tay phải khi câu chuyện không cần, góc máy hơi khác.\n" +
   "KHÔNG CHẤM Ở ĐÂY: áo, kính, tóc, màu đồ của nhân vật — kể cả khi mô tả có ghi — vì bước so dáng vẻ xếp mọi ảnh của nhân vật cạnh nhau và làm việc đó (danh sách tên chỉ để bạn biết ai là ai).\n" +
   "KHÔNG TÍNH: nền mô tả \"xoá phông/nhoè\" mà ảnh nét (bộ dựng tự làm mờ); nét vẽ, sắc độ màu; số/chữ cố ý đổi dần giữa các khung (đếm lên, cuộn màn hình) khi thứ tự đúng; phối cảnh xa nhỏ gần to.\n" +
@@ -97,6 +107,7 @@ export const checkPicturesTask = defineTask<CheckPicturesInput, PictureVerdict[]
   prompts: [{ key: "system", label: { en: "Instructions", vi: "Hướng dẫn" }, default: PICTURES_PROMPT }],
 
   async run(input, ctx) {
+    const thumbnails = input.thumbnails ?? [];
     const text = [
       `CẢNH ${input.sceneIndex} — câu chuyện: ${input.story}`,
       input.roster.length
@@ -104,15 +115,23 @@ export const checkPicturesTask = defineTask<CheckPicturesInput, PictureVerdict[]
         : "NHÂN VẬT TRONG CẢNH: (không có tên trong bảng nhân vật)",
       "CÁC ẢNH (nhãn + mô tả; ảnh đi kèm theo đúng thứ tự, nhãn đặt ngay trước mỗi ảnh):",
       ...input.pictures.map((p) => `- id ${p.id} · ${p.label}\n  MÔ TẢ: ${p.description}`),
-    ].join("\n\n");
+      thumbnails.length
+        ? `ẢNH CẢNH MẪU (sau các ảnh trên; chỉ để so, KHÔNG chấm, không trả kết quả cho chúng): ${thumbnails.map((t) => `shot ${t.shot}`).join(", ")} — mỗi ảnh mẫu là cả shot như người xem sẽ thấy; ảnh của shot đó phải cùng nhân vật, hướng quay, tư thế, vật như ảnh mẫu (mục KHÁC ẢNH CẢNH MẪU).`
+        : null,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     const result = await providerFor(ctx, input.provider).generateStructured<{
       pictures: { id: string; seen?: string; problems?: { text?: string; viewerSees?: boolean }[]; minor?: string[] }[];
     }>({
       model: defaultModelFor(input.provider),
       system: promptOf(ctx, this, "system"),
       text,
-      images: input.pictures.map((p) => p.image),
-      imageLabels: input.pictures.map((p) => `id ${p.id} · ${p.label}`),
+      images: [...input.pictures.map((p) => p.image), ...thumbnails.map((t) => t.image)],
+      imageLabels: [
+        ...input.pictures.map((p) => `id ${p.id} · ${p.label}`),
+        ...thumbnails.map((t) => `ẢNH CẢNH MẪU · shot ${t.shot} (tham chiếu, không chấm)`),
+      ],
       effort: "medium",
       schema: VERDICTS_SCHEMA,
       schemaName: "picture_checks",

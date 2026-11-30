@@ -6,6 +6,7 @@ import { useTranslations } from "@/i18n";
 import { useState } from "react";
 import ApiKeysSection from "@/pages/main/settings/categories/api-keys-section";
 import BackupSection from "@/pages/main/settings/categories/backup-section";
+import AiSourceSection from "@/pages/main/settings/categories/ai-source-section";
 import McpSection from "@/pages/main/settings/categories/mcp-section";
 import PlaceholderSection from "@/pages/main/settings/categories/placeholder-section";
 import PromptsSection from "@/pages/main/settings/categories/prompts-section";
@@ -46,6 +47,7 @@ export default function SettingsPage() {
         />
 
         <TabsContent value="apiKeys">
+          <AiSourceSection />
           <ApiKeysSection />
           <ResearchKeysSection />
         </TabsContent>

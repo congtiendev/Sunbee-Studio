@@ -16,11 +16,13 @@ import SkillsPage from "@/pages/main/library/skills";
 import SoundEffectsPage from "@/pages/main/library/sound-effects";
 import TrainingPage from "@/pages/main/library/training";
 import ImageToolsPage from "@/pages/main/library/image-tools";
+import SwarmTestPage from "@/pages/main/library/swarm-test";
 import VoicesPage from "@/pages/main/library/voices";
 import ProjectsPage from "@/pages/main/projects";
 import ProjectDetailPage from "@/pages/main/projects/detail";
 import SettingsPage from "@/pages/main/settings";
 import ThreadsVideoPage from "@/pages/main/threads-video";
+import ThreadsVideoMakePage from "@/pages/main/threads-video/make";
 import StudioPage from "@/pages/main/studio";
 import LegacyVideoStudioRedirect from "@/pages/main/studio/legacy-redirect";
 import BasicTablesPage from "@/pages/main/tables/basic-tables";
@@ -56,6 +58,10 @@ export default function App() {
         <Route path={paths.studio} element={<StudioPage />} />
 
         <Route path={paths.threadsVideo} element={<ThreadsVideoPage />} />
+        <Route
+          path={paths.threadsVideoMake}
+          element={<ThreadsVideoMakePage />}
+        />
 
         {/* Library */}
         <Route path={paths.libraryMedia} element={<MediaLibraryPage />} />
@@ -63,6 +69,7 @@ export default function App() {
         <Route path={paths.librarySkills} element={<SkillsPage />} />
         <Route path={paths.libraryTraining} element={<TrainingPage />} />
         <Route path={paths.libraryImageTools} element={<ImageToolsPage />} />
+        <Route path={paths.librarySwarmTest} element={<SwarmTestPage />} />
         <Route path={paths.libraryVoices} element={<VoicesPage />} />
         <Route path={paths.librarySoundEffects} element={<SoundEffectsPage />} />
 

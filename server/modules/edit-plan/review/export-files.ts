@@ -1,4 +1,4 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { versionedDraftName } from "../../../services/capcut/paths.js";
 import {
@@ -20,6 +20,9 @@ export interface ExportFile {
   modifiedAt: string;
   /** The V<n> of the project it was exported from. */
   version: number;
+  /** The scenes it covers ("canh1-10" in its name); absent for an export of the whole video. */
+  fromScene?: number;
+  toScene?: number;
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -36,6 +39,18 @@ export function exportVersion(fileName: string, slug: string): number | null {
     "i",
   ).exec(fileName);
   return m ? Number(m[1]) : null;
+}
+
+/** The scenes an export covers, from "V17_canh1-10_<slug>.mp4"; null for a name without a range. */
+export function exportRange(
+  fileName: string,
+  slug: string,
+): { fromScene: number; toScene: number } | null {
+  const m = new RegExp(
+    `^V\\d+_canh(\\d+)-(\\d+)_${escapeRegex(slug)}\\.mp4$`,
+    "i",
+  ).exec(fileName);
+  return m ? { fromScene: Number(m[1]), toScene: Number(m[2]) } : null;
 }
 
 /** The video's exports found in the project's `videos/` folder and CapCut's own, newest first. */
@@ -62,6 +77,7 @@ export async function listExports(slug: string): Promise<ExportFile[]> {
             size: info.size,
             modifiedAt: info.mtime.toISOString(),
             version,
+            ...exportRange(name, slug),
           });
       } catch {
         // Gone while listing: not an export any more.
@@ -71,6 +87,25 @@ export async function listExports(slug: string): Promise<ExportFile[]> {
   return [...found.values()].sort(
     (a, b) => b.version - a.version || b.modifiedAt.localeCompare(a.modifiedAt),
   );
+}
+
+/**
+ * Deletes an export by its name — every copy of it (the project's `videos/` and CapCut's folder), or it would come
+ * back in the list from the other one. Only a name from the list: a path or another file is never touched.
+ */
+export async function deleteExport(slug: string, name: string): Promise<boolean> {
+  if (exportVersion(name, slug) === null) return false;
+  let deleted = false;
+  for (const dir of [projectVideosDir(), capcutExportDir()]) {
+    if (!dir) continue;
+    try {
+      await unlink(join(dir, name));
+      deleted = true;
+    } catch {
+      // Not in this folder.
+    }
+  }
+  return deleted;
 }
 
 /** One export by its name (only a name from the list: a path or another file is not found). */

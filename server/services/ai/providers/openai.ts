@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { liveSink } from "../../live-writing.js";
 import type {
   AiRequest,
   AiStructuredRequest,
@@ -49,35 +50,78 @@ export function createOpenAiProvider(apiKey: string): LlmProvider {
     capabilities: { vision: true, webSearch: true, imageSearch: false, skills: false },
 
     async generateText(req) {
-      const response = await client.chat.completions.create({
+      const params = {
         model: req.model,
         ...(req.model.startsWith(REASONING_MODEL_PREFIX)
           ? { reasoning_effort: toOpenAiEffort(req.effort) }
           : {}),
         messages: [
-          { role: "system", content: req.system },
-          { role: "user", content: buildUserContent(req) },
+          { role: "system" as const, content: req.system },
+          { role: "user" as const, content: buildUserContent(req) },
         ],
-      });
+      };
+      // A page watching this call (a script being written) gets the text as it arrives.
+      const sink = liveSink();
+      if (sink) {
+        sink.begin();
+        const stream = await client.chat.completions.create({
+          ...params,
+          stream: true,
+        });
+        let text = "";
+        let finish: string | null | undefined;
+        for await (const chunk of stream) {
+          const choice = chunk.choices[0];
+          const delta = choice?.delta?.content;
+          if (delta) {
+            text += delta;
+            sink.push(delta);
+          }
+          if (choice?.finish_reason) finish = choice.finish_reason;
+        }
+        assertComplete(finish);
+        return text.trim();
+      }
+      const response = await client.chat.completions.create(params);
       assertComplete(response.choices[0]?.finish_reason);
       return response.choices[0]?.message?.content?.trim() ?? "";
     },
 
     async generateStructured<T>(req: AiStructuredRequest): Promise<T | null> {
-      const response = await client.chat.completions.create({
+      const params = {
         model: req.model,
         ...(req.model.startsWith(REASONING_MODEL_PREFIX)
           ? { reasoning_effort: toOpenAiEffort(req.effort) }
           : {}),
         messages: [
-          { role: "system", content: req.system },
-          { role: "user", content: buildUserContent(req) },
+          { role: "system" as const, content: req.system },
+          { role: "user" as const, content: buildUserContent(req) },
         ],
         response_format: {
-          type: "json_schema",
+          type: "json_schema" as const,
           json_schema: { name: req.schemaName, schema: req.schema, strict: true },
         },
-      });
+      };
+      // A page watching this call (scenes being made) gets the JSON as it arrives.
+      const sink = liveSink();
+      if (sink) {
+        sink.begin();
+        const stream = await client.chat.completions.create({ ...params, stream: true });
+        let raw = "";
+        let finish: string | null | undefined;
+        for await (const chunk of stream) {
+          const choice = chunk.choices[0];
+          const delta = choice?.delta?.content;
+          if (delta) {
+            raw += delta;
+            sink.push(delta);
+          }
+          if (choice?.finish_reason) finish = choice.finish_reason;
+        }
+        assertComplete(finish);
+        return raw ? (JSON.parse(raw) as T) : null;
+      }
+      const response = await client.chat.completions.create(params);
       assertComplete(response.choices[0]?.finish_reason);
       const raw = response.choices[0]?.message?.content;
       return raw ? (JSON.parse(raw) as T) : null;

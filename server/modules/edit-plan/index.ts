@@ -2,11 +2,12 @@ import type { StepModule } from "../types.js";
 import router from "./routes.js";
 import { learnStyleTask } from "./tasks/learn-style.js";
 import { pickAmbienceTask } from "./tasks/pick-ambience.js";
+import { pickFillerTask } from "./tasks/pick-filler.js";
 import { pickFontsTask } from "./tasks/pick-fonts.js";
 import { pickMusicCuesTask } from "./tasks/pick-music.js";
 import { pickSoundsTask } from "./tasks/pick-sounds.js";
 import { tagElementsTask } from "./tasks/tag-elements.js";
-import { placeLayersTask } from "./tasks/place-layers.js";
+import { composeShotTask } from "./tasks/compose-shot.js";
 import { textMotionTask } from "./tasks/text-motion.js";
 import { reviewVideoTask } from "./tasks/review-video.js";
 import { reviewExportTask } from "./tasks/review-export.js";
@@ -20,5 +21,5 @@ export const editPlanModule: StepModule = {
   key: "editPlan",
   mountPath: "edit-plan",
   router,
-  tasks: [learnStyleTask, pickFontsTask, textMotionTask, pickSoundsTask, pickMusicCuesTask, pickAmbienceTask, tagElementsTask, placeLayersTask, reviewVideoTask, reviewExportTask],
+  tasks: [learnStyleTask, pickFontsTask, textMotionTask, pickSoundsTask, pickMusicCuesTask, pickAmbienceTask, pickFillerTask, tagElementsTask, composeShotTask, reviewVideoTask, reviewExportTask],
 };

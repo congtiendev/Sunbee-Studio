@@ -11,6 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTranslations } from "@/i18n";
 import {
   CheckIcon,
+  HeartIcon,
   MicrophoneIcon,
   PencilIcon,
   PlusIcon,
@@ -23,6 +24,7 @@ import {
 } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { AddVoiceDialog } from "@/pages/main/library/voices/add-voice-dialog";
+import { MoodVoicesDialog } from "@/pages/main/library/voices/mood-voices-dialog";
 import { searchable } from "@/pages/main/library/sound-effects/category-style";
 import { NowPlayingBar } from "@/pages/main/library/sound-effects/now-playing-bar";
 import {
@@ -101,6 +103,7 @@ export default function VoicesPage() {
   const [query, setQuery] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<VoiceProfile | null>(null);
   const [renameTarget, setRenameTarget] = useState<VoiceProfile | null>(null);
+  const [moodTarget, setMoodTarget] = useState<VoiceProfile | null>(null);
   const [adding, setAdding] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
 
@@ -263,8 +266,14 @@ export default function VoicesPage() {
       )}
     </RowActionButton>
   );
-  const mineSubtitle = (p: VoiceProfile) =>
-    `${t("row.builtIn")} · ${new Date(p.createdAt).toLocaleDateString()}`;
+  const mineSubtitle = (p: VoiceProfile) => {
+    const moods = Object.keys(p.moodVoices ?? {}).length;
+    return [
+      t("row.builtIn"),
+      new Date(p.createdAt).toLocaleDateString(),
+      ...(moods > 0 ? [t("moods.count", { count: moods })] : []),
+    ].join(" · ");
+  };
 
   /** A new voice reads the sample line straight away: hear what was just made. */
   const hearNew = (profile: VoiceProfile) => {
@@ -316,7 +325,7 @@ export default function VoicesPage() {
             )}
           </div>
           <p className="mb-4 text-xs text-gray-400 dark:text-gray-500">
-            {t("tapHint")}
+            {t("tapHint")} {t("cuesHint")}
           </p>
 
           <div className="relative mb-4 max-w-sm">
@@ -418,6 +427,16 @@ export default function VoicesPage() {
                                 }),
                             )}
                             <RowActionButton
+                              label={t("moods.button")}
+                              active={Boolean(
+                                profile.moodVoices &&
+                                Object.keys(profile.moodVoices).length > 0,
+                              )}
+                              onClick={() => setMoodTarget(profile)}
+                            >
+                              <HeartIcon className="size-4" />
+                            </RowActionButton>
+                            <RowActionButton
                               label={t("renameButton")}
                               onClick={() => setRenameTarget(profile)}
                             >
@@ -518,6 +537,20 @@ export default function VoicesPage() {
           setProfiles((prev) => [profile, ...prev]);
           hearNew(profile);
         }}
+      />
+
+      <MoodVoicesDialog
+        profile={moodTarget}
+        profiles={profiles}
+        line={line}
+        onOpenChange={(open) => !open && setMoodTarget(null)}
+        onSaved={(updated) =>
+          setProfiles((prev) =>
+            prev.map((p) =>
+              p.id === updated.id ? { ...updated, favorite: p.favorite } : p,
+            ),
+          )
+        }
       />
 
       <NameDialog

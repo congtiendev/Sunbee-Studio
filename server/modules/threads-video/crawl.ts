@@ -1,9 +1,20 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { BrowserContext, Page } from "playwright-core";
-import type {
-  ThreadsComment,
-  ThreadsSourceKind,
+import {
+  THREADS_MIN_LIKES,
+  minCommentLikes,
+  relaxedCommentLikes,
+  THREADS_VIDEO_LENGTHS,
+  rankThreads,
+  type ThreadsComment,
+  type ThreadsSourceKind,
 } from "../../../shared/threads-video.js";
-import { saveFile } from "../../services/storage/files.js";
+import { dataDir } from "../../env.js";
+import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { withBrowser } from "./browser.js";
 import {
   EXTRACT_POSTS_SCRIPT,
@@ -38,6 +49,10 @@ export function listingUrl(kind: ThreadsSourceKind, value: string): string {
 
 const GOTO_TIMEOUT_MS = 45_000;
 const SCROLL_PAUSE_MS = 1800;
+/** How much further right an answer's name sits than the comment it answers, at the least (pixels). */
+const INDENT_STEP_PX = 12;
+/** Folded answers opened while a post's comments are read (each costs a click and a second or so). */
+const MAX_OPENED_REPLIES = 60;
 
 /** Waits until at least one post has drawn (or gives up quietly: an empty page is a result too). */
 async function waitForPosts(page: Page): Promise<void> {
@@ -55,20 +70,108 @@ async function collectPosts(
   page: Page,
   maxPosts: number,
   maxScrolls: number,
+  /** On a post's page: open up to this many folded answers ("Show replies") on the way, so they are read too. */
+  { openReplies = 0 }: { openReplies?: number } = {},
 ): Promise<PagePost[]> {
   const byCode = new Map<string, PagePost>();
   let stale = 0;
+  let opened = 0;
   for (let i = 0; i <= maxScrolls; i++) {
+    if (opened < openReplies)
+      opened += await openFoldedReplies(page, openReplies - opened);
     const posts = (await page.evaluate(EXTRACT_POSTS_SCRIPT)) as PagePost[];
     const before = byCode.size;
-    for (const p of posts) if (!byCode.has(p.code)) byCode.set(p.code, p);
+    for (const p of posts) {
+      const had = byCode.get(p.code);
+      if (!had) byCode.set(p.code, p);
+      else {
+        // Whether the next post is its answer is known once that one is on the page too.
+        if (p.linkedToNext) had.linkedToNext = true;
+        // Read again: the lower count stands (a count only grows slowly; a misread one jumps far up).
+        had.likes = Math.min(had.likes, p.likes);
+      }
+    }
     if (byCode.size >= maxPosts) break;
     stale = byCode.size === before ? stale + 1 : 0;
     if (stale >= 2) break;
-    await page.mouse.wheel(0, 3200);
-    await page.waitForTimeout(SCROLL_PAUSE_MS);
+    await scrollForMore(page);
   }
   return [...byCode.values()].slice(0, maxPosts);
+}
+
+/** The codes of the posts drawn on the page now (from their links). */
+const POST_CODES_ON_PAGE = `[...new Set([...document.querySelectorAll('a[href*="/post/"]')]
+  .map((a) => ((a.getAttribute("href") || "").split("/post/")[1] || "").split(/[/?#]/)[0])
+  .filter(Boolean))]`;
+
+/**
+ * Scrolls down one step and waits for what it brings: until posts not on the page before have shown and nothing new
+ * came for a moment, at most `SCROLL_PAUSE_MS` (30/11/2026: a fixed 1.8 s after every scroll made reading a post's
+ * comments take two minutes, though Threads draws the next ones in about half a second). A scroll that brings
+ * nothing still waits the whole pause, so a slow page is not taken for its end.
+ */
+async function scrollForMore(page: Page): Promise<void> {
+  const before = new Set(
+    (await page.evaluate(POST_CODES_ON_PAGE).catch(() => [])) as string[],
+  );
+  await page.mouse.wheel(0, 3200);
+  const start = Date.now();
+  let count = before.size;
+  let changedAt = 0;
+  while (Date.now() - start < SCROLL_PAUSE_MS) {
+    await page.waitForTimeout(150);
+    const now = (await page
+      .evaluate(POST_CODES_ON_PAGE)
+      .catch(() => [])) as string[];
+    if (!now.some((code) => !before.has(code))) continue;
+    // New posts came: wait until a whole batch is drawn (no change for SETTLE_MS).
+    if (now.length !== count) {
+      count = now.length;
+      changedAt = Date.now();
+    } else if (Date.now() - changedAt >= SETTLE_MS) return;
+  }
+}
+
+/** How long the page must stay unchanged after new posts came before the next scroll. */
+const SETTLE_MS = 400;
+
+/** The links that open a comment's folded answers in place ("Show replies", "View 3 more replies"). */
+const SHOW_REPLIES =
+  /^(show|view)( [0-9]+)?( more)? repl(y|ies)$|^xem( thêm)?( [0-9]+)?( câu)? trả lời$/i;
+
+/**
+ * Opens the folded answers on screen, at most `budget` of them, and says how many it opened. A comment's answers that
+ * Threads folds away (the lively ones are often there) are otherwise never read. They open in place, on the same page.
+ */
+export async function openFoldedReplies(
+  page: Page,
+  budget: number,
+): Promise<number> {
+  // Only the links on screen, clicked where they are: clicking one off screen made the browser jump to it, and a walk
+  // down the page looking for a card was thrown back and forth (29/11: 10 minutes for 2 cards).
+  const findOnScreen = `(() => {
+    const SHOW = ${SHOW_REPLIES.toString()};
+    for (const el of document.querySelectorAll("div[role=button], span, a")) {
+      if (el.dataset.sunbeeOpened || !SHOW.test((el.textContent || "").trim())) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.top < 60 || r.bottom > innerHeight - 60) continue;
+      el.dataset.sunbeeOpened = "1";
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+    return null;
+  })()`;
+  let opened = 0;
+  while (opened < budget) {
+    const at = (await page.evaluate(findOnScreen).catch(() => null)) as {
+      x: number;
+      y: number;
+    } | null;
+    if (!at) break;
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(700);
+    opened++;
+  }
+  return opened;
 }
 
 export interface ListingResult {
@@ -113,22 +216,55 @@ export interface PostResult {
 }
 
 /**
- * A post and what people answered, kept in the order the page shows them (so a story the author tells in parts reads
- * in order; sort by likes where the most liked answers are wanted). The page also draws what the post replies to
- * (above it): that is left out, only what comes after the post is kept.
+ * Switches the comments of a post page to "Top" (Threads' own ranking by how much a comment is liked and answered),
+ * which is what a page opens with; a page left on "Recent" is put back. Best effort: the page is read as it is when the
+ * switch does not work.
+ */
+async function ensureTopSort(page: Page): Promise<void> {
+  try {
+    const sort = page
+      .locator("span")
+      .filter({ hasText: /^(Recent|Mới nhất|Gần đây)$/ })
+      .first();
+    if ((await sort.count()) === 0) return;
+    await sort.click({ timeout: 3000 });
+    await page
+      .locator('[role="menuitem"], [role="menu"] *')
+      .filter({ hasText: /^(Top|Hàng đầu)$/ })
+      .first()
+      .click({ timeout: 3000 });
+    await page.waitForTimeout(1500);
+  } catch {
+    // Read the page as it is.
+  }
+}
+
+/**
+ * A post and what people answered. The comments worth reading are kept (see `rankThreads`: the lively threads, parents
+ * first, each thread from its start so the story reads in order) in the order the page shows them. The page also draws
+ * what the post replies to (above it): that is left out, only what comes after the post is kept.
  */
 export async function crawlPost(
   userId: string,
   url: string,
   {
-    maxScrolls = 6,
-    maxComments = 80,
-    withImages = false,
+    // Deep enough for a viral post: the lively comments are often far down, or folded under "Show replies" (29/11:
+    // 14 scrolls read 100 of a post's comments and missed one of 3.7K hearts; 40 read 295).
+    maxScrolls = 40,
+    maxRead = 400,
+    maxKept = 100,
+    minLikes,
+    fillChars,
   }: {
+    /** Keep quieter comments too (`relaxedCommentLikes`) until the kept ones read at least this many characters. */
+    fillChars?: number;
     maxScrolls?: number;
-    maxComments?: number;
-    /** Save the post's pictures on this computer (a post added from a link needs them; reading comments doesn't). */
-    withImages?: boolean;
+    /** How many comments are read off the page (it lists the best first, so the first screens matter most). */
+    maxRead?: number;
+    /** How many of them are kept: the ones worth reading, see `rankThreads`. */
+    maxKept?: number;
+    /** Hearts a comment needs to be kept; default `minCommentLikes` of the post. */
+    minLikes?: number;
   } = {},
 ): Promise<PostResult> {
   const target = parsePostUrl(url);
@@ -145,31 +281,102 @@ export async function crawlPost(
         timeout: GOTO_TIMEOUT_MS,
       });
       await waitForPosts(page);
-      const all = await collectPosts(page, maxComments + 1 + 10, maxScrolls);
+      await ensureTopSort(page);
+      const all = await collectPosts(page, maxRead + 1 + 10, maxScrolls, {
+        openReplies: MAX_OPENED_REPLIES,
+      });
       const at = all.findIndex((p) => p.code === target.code);
       if (at < 0) return { post: null, comments: [] };
       const post = all[at]!;
-      if (withImages) await keepImages(context, userId, [post]);
-      const comments = all
-        .slice(at + 1)
-        .filter((p) => p.text.trim().length > 0)
-        .map((p): ThreadsComment => ({
-          username: p.username,
-          text: p.text,
-          likes: p.likes,
-          replies: p.replies,
-          ...(p.datetime ? { postedAt: p.datetime } : {}),
-          url: p.url,
-          isAuthor: p.username === post.username,
-        }))
-        .slice(0, maxComments);
+      // What follows the post, each with the comment it answers when the page draws it as the next step of a thread.
+      const after = all.slice(at + 1);
+      const answers = new Map<string, string>();
+      after.forEach((p, i) => {
+        const before = after[i - 1];
+        if (before?.linkedToNext) answers.set(p.code, before.url);
+        // An answer is indented under the comment it answers: the nearest one above that sits less far right (a
+        // comment on the post between them would sit further left still, and be that nearest one).
+        if (p.indent === undefined) return;
+        for (let j = i - 1; j >= 0; j--) {
+          const up = after[j]!;
+          if (up.indent === undefined) break;
+          if (up.indent < p.indent - INDENT_STEP_PX) {
+            answers.set(p.code, up.url);
+            break;
+          }
+        }
+      });
+      const readable = after.filter(
+        (p) => p.text.trim().length > 0 || p.media.length > 0,
+      );
+      // Of everything read, the comments worth keeping: the lively threads, parents first, each from its start.
+      const drafts = readable.map((p): ThreadsComment => ({
+        username: p.username,
+        text: p.text,
+        likes: p.likes,
+        replies: p.replies,
+        url: p.url,
+        isAuthor: p.username === post.username,
+        ...(answers.has(p.code) ? { replyTo: answers.get(p.code) } : {}),
+      }));
+      // To fill a video, quieter comments are kept too when the lively ones read shorter than `fillChars`.
+      const keepAt = (least: number) =>
+        rankThreads(drafts, { limit: maxKept, minLikes: least }).flat();
+      let picked = keepAt(minLikes ?? minCommentLikes(post.likes));
+      if (fillChars)
+        // Kept for the longest video (the loosest bar): the capture chooses for the length the user wants.
+        for (const least of relaxedCommentLikes(
+          post.likes,
+          Math.max(...THREADS_VIDEO_LENGTHS),
+        )) {
+          if (picked.reduce((n, c) => n + c.text.length, 0) >= fillChars) break;
+          picked = keepAt(least);
+        }
+      const chosen = new Set(picked.map((c) => c.url));
+      // They are kept in the order of the page, which is the order a screenshot walk down the page needs.
+      const kept = readable.filter((p) => chosen.has(p.url));
+      // An answer kept whose own parent was left out (a quieter comment between, skipped) answers the nearest kept
+      // comment up its thread, so the thread still reads as one card (29/11: 400 → 19 → 504 kept 400 and 504 apart).
+      const keptUrls = new Set(kept.map((p) => p.url));
+      const keptParent = (code: string): string | undefined => {
+        const seen = new Set<string>();
+        let url = answers.get(code);
+        while (url && !keptUrls.has(url) && !seen.has(url)) {
+          seen.add(url);
+          const up = url.match(/\/post\/([A-Za-z0-9_-]+)/)?.[1];
+          url = up ? answers.get(up) : undefined;
+        }
+        return url && keptUrls.has(url) ? url : undefined;
+      };
+      // Pictures, videos' stills and profile pictures are kept on this computer: the page's links are signed and expire.
+      await keepImages(context, userId, [post, ...kept], { videos: true });
+      const comments = kept.map((p): ThreadsComment => ({
+        username: p.username,
+        ...(p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}),
+        text: p.text,
+        likes: p.likes,
+        replies: p.replies,
+        ...(p.datetime ? { postedAt: p.datetime } : {}),
+        url: p.url,
+        isAuthor: p.username === post.username,
+        ...(p.media.length
+          ? {
+              media: p.media.map((m) => ({
+                kind: m.kind,
+                url: m.url,
+                ...(m.src ? { src: m.src } : {}),
+              })),
+            }
+          : {}),
+        ...(keptParent(p.code) ? { replyTo: keptParent(p.code) } : {}),
+      }));
       return { post, comments };
     },
   );
 }
 
 /**
- * Scrolls until `want` posts that are not in `known` have been seen. A page that keeps no more posts (a feed that
+ * Scrolls until `want` posts that are not in `known` and have at least `THREADS_MIN_LIKES` hearts have been seen. A page that keeps no more posts (a feed that
  * ended, a wall for the signed-out) stops it after three scrolls with nothing new on the page at all.
  */
 async function collectFresh(
@@ -186,18 +393,25 @@ async function collectFresh(
     const before = seen.size;
     for (const p of posts) {
       seen.add(p.code);
-      if (!known.has(p.code) && !fresh.has(p.code)) fresh.set(p.code, p);
+      const had = fresh.get(p.code);
+      if (had) had.likes = Math.min(had.likes, p.likes);
+      if (
+        !known.has(p.code) &&
+        !fresh.has(p.code) &&
+        p.likes >= THREADS_MIN_LIKES
+      )
+        fresh.set(p.code, p);
     }
     if (fresh.size >= want) break;
     stale = seen.size === before ? stale + 1 : 0;
     if (stale >= 3) break;
-    await page.mouse.wheel(0, 3200);
-    await page.waitForTimeout(SCROLL_PAUSE_MS);
+    await scrollForMore(page);
   }
   return [...fresh.values()].slice(0, want);
 }
 
 const MAX_IMAGE_BYTES = 8_000_000;
+const KEEP_AT_ONCE = 6;
 const IMAGE_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -205,47 +419,197 @@ const IMAGE_EXT: Record<string, string> = {
   "image/gif": "gif",
 };
 
+/** Fetches one picture (a link, or a `data:` URL from the page) and stores it; null when it can't be had. */
+async function keepOne(
+  context: BrowserContext,
+  userId: string,
+  url: string,
+  name: string,
+): Promise<string | null> {
+  try {
+    let mime = "";
+    let body: Buffer | null = null;
+    const data = url.match(/^data:([^;,]+);base64,(.*)$/s);
+    if (data) {
+      mime = data[1]!;
+      body = Buffer.from(data[2]!, "base64");
+    } else {
+      const res = await context.request.get(url, { timeout: 15_000 });
+      mime = (res.headers()["content-type"] ?? "").split(";")[0]!.trim();
+      body = res.ok() ? await res.body() : null;
+    }
+    if (
+      body &&
+      body.length > 0 &&
+      body.length <= MAX_IMAGE_BYTES &&
+      mime.startsWith("image/")
+    ) {
+      const stored = await saveFile(
+        userId,
+        "threads-image",
+        body,
+        `${name}.${IMAGE_EXT[mime] ?? "img"}`,
+        mime,
+      );
+      return `/api/files/${stored.id}`;
+    }
+  } catch {
+    // The original link stays.
+  }
+  return null;
+}
+
+const MAX_VIDEO_BYTES = 120_000_000;
+const KEEP_VIDEOS_AT_ONCE = 3;
+
+/** One still frame of a video (a stored file's path, or a link ffmpeg opens itself), kept as a picture; null on failure. */
+async function stillOf(
+  userId: string,
+  source: string,
+  name: string,
+): Promise<string | null> {
+  try {
+    const dir = join(dataDir(), "cache", "threads-stills");
+    mkdirSync(dir, { recursive: true });
+    const out = join(dir, `${randomUUID()}.jpg`);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        "ffmpeg",
+        [
+          "-v",
+          "error",
+          "-y",
+          "-ss",
+          "0.4",
+          "-i",
+          source,
+          "-frames:v",
+          "1",
+          "-vf",
+          "scale=720:-2",
+          out,
+        ],
+        { timeout: 40_000 },
+      );
+      child.on("error", reject);
+      child.on("close", (code) =>
+        code === 0
+          ? resolve()
+          : reject(new Error("ffmpeg could not take a still")),
+      );
+    });
+    const body = await readFile(out);
+    await rm(out, { force: true });
+    const stored = await saveFile(
+      userId,
+      "threads-image",
+      body,
+      `${name}.jpg`,
+      "image/jpeg",
+    );
+    return `/api/files/${stored.id}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Downloads a video file and stores it; null when it can't be had or is too big. */
+async function keepVideo(
+  context: BrowserContext,
+  userId: string,
+  url: string,
+  name: string,
+): Promise<{ link: string; path: string } | null> {
+  try {
+    const res = await context.request.get(url, { timeout: 90_000 });
+    const mime = (res.headers()["content-type"] ?? "").split(";")[0]!.trim();
+    const body = res.ok() ? await res.body() : null;
+    if (!body || body.length === 0 || body.length > MAX_VIDEO_BYTES)
+      return null;
+    const stored = await saveFile(
+      userId,
+      "threads-image",
+      body,
+      `${name}.mp4`,
+      mime.startsWith("video/") ? mime : "video/mp4",
+    );
+    const file = getFileForUser(userId, false, stored.id);
+    return file
+      ? { link: `/api/files/${stored.id}`, path: file.absolutePath }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Saves each post's pictures on this computer and points the post at the saved copies (`/api/files/<id>`). The links
- * Instagram's servers give are signed and stop working after a while, and a video made from a post needs the file.
- * A picture that can't be fetched keeps its original link.
+ * Saves the pictures of these posts on this computer — their own pictures, the stills of their videos and the profile
+ * pictures — and points them at the saved copies (`/api/files/<id>`). The links Instagram's servers give are signed and
+ * stop working after a while, and a video made from a post needs the file. A picture that can't be fetched keeps its
+ * original link. Each address is fetched once (a person who wrote ten comments has one profile picture).
+ *
+ * Videos: with `videos` the files are downloaded too (the post's window plays them); without it a video keeps the
+ * page's own link (signed, it stops working later) and only gets a still frame, which ffmpeg takes from the link.
  */
 async function keepImages(
   context: BrowserContext,
   userId: string,
   posts: PagePost[],
+  { videos = false }: { videos?: boolean } = {},
 ): Promise<void> {
+  // Videos first: each gets its still (when the page gave none) and, with `videos`, a copy of its file.
+  const sources = new Set<string>();
+  for (const post of posts)
+    for (const m of post.media)
+      if (m.kind === "video" && m.src) sources.add(m.src);
+  const made = new Map<string, { src: string; url: string }>();
+  const videoQueue = [...sources];
+  const videoWorker = async () => {
+    for (let src = videoQueue.shift(); src; src = videoQueue.shift()) {
+      const n = made.size + 1;
+      const copy = videos
+        ? await keepVideo(context, userId, src, `threads-video-${n}`)
+        : null;
+      const url =
+        (await stillOf(userId, copy?.path ?? src, `threads-still-${n}`)) ?? "";
+      made.set(src, { src: copy?.link ?? src, url });
+    }
+  };
+  await Promise.all(Array.from({ length: KEEP_VIDEOS_AT_ONCE }, videoWorker));
   for (const post of posts) {
-    post.imageUrls = await Promise.all(
-      post.imageUrls.map(async (url, n) => {
-        try {
-          const res = await context.request.get(url, { timeout: 15_000 });
-          const mime = (res.headers()["content-type"] ?? "")
-            .split(";")[0]!
-            .trim();
-          const body = res.ok() ? await res.body() : null;
-          if (
-            body &&
-            body.length > 0 &&
-            body.length <= MAX_IMAGE_BYTES &&
-            mime.startsWith("image/")
-          ) {
-            const ext = IMAGE_EXT[mime] ?? "img";
-            const stored = await saveFile(
-              userId,
-              "threads-image",
-              body,
-              `${post.code}-${n + 1}.${ext}`,
-              mime,
-            );
-            return `/api/files/${stored.id}`;
-          }
-        } catch {
-          // Keep the link below.
-        }
-        return url;
-      }),
-    );
+    post.media = post.media.map((m) => {
+      const video = m.kind === "video" ? made.get(m.src) : undefined;
+      return video ? { ...m, src: video.src, url: m.url || video.url } : m;
+    });
+  }
+
+  const wanted = new Set<string>();
+  for (const post of posts) {
+    for (const m of post.media) if (m.url) wanted.add(m.url);
+    if (post.avatarUrl) wanted.add(post.avatarUrl);
+  }
+  const queue = [...wanted].filter((url) => !url.startsWith("/api/files/"));
+  const stored = new Map<string, string>();
+  const worker = async () => {
+    for (let url = queue.shift(); url; url = queue.shift()) {
+      const saved = await keepOne(
+        context,
+        userId,
+        url,
+        `threads-${stored.size + 1}`,
+      );
+      if (saved) stored.set(url, saved);
+    }
+  };
+  await Promise.all(Array.from({ length: KEEP_AT_ONCE }, worker));
+  const swap = (url: string) => stored.get(url) ?? url;
+  for (const post of posts) {
+    post.media = post.media.map((m) => ({ ...m, url: swap(m.url) }));
+    post.imageUrls = post.media
+      .map((m) => m.url)
+      .filter(Boolean)
+      .slice(0, 4);
+    if (post.avatarUrl) post.avatarUrl = swap(post.avatarUrl);
   }
 }
 

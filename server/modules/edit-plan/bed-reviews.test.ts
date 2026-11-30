@@ -53,7 +53,8 @@ void test("one place keeps one recording: no flicker between two, no gap inside 
 void test("music and ambience each read their own part of the skill", () => {
   const music = editSkillRules("music")!;
   const place = editSkillRules("ambience")!;
-  assert.ok(music.includes("Mức âm lượng") && !music.includes("Cách chọn một âm"));
-  assert.ok(place.includes("Cách chọn một âm") && !place.includes("Mức âm lượng"));
-  assert.ok(music.includes("Luật nhà Sunbee") && place.includes("Luật nhà Sunbee"));
+  // (capcut-editing/rules.md: music reads §2, 8, 9; ambience §2, 8, 10.)
+  assert.ok(music.includes("## 9. Nhạc nền") && !music.includes("## 10. Âm nền"));
+  assert.ok(place.includes("## 10. Âm nền") && !place.includes("## 9. Nhạc nền"));
+  assert.ok(music.includes("## 2. Số chung của nhà") && place.includes("## 2. Số chung của nhà"));
 });

@@ -1,4 +1,5 @@
 import { readyNote, readyRange, skippedScenes } from "./export-gate.js";
+import { measureRenderDriftLater } from "./review/render-drift.js";
 import {
   nextDraftVersion,
   recordDraftVersion,
@@ -20,13 +21,16 @@ import type {
   EditReviewExportRequest,
   EditReviewExportResponse,
   EditReviewExportsResponse,
+  EditPicturesToRedoMarkRequest,
   EditReviewIssuesResolveRequest,
   EditReviewIssuesResponse,
   EditReviewApplyResponse,
   EditReviewPicturesRequest,
+  EditExportFixRequest,
+  EditExportFixResponse,
 } from "../../../shared/edit-plan.js";
 import type { User } from "../../../shared/types.js";
-import { restartCapcut } from "./capcut-launch.js";
+import { openDraftInCapcut, type CapcutOpenResult } from "./capcut-launch.js";
 import {
   applyReview,
   currentReview,
@@ -37,20 +41,25 @@ import {
 import {
   issuesMarkdown,
   listIssues,
+  markIssuesByUser,
   resolveIssues,
 } from "./review/issues-repo.js";
-import { picturesToRedo } from "./review/pictures-to-redo.js";
-import { EDITED_MARK } from "../image-tools/service.js";
+import { picturesToRedo, redoKeyOf } from "./review/pictures-to-redo.js";
+import { redoMarksOf, setRedoMarks } from "./review/redo-marks-repo.js";
+import { EDITED_MARK, editOf } from "../image-tools/service.js";
+import { isSurfacePart } from "../../../shared/image-tools.js";
 import { pictureCheckProblems } from "../assets/picture-check.js";
 import { earlierPicksOf, listSceneResources } from "../assets/repo.js";
-import { exportSlug, listExports } from "./review/export-files.js";
+import { deleteExport, exportSlug, findExport, listExports } from "./review/export-files.js";
+import { liveExportLookOf } from "./review/export-review-live.js";
 import { reviewExport } from "./review/export-review.js";
+import { fixExportIssues } from "./review/export-fix.js";
 import {
   buildOnce,
   buildReviewedAndSave,
   isBuilding,
 } from "./build-service.js";
-import { buildProgressKey, getBuildProgress } from "./build-progress.js";
+import { buildEventsAfter, buildProgressKey, getBuildProgress } from "./build-progress.js";
 import {
   approvedScenesOf,
   buildKeysOf,
@@ -60,6 +69,9 @@ import {
   voicesOnBuild,
 } from "./build-inputs.js";
 import { loadSavedPlan, savePlan } from "./saved-plans.js";
+import { captureGolden, readGolden, removeGolden } from "./golden-frames.js";
+import { handoverBlockers, listScores } from "./quality-score.js";
+import { HANDOVER_BLOCKED } from "../../../shared/edit-plan.js";
 import { setApprovedScenes } from "../../services/db/videos-repo.js";
 import { loadPlanSetup } from "./plan-setup.js";
 import { requireVideoAccess } from "../../middleware/require-access.js";
@@ -73,6 +85,10 @@ import { writeCapcutDraft } from "../../services/capcut/writer.js";
 import { QA_REPORT_FILE, qaReportMarkdown } from "./qa-report.js";
 import { capcutChoices } from "../../services/capcut/lookup.js";
 import { countAssetsBySourcePack } from "../assets/repo.js";
+import { isSpriteSheetText } from "../../../shared/prompt-lock.js";
+import type { BuildPreviewResponse, SpriteRef } from "../../../shared/edit-plan.js";
+import { gridFromDescription } from "./sprites.js";
+import { priorEvents } from "./build-events.js";
 import { listSfxKitCategories } from "../assets/sound-effects/sfx-kit-catalog.js";
 import { learnEditingStyle } from "./learn/service.js";
 import { addEditOps, deleteEditOp, listEditOps } from "./overrides-repo.js";
@@ -283,6 +299,51 @@ router.get("/approve", requireAuth, requireVideoAccess, (req, res) => {
 });
 
 /**
+ * Golden frames ("khung hình chuẩn"): GET /api/edit-plan/golden?videoId= lists them; POST /api/edit-plan/golden
+ * {videoId, shots: ["12/1", …], source?} keeps those shots of the saved build as golden; POST /api/edit-plan/golden/remove
+ * {videoId, shots} drops them. Every build after is compared with them (`QA_GOLDEN_SCORE`, `QA_GOLDEN_DRIFT`).
+ */
+router.get("/golden", requireAuth, requireVideoAccess, async (req, res) => {
+  const videoId = String(req.query.videoId ?? "");
+  const set = await readGolden(videoId);
+  res.json({ shots: set.shots.map(({ frame: _frame, ...rest }) => ({ ...rest, hasFrame: Boolean(_frame) })) });
+});
+
+router.post("/golden", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, shots, source } = req.body as { videoId?: string; shots?: unknown; source?: unknown };
+  if (!videoId || !Array.isArray(shots) || !shots.every((s) => typeof s === "string" && /^\d+\/\d+$/.test(s))) {
+    res.status(400).json({ error: "Yêu cầu không hợp lệ: cần danh sách shot dạng \"cảnh/shot\"." });
+    return;
+  }
+  try {
+    const saved = await loadSavedPlan(videoId);
+    if (!saved) {
+      res.status(409).json({ error: "Chưa có bản dựng đã lưu — dựng ở bước 3 trước." });
+      return;
+    }
+    const { version } = loadPlanSetup(req.user! as User, videoId);
+    const label = typeof source === "string" && source.trim() ? source.trim().slice(0, 80) : `bản dựng ${saved.plan.builtAt?.slice(0, 16) ?? ""}`;
+    res.json(await captureGolden(videoId, saved.plan, version.scenes, shots as string[], label));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** GET /api/edit-plan/scores?videoId= — the video's build scores, newest first (plan giai đoạn 6). */
+router.get("/scores", requireAuth, requireVideoAccess, (req, res) => {
+  res.json({ scores: listScores(String(req.query.videoId ?? "")) });
+});
+
+router.post("/golden/remove", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, shots } = req.body as { videoId?: string; shots?: unknown };
+  if (!videoId || !Array.isArray(shots) || !shots.every((s) => typeof s === "string")) {
+    res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+    return;
+  }
+  res.json({ removed: await removeGolden(videoId, shots as string[]) });
+});
+
+/**
  * POST /api/edit-plan/approve — the scenes the user has approved (the list replaces the old one): the AI's review
  * leaves them alone while what they are made from stays the same. Returns the scenes' status as the build dialog lists it.
  */
@@ -328,13 +389,32 @@ router.get("/review/issues", requireAuth, requireVideoAccess, (req, res) => {
   } satisfies EditReviewIssuesResponse);
 });
 
+/**
+ * POST /api/edit-plan/review/issues/auto-fix — "AI tự sửa" the problems seen in an exported video: each looked at
+ * again on the latest build and fixed by an edit (kept on the next build), sent to step 2, or closed when not there.
+ */
+router.post("/review/issues/auto-fix", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, ids } = req.body as Partial<EditExportFixRequest>;
+  if (!videoId || !Array.isArray(ids) || ids.length === 0 || !ids.every((id) => typeof id === "string")) {
+    res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+    return;
+  }
+  try {
+    const result = await fixExportIssues(req.user!, videoId, ids.slice(0, 60));
+    const issues = listIssues(videoId, req.query.all === "1");
+    res.json({ ...result, issues, markdown: issuesMarkdown(videoId, issues) } satisfies EditExportFixResponse);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
+
 /** POST /api/edit-plan/review/issues/resolve — marks problems done (or opens them again). */
 router.post(
   "/review/issues/resolve",
   requireAuth,
   requireVideoAccess,
   (req, res) => {
-    const { videoId, ids, resolved } =
+    const { videoId, ids, resolved, skipped } =
       req.body as Partial<EditReviewIssuesResolveRequest>;
     if (
       !videoId ||
@@ -346,6 +426,8 @@ router.post(
       return;
     }
     resolveIssues(videoId, ids, resolved);
+    // The user's own mark: later looks leave these closed (and are told not to raise them again).
+    markIssuesByUser(videoId, ids, resolved, skipped === true);
     const issues = listIssues(videoId, req.query.all === "1");
     res.json({
       issues,
@@ -377,6 +459,93 @@ router.get(
         exports: found.map(({ path: _path, ...file }) => file),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
       } satisfies EditReviewExportsResponse);
+    } catch (err) {
+      res.status(400).json({ error: errorMessage(err) });
+    }
+  },
+);
+
+/**
+ * DELETE /api/edit-plan/review/exports?videoId=&name= — deletes one CapCut export of this video (every copy: the
+ * project's videos/ folder and CapCut's own). Only a name from the list; returns the list again.
+ */
+router.delete(
+  "/review/exports",
+  requireAuth,
+  requireVideoAccess,
+  async (req, res) => {
+    const { videoId, name } = req.query;
+    if (typeof videoId !== "string" || typeof name !== "string" || !name) {
+      res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+      return;
+    }
+    try {
+      const saved = await loadSavedPlan(videoId);
+      const slug = saved ? exportSlug(saved.plan.timeline.name) : null;
+      if (!slug || !(await findExport(slug, name))) {
+        res.status(404).json({ error: "Không tìm thấy video đã xuất." });
+        return;
+      }
+      if (liveExportLookOf(videoId).active && liveExportLookOf(videoId).name === name) {
+        res.status(409).json({ error: "AI đang xem video này — đợi xong rồi xoá." });
+        return;
+      }
+      await deleteExport(slug, name);
+      res.json({
+        exports: (await listExports(slug)).map(({ path: _path, ...file }) => file),
+        ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
+      } satisfies EditReviewExportsResponse);
+    } catch (err) {
+      res.status(400).json({ error: errorMessage(err) });
+    }
+  },
+);
+
+/** GET /api/edit-plan/review/exports/live?videoId= — the AI's look at an exported video under way (polled by the page). */
+router.get("/review/exports/live", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  res.json(liveExportLookOf(videoId));
+});
+
+/** GET /api/edit-plan/review/exports/sheet?videoId=&index= — one frame sheet the look cut (4 frames), as it shows live. */
+router.get("/review/exports/sheet", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  const index = Number(req.query.index);
+  if (!videoId || !Number.isInteger(index) || index < 0) {
+    res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+    return;
+  }
+  const file = join(dataDir(), "cache", "review-export", videoId.replace(/[^\w-]/g, ""), `sheet${index}.jpg`);
+  res.sendFile(file, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: "Không có khung này." });
+  });
+});
+
+/**
+ * GET /api/edit-plan/exports/video?videoId=&name= — one CapCut export as a video the editor can play (`name` from the
+ * list above; Range requests work, so it can be seeked). Only a name from the list is served, never a path.
+ */
+router.get(
+  "/exports/video",
+  requireAuth,
+  requireVideoAccess,
+  async (req, res) => {
+    const { videoId, name } = req.query;
+    if (typeof videoId !== "string" || typeof name !== "string" || !name) {
+      res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+      return;
+    }
+    try {
+      const saved = await loadSavedPlan(videoId);
+      const file = saved
+        ? await findExport(exportSlug(saved.plan.timeline.name), name)
+        : null;
+      if (!file) {
+        res.status(404).json({ error: "Không tìm thấy video đã xuất." });
+        return;
+      }
+      res.type("video/mp4");
+      res.sendFile(file.path, { acceptRanges: true });
     } catch (err) {
       res.status(400).json({ error: errorMessage(err) });
     }
@@ -436,8 +605,10 @@ router.get(
       );
       // Only notes whose picture is still the one noted: a new image picked since makes a note out of date.
       const { pictures } = await currentReview(req.user!, videoId);
-      res.json({
-        items: picturesToRedo(
+      // Lines the user marked done or skipped are left out, unless asked for (`all=1`).
+      const marks = redoMarksOf(videoId);
+      const all = req.query.all === "1";
+      const listed = picturesToRedo(
           version.scenes,
           picked,
           pictures,
@@ -450,11 +621,53 @@ router.get(
               .map((r) => r.assetId),
           ),
           (version.characterRoster ?? []).map((c) => c.name).filter((n) => n.length > 1),
-        ),
-      });
+        )
+        .map((item) => {
+          const key = redoKeyOf(item);
+          const mark = marks.get(key);
+          // The picture shown is an edit made in the image tools: it can be put back from the line itself.
+          const url = item.assetId ? resources.find((r) => r.assetId === item.assetId)?.candidate.url : undefined;
+          const fileId = url ? /^\/api\/files\/([^/?#]+)/.exec(url)?.[1] : undefined;
+          const edit = fileId ? editOf(req.user!, fileId) : null;
+          // Red only when a desk strip was erased from a picture whose desk was already erased (V4 s13/2: the hoodie went).
+          const surfaceOf = (note: string | undefined) => {
+            const part = note ? /(?:^|\s)bỏ\s+(.+)$/.exec(note)?.[1] : undefined;
+            return Boolean(part && isSurfacePart(part));
+          };
+          const twice = Boolean(edit && surfaceOf(edit.note) && surfaceOf(editOf(req.user!, edit.sourceId)?.note));
+          return {
+            ...item,
+            key,
+            ...(mark ? { mark } : {}),
+            ...(edit ? { edit: { note: edit.note, surface: twice } } : {}),
+          };
+        })
+        .filter((item) => all || !item.mark);
+      res.json({ items: listed });
     } catch (err) {
       res.status(400).json({ error: errorMessage(err) });
     }
+  },
+);
+
+/** POST /api/edit-plan/review/pictures-to-redo/mark — lines of the list marked done or skipped, or unmarked. */
+router.post(
+  "/review/pictures-to-redo/mark",
+  requireAuth,
+  requireVideoAccess,
+  (req, res) => {
+    const { videoId, keys, status } = req.body as Partial<EditPicturesToRedoMarkRequest>;
+    if (
+      typeof videoId !== "string" ||
+      !Array.isArray(keys) ||
+      !keys.every((k) => typeof k === "string" && k.length < 600) ||
+      !(status === "done" || status === "skipped" || status === null)
+    ) {
+      res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+      return;
+    }
+    setRedoMarks(videoId, keys, status);
+    res.json({ ok: true });
   },
 );
 
@@ -548,11 +761,14 @@ router.get("/build/progress", requireAuth, requireVideoAccess, (req, res) => {
     res.status(400).json({ error: "Thiếu video." });
     return;
   }
-  const progress = getBuildProgress(buildProgressKey(req.user!.id, videoId));
+  const key = buildProgressKey(req.user!.id, videoId);
+  const progress = getBuildProgress(key);
+  // The events after the last one the page has (step 3's editor view replays them).
+  const after = typeof req.query.after === "string" && /^\d+$/.test(req.query.after) ? Number(req.query.after) : 0;
   res.json(
     progress
-      ? { running: true, ...progress }
-      : { running: false, percent: 0, label: "" },
+      ? { running: true, ...progress, events: buildEventsAfter(key, after) }
+      : { running: false, percent: 0, label: "", events: buildEventsAfter(key, after) },
   );
 });
 
@@ -617,12 +833,25 @@ router.post("/capcut", requireAuth, requireVideoAccess, async (req, res) => {
     fromScene,
     toScene,
     restartCapcut: restart,
+    renderMp4,
+    mp4Resolution,
+    force,
   } = req.body as CapcutExportRequest;
   if (!videoId) {
     res.status(400).json({ error: "Thiếu video." });
     return;
   }
   try {
+    // The gate before handing a build over (plan "tối ưu quy trình", giai đoạn 6): a build worse than the last, with an
+    // edit error left or rules fighting without an order, is not exported unless the person says so.
+    if (!force) {
+      const [current, previous] = listScores(videoId, 2);
+      const blockers = current ? handoverBlockers(current, previous) : [];
+      if (blockers.length) {
+        res.status(409).json({ error: `${HANDOVER_BLOCKED}${blockers.join(" ")}`, blockers });
+        return;
+      }
+    }
     // Made in order: never past the unbroken run of scenes with all their pictures.
     const gated = pictureGatedRange(req.user!, videoId, {
       fromScene: sceneNumber(fromScene),
@@ -673,18 +902,25 @@ router.post("/capcut", requireAuth, requireVideoAccess, async (req, res) => {
     // The older versions of this video go (one project per video in CapCut), but never one with hand changes not
     // pulled in yet.
     const cleanup = await removeOlderDrafts(videoId, draft.folderName);
-    // Closing and reopening CapCut only when no older project of this video is left with changes not read back yet.
-    const restarted =
-      restart === true
+    // The new draft opened in CapCut (in the background) — and exported to MP4 when asked — only when no older project
+    // of this video is left with changes not read back yet (opening it closes the project open in CapCut).
+    const opened: { note: string; mp4?: CapcutOpenResult["mp4"] } =
+      restart === true || renderMp4 === true
         ? cleanup.kept.length > 0
           ? {
-              note: "Không đóng CapCut: còn bản cũ có chỉnh tay chưa kéo về Sunbee.",
+              note: "Không mở bản nháp trong CapCut: còn bản cũ có chỉnh tay chưa kéo về Sunbee.",
             }
-          : await restartCapcut()
+          : await openDraftInCapcut(draft.folderPath, draft.folderName, {
+              exportMp4: renderMp4 === true,
+              expectedMs: draft.durationMs,
+              ...(mp4Resolution ? { resolution: mp4Resolution } : {}),
+            })
         : { note: "" };
+    // The MP4 CapCut made, compared with the plan shot by shot (no AI): kept with this build's score.
+    if (opened.mp4) measureRenderDriftLater(videoId, plan, opened.mp4.file);
     const notes = [
       note,
-      restarted.note,
+      opened.note,
       cleanup.removed.length
         ? `Đã xoá ${cleanup.removed.length} bản cũ của video này trong CapCut.`
         : "",
@@ -698,6 +934,7 @@ router.post("/capcut", requireAuth, requireVideoAccess, async (req, res) => {
       durationMs: draft.durationMs,
       warnings: plan.warnings,
       ...(notes.length ? { note: notes.join(" ") } : {}),
+      ...(opened.mp4 ? { mp4: opened.mp4 } : {}),
     };
     res.json(response);
   } catch (err) {
@@ -870,6 +1107,61 @@ router.post("/learn-style", requireAuth, async (req, res) => {
     );
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * GET /api/edit-plan/build-preview?videoId=&fromScene=&toScene= — the scenes a build covers, with each one's length,
+ * words and picked pictures (background, a cut-out), for the editor the page animates while the build runs.
+ */
+router.get("/build-preview", requireAuth, requireVideoAccess, async (req, res) => {
+  const videoId = req.query.videoId;
+  if (typeof videoId !== "string" || !videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  const num = (v: unknown) => (typeof v === "string" && /^\d+$/.test(v) ? Number(v) : undefined);
+  try {
+    const { video, version } = loadPlanSetup(req.user!, videoId);
+    const from = num(req.query.fromScene) ?? 1;
+    const to = num(req.query.toScene) ?? Number.MAX_SAFE_INTEGER;
+    const picks = new Map(listSceneResources(videoId).map((p) => [p.assetId, p.candidate.url]));
+    // Each pick as the view shows it: a sprite sheet by its grid (its first cell); a sheet whose grid isn't written
+    // down is left out (the whole grid would show).
+    const refOf = (a: { id: string; description: string }): SpriteRef | null => {
+      const src = picks.get(a.id);
+      if (!src) return null;
+      if (!isSpriteSheetText(a.description)) return { src, cols: 1, rows: 1 };
+      const grid = gridFromDescription(a.description);
+      return grid ? { src, cols: grid.cols, rows: grid.rows } : null;
+    };
+    const scenes: BuildPreviewResponse["scenes"] = version.scenes
+      .filter((s) => s.index >= from && s.index <= to)
+      .map((s) => {
+        const backdrop = s.requiredAssets.filter((a) => (a.layer ?? "scene") === "scene").map(refOf).find((r) => r && r.cols * r.rows === 1);
+        const sprite = s.requiredAssets.filter((a) => a.layer === "cutout").map(refOf).find(Boolean);
+        return {
+          index: s.index,
+          seconds: Math.max(1, s.estimatedDurationSec || 4),
+          narration: (s.narration ?? "").trim(),
+          ...(backdrop ? { backdropUrl: backdrop.src } : {}),
+          ...(sprite ? { sprite } : {}),
+        };
+      });
+    const pictures: Record<string, SpriteRef> = {};
+    for (const s of version.scenes) {
+      if (s.index < from || s.index > to) continue;
+      for (const a of s.requiredAssets) {
+        const ref = refOf(a);
+        if (ref) pictures[a.id] = ref;
+      }
+    }
+    // The plan saved last time, cut to the scenes asked for: the view lays it while the new build works.
+    const saved = await loadSavedPlan(videoId);
+    const prior = saved ? priorEvents(saved.plan, version, picks).filter((e) => !("scene" in e) || (e.scene >= from && e.scene <= to)) : undefined;
+    res.json({ videoName: video.name, scenes, pictures, ...(prior?.length ? { prior } : {}) } satisfies BuildPreviewResponse);
+  } catch (err) {
+    res.status(404).json({ error: err instanceof Error ? err.message : String(err) });
   }
 });
 

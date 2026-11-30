@@ -27,6 +27,7 @@ import {
   updateDraftScriptText,
 } from "./repo.js";
 import { analyzeScriptForUser, approveScriptVersion, extractNarrationForVersion } from "./service.js";
+import { liveAnalysisOf, liveWritingOf, withLiveAnalysis, withLiveWriting } from "../../services/live-writing.js";
 import { planEditForVideo } from "./plan-edit-service.js";
 import { applyRealBackgroundsForVideo, swapAssetSourceForVideo } from "./real-backgrounds-service.js";
 import { planShotsForRange } from "./shot-plan-service.js";
@@ -200,9 +201,10 @@ router.post(
 router.post("/from-document", requireAuth, requireVideoAccess, async (req, res) => {
   try {
     const body = req.body as ScriptFromDocumentRequest;
-    const { scriptText, documentTitles } = await writeScriptFromDocuments(
-      req.user!,
-      body,
+    const { scriptText, documentTitles } = await withLiveWriting(
+      req.user!.id,
+      body.videoId,
+      () => writeScriptFromDocuments(req.user!, body),
     );
     const version = saveScriptVersion(
       req.user!.id,
@@ -226,11 +228,27 @@ router.post("/from-document", requireAuth, requireVideoAccess, async (req, res) 
   }
 });
 
+/** The script being written for a video right now, as far as the AI has got (polled by the page while it writes). */
+router.get("/live", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : undefined;
+  res.json(liveWritingOf(req.user!.id, videoId));
+});
+
+/** The analysis of a video's script into scenes under way right now, scene by scene (polled by the page). */
+router.get("/analysis-live", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : undefined;
+  res.json(liveAnalysisOf(req.user!.id, videoId));
+});
+
 /** Source "idea": AI writes the script straight from a short idea; saved as a draft. */
 router.post("/from-idea", requireAuth, requireVideoAccess, async (req, res) => {
   try {
     const body = req.body as ScriptFromIdeaRequest;
-    const { scriptText } = await writeScriptFromIdea(req.user!, body);
+    const { scriptText } = await withLiveWriting(
+      req.user!.id,
+      body.videoId,
+      () => writeScriptFromIdea(req.user!, body),
+    );
     const version = saveScriptVersion(
       req.user!.id,
       "idea",
@@ -256,10 +274,10 @@ router.post("/from-idea", requireAuth, requireVideoAccess, async (req, res) => {
 /** Source "template": new script + scenes modelled on an analyzed version; saved as analyzed. */
 router.post("/from-template", requireAuth, requireVideoAccess, async (req, res) => {
   try {
+    const body = req.body as ScriptFromTemplateRequest;
     res.json(
-      await writeScriptFromTemplate(
-        req.user!,
-        req.body as ScriptFromTemplateRequest,
+      await withLiveWriting(req.user!.id, body.videoId, () =>
+        writeScriptFromTemplate(req.user!, body),
       ),
     );
   } catch (err) {
@@ -270,7 +288,11 @@ router.post("/from-template", requireAuth, requireVideoAccess, async (req, res) 
 router.post("/analyze", requireAuth, requireVideoAccess, async (req, res) => {
   try {
     res.json(
-      await analyzeScriptForUser(req.user!, req.body as ScriptAnalyzeRequest),
+      await withLiveAnalysis(
+        req.user!.id,
+        (req.body as ScriptAnalyzeRequest).videoId,
+        () => analyzeScriptForUser(req.user!, req.body as ScriptAnalyzeRequest),
+      ),
     );
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
@@ -315,6 +337,7 @@ router.post("/plan-shots", requireAuth, requireVideoAccess, async (req, res) => 
         toScene: body.toScene,
         ...(body.fresh === true ? { fresh: true } : {}),
         ...(body.rebuildShared === true ? { rebuildShared: true } : {}),
+        ...(body.lightModel === true ? { lightModel: true } : {}),
       }),
     );
   } catch (err) {

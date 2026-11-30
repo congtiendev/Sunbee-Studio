@@ -3,9 +3,14 @@ import type { ScriptResources } from "@shared/types";
 
 const LABEL =
   "text-[11px] font-medium tracking-wide text-gray-400 uppercase dark:text-gray-500";
-const VALUE = "mt-1 text-sm leading-relaxed break-words text-gray-800 dark:text-white/90";
+const VALUE =
+  "mt-1 text-sm leading-relaxed break-words text-gray-800 dark:text-white/90";
 
-export default function ResourcesPanel({ resources }: { resources: ScriptResources }) {
+export default function ResourcesPanel({
+  resources,
+}: {
+  resources: ScriptResources;
+}) {
   const t = useTranslations("videoStudio.script");
   const rows: [label: string, value: string | number][] = [
     [t("shotCount"), resources.shotCount],

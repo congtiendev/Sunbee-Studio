@@ -1,3 +1,5 @@
+import { MP4_RESOLUTIONS, type Mp4Resolution } from "@shared/edit-plan";
+import { loadMp4AutoReview, loadMp4Resolution, saveMp4AutoReview, saveMp4Resolution } from "./mp4-resolution";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -45,12 +47,26 @@ export interface BuildChoices {
   fresh: boolean;
   /** Put the build into a CapCut draft right after it (editing is done in CapCut). */
   exportToCapcut: boolean;
-  /** Close CapCut and open it again after the export, so the new draft is at the top of its list. */
+  /** Open the new draft in CapCut after the export (in the background). */
   restartCapcut: boolean;
+  /** Then export it to MP4 with CapCut's own export. */
+  renderMp4: boolean;
+  mp4Resolution: Mp4Resolution;
   /** The video's switch: the AI fixes what it finds on its own (else the user confirms each fix). */
   reviewAutoFix: boolean;
   /** The scenes the user approved: the AI's review leaves them alone (saved on the video). */
   approvedScenes: number[];
+  /** Scenes where a swarm of cursors flies over the start (decoration, saved on the video); [] = off. */
+  swarmScenes: number[];
+}
+
+/** The scene numbers a typed list names ("1, 12, 30-32"), at most 200. */
+function sceneNumbers(text: string): number[] {
+  const out = new Set<number>();
+  for (const [from, to] of parseSceneRanges(text)) {
+    for (let n = Math.max(1, from); n <= to && out.size < 200; n++) out.add(n);
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 /**
@@ -89,7 +105,12 @@ export default function BuildDialog({
   const [fresh, setFresh] = useState(false);
   const [capcut, setCapcut] = useState(true);
   const [restart, setRestart] = useState(true);
+  const [mp4, setMp4] = useState(false);
+  const [resolution, setResolution] = useState<Mp4Resolution>(loadMp4Resolution);
+  const [autoReview, setAutoReview] = useState(loadMp4AutoReview);
   const [autoFix, setAutoFix] = useState(false);
+  const [swarm, setSwarm] = useState(false);
+  const [swarmText, setSwarmText] = useState("");
   /** Scenes highlighted (dragged over, clicked, typed): not approved until the Duyệt button is pressed. */
   const [selected, setSelected] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -107,6 +128,9 @@ export default function BuildDialog({
     setFresh(false);
     setCapcut(true);
     setRestart(true);
+    setMp4(false);
+    setAutoReview(loadMp4AutoReview());
+    setResolution(loadMp4Resolution());
     setRangeText("");
     setSelected(new Set());
     setApproved(new Set(scenes.filter((s) => s.approved).map((s) => s.index)));
@@ -117,6 +141,8 @@ export default function BuildDialog({
         if (!active) return;
         setVoices(profiles);
         setAutoFix(video.reviewAutoFix === true);
+        setSwarm((video.swarmScenes?.length ?? 0) > 0);
+        setSwarmText(formatSceneRanges(video.swarmScenes ?? []));
         setVoice(
           video.voiceProfileId &&
             profiles.some((p) => p.id === video.voiceProfileId)
@@ -259,6 +285,8 @@ export default function BuildDialog({
   /** Scenes in the range, and how many of them the AI will look at. */
   const inRangeCount = reuse.length + toBuild.length;
   const reviewCount = inRangeCount - approvedNow.length;
+  const swarmScenes = swarm ? sceneNumbers(swarmText) : [];
+  const swarmUnreadable = swarm && swarmScenes.length === 0;
   /** Scenes built before and unchanged since: the ones a person has usually already seen. */
   const builtScenes = scenes.filter((s) => stateOf(s) === "reuse");
   const unvoiced = scenes.filter((s) => s.voiceMissing && inRange(s.index));
@@ -415,6 +443,53 @@ export default function BuildDialog({
               </span>
             </label>
 
+            <div className="space-y-2 rounded-2xl border border-gray-200 p-3 dark:border-gray-800">
+              <label className="flex items-start gap-3">
+                <Switch
+                  size="sm"
+                  checked={swarm}
+                  onCheckedChange={(on) => {
+                    setSwarm(on);
+                    if (on && swarmText.trim() === "") setSwarmText(String(first));
+                  }}
+                  aria-label={t("swarm")}
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                    {t("swarm")}
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    {t("swarmHint")}
+                  </span>
+                </span>
+              </label>
+              {swarm && (
+                <div className="space-y-1 ps-12">
+                  <Input
+                    className="h-9"
+                    value={swarmText}
+                    placeholder={t("swarmPlaceholder")}
+                    aria-label={t("swarmScenes")}
+                    onChange={(e) => setSwarmText(e.target.value)}
+                  />
+                  <p
+                    className={cn(
+                      "text-xs",
+                      swarmUnreadable
+                        ? "text-red-500 dark:text-red-400"
+                        : "text-gray-500 dark:text-gray-400",
+                    )}
+                  >
+                    {swarmUnreadable
+                      ? t("swarmUnreadable")
+                      : t("swarmScenesHint", {
+                          scenes: formatSceneRanges(swarmScenes),
+                        })}
+                  </p>
+                </div>
+              )}
+            </div>
+
             <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800">
               <Switch
                 size="sm"
@@ -451,6 +526,64 @@ export default function BuildDialog({
                 </span>
                 <span className="block text-xs text-gray-500 dark:text-gray-400">
                   {t("restartHint")}
+                </span>
+              </span>
+            </label>
+
+            <label
+              className={cn(
+                "flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800",
+                !capcut && "opacity-50",
+              )}
+            >
+              <Switch
+                size="sm"
+                checked={capcut && mp4}
+                disabled={!capcut}
+                onCheckedChange={setMp4}
+                aria-label={t("mp4")}
+              />
+              <span className="space-y-0.5">
+                <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                  {t("mp4")}
+                </span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  {t("mp4Hint")}
+                </span>
+                <span className="mt-2 flex items-center gap-2" onClick={(e) => e.preventDefault()}>
+                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4Resolution")}</span>
+                  <Select
+                    value={resolution}
+                    disabled={!capcut || !mp4}
+                    onValueChange={(v) => {
+                      setResolution(v as Mp4Resolution);
+                      saveMp4Resolution(v as Mp4Resolution);
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-28" aria-label={t("mp4Resolution")}>
+                      <SelectValue>{() => resolution}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {MP4_RESOLUTIONS.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </span>
+                <span className="mt-2 flex items-center gap-2" title={t("mp4AutoReviewHint")} onClick={(e) => e.preventDefault()}>
+                  <Switch
+                    size="sm"
+                    checked={capcut && mp4 && autoReview}
+                    disabled={!capcut || !mp4}
+                    onCheckedChange={(on) => {
+                      setAutoReview(on);
+                      saveMp4AutoReview(on);
+                    }}
+                    aria-label={t("mp4AutoReview")}
+                  />
+                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4AutoReview")}</span>
                 </span>
               </span>
             </label>
@@ -784,7 +917,9 @@ export default function BuildDialog({
             {t("cancel")}
           </Button>
           <Button
-            disabled={building || scenes.length === 0 || !rangeOk}
+            disabled={
+              building || scenes.length === 0 || !rangeOk || swarmUnreadable
+            }
             onClick={() =>
               onStart({
                 editSkillId: skill === BUILD_DEFAULT ? null : skill,
@@ -794,8 +929,11 @@ export default function BuildDialog({
                 fresh,
                 exportToCapcut: capcut,
                 restartCapcut: capcut && restart,
+                renderMp4: capcut && mp4,
+                mp4Resolution: resolution,
                 reviewAutoFix: autoFix,
                 approvedScenes: [...approved].sort((a, b) => a - b),
+                swarmScenes,
               })
             }
           >

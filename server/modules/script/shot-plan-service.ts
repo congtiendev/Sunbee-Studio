@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { SPOKEN_CHARS_PER_SECOND } from "../../../shared/script-cost-estimate.js";
+import {
+  SPOKEN_CHARS_PER_SECOND,
+  defaultModelFor,
+} from "../../../shared/script-cost-estimate.js";
 import {
   shotDesignProblems,
   shotsVoiceCarries,
@@ -39,8 +42,8 @@ import { detachedHandsFaults, detachedHandsText } from "./hands-check.js";
 import { planEditForVideo } from "./plan-edit-service.js";
 import {
   getScriptAnalysisById,
+  mergeAnalyzedScenes,
   setVisualPlan,
-  updateAnalyzedScenes,
 } from "./repo.js";
 import { planReuseTask } from "./tasks/plan-reuse.js";
 import {
@@ -57,8 +60,7 @@ export const PLAN_SHOTS_BATCH = 4;
 /** At most this many already-planned pictures shown for reuse (the nearest scenes first). */
 const LIBRARY_ITEMS = 60;
 
-const isSheet = (asset: RequiredAsset) =>
-  isSpriteSheetText(asset.description);
+const isSheet = (asset: RequiredAsset) => isSpriteSheetText(asset.description);
 const needsPicture = (asset: RequiredAsset) =>
   asset.type === "image" || asset.type === "graphic";
 
@@ -300,6 +302,8 @@ export async function planShotsForRange(
   const ctx = taskContextFor(caller.id);
   const provider = "claude" as const;
   if (!hasProviderKey(ctx, provider)) throw new MissingApiKeyError(provider);
+  // A redo from the box of problems runs on Sonnet (the user, 26/11/2026); the planning of the prompt step stays on Opus.
+  const model = req.lightModel ? { model: defaultModelFor(provider) } : {};
   // From scratch: the planner doesn't see (and anchor on) the scenes' old shots and pictures.
   const batch = version.scenes
     .filter((s) => s.index >= req.fromScene && s.index <= req.toScene)
@@ -333,6 +337,7 @@ export async function planShotsForRange(
           frameRatio,
           ...(reuseRules ? { skillRules: reuseRules } : {}),
           provider,
+          ...model,
         },
         ctx,
       );
@@ -363,6 +368,7 @@ export async function planShotsForRange(
       : {}),
     frameRatio,
     provider,
+    ...model,
   };
   const before = version.scenes.find((s) => s.index === indices[0]! - 1);
   const ask = (scenes: ScriptScene[], fix?: string) =>
@@ -520,8 +526,10 @@ export async function planShotsForRange(
       setVisualPlan(caller.id, admin, version.id, real.plan);
     }
   }
+  // Only this call's scenes are written, into the version as it is now: other ranges may be planned at the same time.
   version =
-    updateAnalyzedScenes(caller.id, admin, version.id, scenes) ?? version;
+    mergeAnalyzedScenes(caller.id, admin, version.id, scenes, indices) ??
+    version;
   // The picks dropped with the old pictures are kept as a batch: "Hoàn tác" in step 2 puts them back.
   clearSceneResources(req.videoId, dropped, `replan:${randomUUID()}`);
   // The box of problems about these scenes' old pictures: the pictures are new now.

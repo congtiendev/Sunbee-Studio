@@ -33,6 +33,8 @@ export interface SoundOption {
   /** How long it rings (ms), bright/dark, rising/falling. */
   activeMs: number;
   tone: string;
+  /** When to use it, from the catalog ("Dùng khi …"). */
+  use?: string;
 }
 
 export interface PickSoundsInput {
@@ -126,7 +128,7 @@ export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
     const text = [
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH — đọc kỹ rồi áp dụng cho từng khoảnh khắc; khi các mục lệch nhau thì LUẬT NHÀ (SKILL.md §9) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH — đọc kỹ rồi áp dụng cho từng khoảnh khắc; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(input.moments.some((m) => m.kind === "planned")
         ? [
@@ -137,8 +139,10 @@ export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
       "NGHĨA ÂM THANH:",
       ...input.meanings.map((m) => `- ${m.key}: ${m.vi}`),
       "",
-      "THƯ VIỆN (id | tên | nghĩa | độ dài vang | âm sắc):",
-      ...input.sounds.map((s) => `- ${s.id} | ${s.name} | ${s.meanings.join(", ") || "?"} | ${s.activeMs} ms | ${s.tone}`),
+      "THƯ VIỆN (id | tên | nghĩa | độ dài vang | âm sắc | dùng khi) — chọn theo \"dùng khi\" của từng âm, không theo tên:",
+      ...input.sounds.map(
+        (s) => `- ${s.id} | ${s.name} | ${s.meanings.join(", ") || "?"} | ${s.activeMs} ms | ${s.tone}${s.use ? ` | ${s.use}` : ""}`,
+      ),
       "",
       "CÁC KHOẢNH KHẮC (theo thời gian):",
       ...input.moments.map(

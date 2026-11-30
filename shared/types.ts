@@ -1,5 +1,6 @@
 import type { EditRecipe } from "./edit-recipe.js";
 import type { VideoFormat, VideoGenre } from "./video-format.js";
+import type { SceneVoice, VoiceMood } from "./voice-delivery.js";
 
 export interface NamedApiKey {
   id: string;
@@ -25,7 +26,15 @@ export interface UiPreferences {
   assetsPackInstructions?: string;
 }
 
+/**
+ * Who answers the AI calls: the vendors' APIs (costs credit), Claude Desktop / Claude Code through the MCP queue (no API
+ * call), or "mixed": the tasks Sunbee sets to Opus go to the queue and the rest call the API.
+ */
+export type AiSource = "api" | "desktop" | "mixed";
+
 export interface AppSettings extends UiPreferences {
+  /** Default "desktop": the API runs only when this is switched to "api". */
+  aiSource?: AiSource;
   openaiApiKey?: string;
   /** The active Anthropic key's value, derived from `anthropicApiKeys`/`activeAnthropicApiKeyId`. */
   anthropicApiKey?: string;
@@ -180,6 +189,22 @@ export interface Video {
   realItemPercent?: number;
   /** On: the AI's look at each build fixes what it finds on its own; off: the user confirms each fix first. */
   reviewAutoFix?: boolean;
+  /** Step 3's "Bầy con trỏ": scenes where a flock of cursors flies over the picture at the start (absent: off). */
+  swarmScenes?: number[];
+  /** What the user picked in step 1 for this video's script (the AI vendor, model, effort, language); absent: the defaults. */
+  scriptChoices?: ScriptChoices;
+}
+
+/** Step 1's picks for one video, kept with it so a reload shows the same model it was written with. Each part is optional. */
+export interface ScriptChoices {
+  /** The AI that writes the script (idea, documents, template). */
+  writeProvider?: "openai" | "claude";
+  writeModel?: string;
+  /** The AI that analyses it into scenes. */
+  provider?: "openai" | "claude";
+  model?: string;
+  effort?: "low" | "medium" | "high";
+  language?: "vi" | "en";
 }
 
 /** POST /api/videos */
@@ -210,6 +235,9 @@ export interface VideoUpdateRequest {
   /** Integer 0–100. */
   realItemPercent?: number;
   reviewAutoFix?: boolean;
+  /** Scene numbers; [] turns it off. */
+  swarmScenes?: number[];
+  scriptChoices?: ScriptChoices;
 }
 
 /** A video with the project/category it lives in — what the studio and "recent" lists need. */
@@ -545,6 +573,12 @@ export interface ScriptScene {
   bed?: SceneBed;
   /** How to read it: pauses before the punchline, deadpan, slower for a disclaimer, words to stress. "" = nothing special. */
   voiceDirection?: string;
+  /**
+   * How the voice reads it: mood (→ the voice's mood variant and its liveliness), pace, and laugh/sigh/throat-clear cues
+   * placed in the words (`shared/voice-delivery.ts`). Planned when the scene is first read aloud (`voiceover.planDelivery`);
+   * absent before.
+   */
+  voice?: SceneVoice;
   /** Absent on versions analyzed before this field existed. */
   characters?: SceneCharacter[];
   /** The scene broken into shots like film coverage; absent on older analyses (one shot = the scene's own framing). */
@@ -719,6 +753,8 @@ export interface ScriptPlanShotsRequest {
   fresh?: boolean;
   /** Read the whole breakdown again for the shared pictures (the first batch of a re-plan). */
   rebuildShared?: boolean;
+  /** A redo asked from the box of problems: planned on Sonnet (cheaper) instead of Opus. */
+  lightModel?: boolean;
 }
 
 export interface ScriptPlanShotsResponse {
@@ -1283,7 +1319,9 @@ export type StoredFileKind =
   | "character-reference"
   | "voice-sample"
   | "voiceover"
-  | "threads-image";
+  | "threads-image"
+  | "threads-card"
+  | "threads-video";
 
 export interface StoredFile {
   id: string;
@@ -1313,10 +1351,15 @@ export interface VoiceProfile {
   presetId?: string;
   /** Starred by the user: listed first. */
   favorite?: boolean;
+  /** Another of the user's voices to read lines of a mood with (a sample recorded in that mood); absent = this voice. */
+  moodVoices?: Partial<Record<VoiceMood, string>>;
 }
 
 export interface VoicePreviewRequest {
+  /** The line; `[cười]`, `[thở dài]`, `[hắng giọng]` written in it are heard as the sound. */
   text: string;
+  /** Read as a line of this mood (the voice set for it, its liveliness). */
+  mood?: VoiceMood;
 }
 
 /** One scene of a video's narration, read aloud (Voiceover). */
@@ -1448,6 +1491,8 @@ export interface SystemSound {
   /** Seconds. */
   duration: number;
   tags: string[];
+  /** When to use it ("Dùng khi …"): mainly for the AI that picks sounds, music and ambience. */
+  use?: string;
 }
 
 export interface SystemSoundLibrary {
@@ -1614,6 +1659,32 @@ export interface PictureCheckResponse {
   looks: PictureCheckLook[];
 }
 
+/** One picture in the live picture check. */
+export interface PictureCheckLivePicture {
+  assetId: string;
+  imageUrl: string;
+  /** Where it is ("cảnh 3 · shot 2 · nền"). */
+  label: string;
+  /** The AI's verdict once its scene (or look) is done: right or wrong. */
+  ok?: boolean;
+}
+
+/**
+ * GET /api/assets/picture-check/live — the picture check under way for a video, as the server works (only what it
+ * really does: the scenes it sends to the AI, the characters it compares). `active: false` when nothing runs.
+ */
+export interface PictureCheckLive {
+  active: boolean;
+  phase: "scenes" | "looks" | "references" | "done";
+  /** The scenes whose pictures are looked at this run (the ones already checked with the same words are not). */
+  scenes: { index: number; state: "waiting" | "working" | "done"; pictures: PictureCheckLivePicture[] }[];
+  /** The characters whose pictures are laid side by side, as each comparison starts. */
+  looks: { name: string; state: "working" | "done"; pictures: PictureCheckLivePicture[]; wrong: number }[];
+  wrong: number;
+  ok: number;
+  elapsedMs: number;
+}
+
 /** A batch of picks (one import) that can still be rolled back. */
 export interface SelectionBatch {
   batchId: string;
@@ -1699,6 +1770,8 @@ export interface AssetPromptBatchRequest {
     lockedCharacters?: { name: string; look: string }[];
     /** What was wrong with the last picture of it (the AI's look at the built video): the new prompt fixes it. */
     fixNotes?: string[];
+    /** The scene thumbnail of a shot (`shared/shot-thumbnail.ts`): one whole picture of it, drawn before its pictures. */
+    thumbnail?: boolean;
   }[];
   /** The skill's own style paragraph (`styleAnchorOf`): opens every prompt of the batch verbatim. */
   styleAnchor?: string;
@@ -1747,4 +1820,101 @@ export interface SkillImportResult {
   documents: number;
   /** Files in an Agent Skill .zip that weren't text and so weren't imported. */
   skippedFiles: string[];
+}
+
+/** Where a script being written by the AI stands (`GET /api/script/live`). */
+export type ScriptLivePhase =
+  | "reading"
+  | "thinking"
+  | "writing"
+  | "measuring"
+  | "done";
+
+/** One thing the AI was given to write from (the idea, the skill it follows, documents…). */
+export interface ScriptLiveSource {
+  kind: "idea" | "brief" | "template" | "skill" | "documents" | "length" | "genre";
+  /** What it is: the idea's or brief's own words, the skill's name, document titles, minutes asked, the genre's words. */
+  detail: string;
+}
+
+/** What the length check found in a finished draft (only when a target length was asked for). */
+export interface ScriptLiveCheck {
+  /** Spoken characters in the draft, and the window the target allows. */
+  have: number;
+  min: number;
+  max: number;
+  /** The most that is still kept without writing again (a little over `max`). */
+  limit: number;
+  /** Set when the run ends after this check: which draft (1, 2, 3) is the one kept. Absent: the next draft is written. */
+  keep?: number;
+}
+
+/** The live state of a script being written: the text exactly as far as the AI has written it. */
+export interface ScriptLive {
+  /** False when nothing is being written for this video. */
+  active: boolean;
+  phase: ScriptLivePhase;
+  /** Which try this is: 1, then 2 or 3 when a draft was too short or too long and is written again. */
+  attempt: number;
+  /** The draft so far (the whole of the current try). */
+  text: string;
+  /** The draft the last length check turned down, kept on screen while the next try thinks; "" on the first try. */
+  previous: string;
+  sources: ScriptLiveSource[];
+  /** The checks made on earlier tries of this run, in order (the last one is why the current try began). */
+  checks: ScriptLiveCheck[];
+  /** Milliseconds since the run began. */
+  elapsedMs: number;
+}
+
+/** Where an analysis of a script into scenes stands (`GET /api/script/analysis-live`). */
+export type ScriptAnalysisPhase =
+  | "reading"
+  | "roster"
+  | "scenes"
+  | "saving"
+  | "done";
+
+/** One passage of the script (a long script is analysed in several, at the same time). */
+export interface ScriptAnalysisPassage {
+  chars: number;
+  /** Its first words. */
+  head: string;
+  state: "waiting" | "working" | "done";
+  /** Scenes seen in its answer so far. */
+  sceneCount: number;
+}
+
+/** A scene as far as the AI's answer has got (every field is what it wrote; a missing one has not come yet). */
+export interface ScriptAnalysisLiveScene {
+  /** Which passage it belongs to. */
+  passage: number;
+  content?: string;
+  narration?: string;
+  visualDescription?: string;
+  durationSec?: number;
+  role?: string;
+  shotSize?: string;
+  characters?: string[];
+  /** The AI has moved on to the next scene (or finished), so this one will not change. */
+  done: boolean;
+}
+
+export interface ScriptAnalysisLiveLook {
+  name: string;
+  appearance: string;
+}
+
+export interface ScriptAnalysisLive {
+  active: boolean;
+  phase: ScriptAnalysisPhase;
+  scriptChars: number;
+  passages: ScriptAnalysisPassage[];
+  /** The characters and recurring objects found when the whole script was read once; null until then. */
+  roster: {
+    characters: ScriptAnalysisLiveLook[];
+    objects: ScriptAnalysisLiveLook[];
+  } | null;
+  scenes: ScriptAnalysisLiveScene[];
+  elapsedMs: number;
 }

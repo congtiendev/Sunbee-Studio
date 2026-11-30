@@ -5,10 +5,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { BoxIcon, CameraIcon, ClockIcon, MusicIcon, StarFilledIcon, UsersIcon } from "@/icons";
+import {
+  BoxIcon,
+  CameraIcon,
+  ClockIcon,
+  MusicIcon,
+  StarFilledIcon,
+  UsersIcon,
+} from "@/icons";
 import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
-import type { RecurringCharacter, RecurringObject, ScriptScene } from "@shared/types";
+import type {
+  RecurringCharacter,
+  RecurringObject,
+  ScriptScene,
+} from "@shared/types";
 import { useState } from "react";
 import { cn } from "@/utils";
 import { roleGradient } from "../../scene-cover";
@@ -26,12 +37,15 @@ const AVATAR_COLORS = [
 
 function initialsOf(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  return ((words.at(-2)?.[0] ?? "") + (words.at(-1)?.[0] ?? words[0] ?? "")).toUpperCase();
+  return (
+    (words.at(-2)?.[0] ?? "") + (words.at(-1)?.[0] ?? words[0] ?? "")
+  ).toUpperCase();
 }
 
 function avatarColorFor(name: string): string {
   let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) % AVATAR_COLORS.length;
+  for (const ch of name)
+    hash = (hash * 31 + ch.charCodeAt(0)) % AVATAR_COLORS.length;
   return AVATAR_COLORS[hash]!;
 }
 
@@ -42,7 +56,11 @@ function formatDuration(totalSeconds: number): string {
 }
 
 /** A roster entry (character or object) as a small profile card: photo/avatar + locked appearance text. */
-function RosterCard({ entry }: { entry: { name: string; appearance: string; appearanceImageFileId?: string } }) {
+function RosterCard({
+  entry,
+}: {
+  entry: { name: string; appearance: string; appearanceImageFileId?: string };
+}) {
   return (
     <div className="flex gap-3 rounded-2xl bg-gray-50 p-3 dark:bg-white/[0.04]">
       {entry.appearanceImageFileId ? (
@@ -59,7 +77,9 @@ function RosterCard({ entry }: { entry: { name: string; appearance: string; appe
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-gray-800 dark:text-white/90">{entry.name}</p>
+        <p className="text-sm font-semibold text-gray-800 dark:text-white/90">
+          {entry.name}
+        </p>
         <p className="mt-0.5 text-xs leading-relaxed break-words text-gray-600 dark:text-gray-400">
           {entry.appearance}
         </p>
@@ -83,10 +103,16 @@ export default function ScenesList({
   objectRoster?: RecurringObject[];
 }) {
   const t = useTranslations("videoStudio.script");
+  const tMood = useTranslations("voiceLibrary.moods.names");
   const [rosterOpen, setRosterOpen] = useState(false);
-  const totalDuration = scenes.reduce((sum, s) => sum + s.estimatedDurationSec, 0);
+  const totalDuration = scenes.reduce(
+    (sum, s) => sum + s.estimatedDurationSec,
+    0,
+  );
   const characterCount = new Set(
-    scenes.flatMap((s) => (s.characters ?? []).map((c) => c.name.trim().toLocaleLowerCase())),
+    scenes.flatMap((s) =>
+      (s.characters ?? []).map((c) => c.name.trim().toLocaleLowerCase()),
+    ),
   ).size;
 
   return (
@@ -95,7 +121,9 @@ export default function ScenesList({
         <span>{t("scenesCount", { count: String(scenes.length) })}</span>
         <span className="flex items-center gap-1">
           <ClockIcon className="size-3.5" />
-          {t("scenesTotalDuration", { duration: formatDuration(totalDuration) })}
+          {t("scenesTotalDuration", {
+            duration: formatDuration(totalDuration),
+          })}
         </span>
         {characterCount > 0 && (
           <button
@@ -170,7 +198,10 @@ export default function ScenesList({
 
       <div className="flex flex-col gap-2">
         {scenes.map((scene) => (
-          <div key={scene.index} className="flex gap-3 rounded-xl p-2 transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.03]">
+          <div
+            key={scene.index}
+            className="flex gap-3 rounded-xl p-2 transition-colors hover:bg-gray-50 dark:hover:bg-white/[0.03]"
+          >
             <span
               className={cn(
                 "relative flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-base font-semibold text-white tabular-nums shadow-theme-xs",
@@ -178,7 +209,9 @@ export default function ScenesList({
               )}
             >
               {scene.index}
-              {scene.heroMoment && <StarFilledIcon className="absolute -end-1 -top-1 size-4 text-yellow-400 drop-shadow" />}
+              {scene.heroMoment && (
+                <StarFilledIcon className="absolute -end-1 -top-1 size-4 text-yellow-400 drop-shadow" />
+              )}
             </span>
 
             <div className="min-w-0 flex-1">
@@ -189,15 +222,28 @@ export default function ScenesList({
                       {t(`narrativeRoles.${scene.narrativeRole}`)}
                     </span>
                     {scene.heroMoment && (
-                      <Badge variant="light" color="warning" size="sm" className="gap-1">
+                      <Badge
+                        variant="light"
+                        color="warning"
+                        size="sm"
+                        className="gap-1"
+                      >
                         <StarFilledIcon className="size-3" />
                         {t("heroMoment")}
                       </Badge>
                     )}
                     {scene.music?.use && (
-                      <Badge variant="light" color="info" size="sm" className="gap-1" title={scene.music.reason}>
+                      <Badge
+                        variant="light"
+                        color="info"
+                        size="sm"
+                        className="gap-1"
+                        title={scene.music.reason}
+                      >
                         <MusicIcon className="size-3" />
-                        {scene.music.mood ? t("sceneMusicWithMood", { mood: scene.music.mood }) : t("sceneMusic")}
+                        {scene.music.mood
+                          ? t("sceneMusicWithMood", { mood: scene.music.mood })
+                          : t("sceneMusic")}
                       </Badge>
                     )}
                     <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
@@ -228,11 +274,21 @@ export default function ScenesList({
 
                 {scene.characters && scene.characters.length > 0 && (
                   <div className="mt-3">
-                    <span className={SECTION_LABEL}>{t("sceneCharacters")}</span>
+                    <span className={SECTION_LABEL}>
+                      {t("sceneCharacters")}
+                    </span>
                     <ul className="mt-1.5 space-y-1.5">
                       {scene.characters.map((character, characterIndex) => (
-                        <li key={characterIndex} className="flex items-start gap-1.5">
-                          <Badge variant="light" color="primary" size="sm" className="mt-0.5 shrink-0">
+                        <li
+                          key={characterIndex}
+                          className="flex items-start gap-1.5"
+                        >
+                          <Badge
+                            variant="light"
+                            color="primary"
+                            size="sm"
+                            className="mt-0.5 shrink-0"
+                          >
                             {character.name}
                           </Badge>
                           <span className="min-w-0 flex-1 text-sm leading-relaxed break-words text-gray-600 dark:text-gray-400">
@@ -244,29 +300,67 @@ export default function ScenesList({
                   </div>
                 )}
 
-                {(scene.place !== undefined || scene.shots?.some((sh) => sh.transitionIn || sh.sounds?.length)) && (
+                {(scene.place !== undefined ||
+                  scene.voice !== undefined ||
+                  scene.shots?.some(
+                    (sh) => sh.transitionIn || sh.sounds?.length,
+                  )) && (
                   <div className="mt-3">
                     <span className={SECTION_LABEL}>{t("editPlan.title")}</span>
                     <div className="mt-1.5 space-y-1 text-sm leading-relaxed text-gray-600 dark:text-gray-400">
                       <p>
-                        {t("editPlan.place")}: {scene.place || t("editPlan.noPlace")}
-                        {scene.bed && scene.bed !== "none" && ` · ${t(`editPlan.beds.${scene.bed}`)}`}
+                        {t("editPlan.place")}:{" "}
+                        {scene.place || t("editPlan.noPlace")}
+                        {scene.bed &&
+                          scene.bed !== "none" &&
+                          ` · ${t(`editPlan.beds.${scene.bed}`)}`}
                       </p>
                       {scene.voiceDirection && (
                         <p>
                           {t("editPlan.voice")}: {scene.voiceDirection}
                         </p>
                       )}
+                      {scene.voice && (
+                        <p>
+                          {t("editPlan.reading")}:{" "}
+                          {[
+                            tMood(scene.voice.mood),
+                            ...(scene.voice.pace === "slow"
+                              ? [t("editPlan.slow")]
+                              : []),
+                            ...scene.voice.cues.map((c) =>
+                              c.after ? `[${c.cue}] ← “${c.after}”` : `[${c.cue}]`,
+                            ),
+                          ].join(" · ")}
+                        </p>
+                      )}
                       <ul className="space-y-1">
                         {(scene.shots ?? []).map((shot) => (
-                          <li key={shot.order} className="flex flex-wrap items-start gap-1.5">
-                            <Badge variant="light" color="gray" size="sm" className="mt-0.5 shrink-0">
-                              {t("editPlan.shot", { order: String(shot.order) })}
-                              {shot.transitionIn && shot.transitionIn.type !== "cut" ? ` · ${shot.transitionIn.type}` : ""}
+                          <li
+                            key={shot.order}
+                            className="flex flex-wrap items-start gap-1.5"
+                          >
+                            <Badge
+                              variant="light"
+                              color="gray"
+                              size="sm"
+                              className="mt-0.5 shrink-0"
+                            >
+                              {t("editPlan.shot", {
+                                order: String(shot.order),
+                              })}
+                              {shot.transitionIn &&
+                              shot.transitionIn.type !== "cut"
+                                ? ` · ${shot.transitionIn.type}`
+                                : ""}
                             </Badge>
                             <span className="min-w-0 flex-1 break-words">
                               {shot.sounds?.length
-                                ? shot.sounds.map((s) => (s.cue ? `“${s.cue}” → ${s.what}` : s.what)).join("; ")
+                                ? shot.sounds
+                                    .map((s) =>
+                                      s.cue ? `“${s.cue}” → ${s.what}` : s.what,
+                                    )
+                                    .join("; ")
                                 : t("editPlan.silent")}
                             </span>
                           </li>
@@ -281,8 +375,16 @@ export default function ScenesList({
                     <span className={SECTION_LABEL}>{t("sceneAssets")}</span>
                     <ul className="mt-1.5 space-y-1.5">
                       {scene.requiredAssets.map((asset, assetIndex) => (
-                        <li key={assetIndex} className="flex items-start gap-1.5">
-                          <Badge variant="light" color="gray" size="sm" className="mt-0.5 shrink-0">
+                        <li
+                          key={assetIndex}
+                          className="flex items-start gap-1.5"
+                        >
+                          <Badge
+                            variant="light"
+                            color="gray"
+                            size="sm"
+                            className="mt-0.5 shrink-0"
+                          >
                             {t(`assetTypes.${asset.type}`)}
                           </Badge>
                           <span className="min-w-0 flex-1 text-sm leading-relaxed break-words text-gray-600 dark:text-gray-400">

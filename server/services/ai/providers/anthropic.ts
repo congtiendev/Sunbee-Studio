@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { liveSink } from "../../live-writing.js";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import { logger } from "../../logger.js";
 import { ensureSkill } from "./anthropic-skills.js";
@@ -187,11 +188,16 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
           messages: [{ role: "user", content: buildContent(req) }],
           ...(req.effort ? { output_config: { effort: req.effort } } : {}),
         };
+        // A page watching this call (a script being written) gets the text as it arrives, so it streams.
+        const sink = liveSink();
         const message =
-          params.max_tokens > NON_STREAMING_MAX_TOKENS
-            ? await retryDroppedStream(() =>
-                client.messages.stream(params).finalMessage(),
-              )
+          sink || params.max_tokens > NON_STREAMING_MAX_TOKENS
+            ? await retryDroppedStream(() => {
+                sink?.begin();
+                const stream = client.messages.stream(params);
+                if (sink) stream.on("text", (delta) => sink.push(delta));
+                return stream.finalMessage();
+              })
             : await client.messages.create(params);
         assertComplete(message);
         return firstText(message.content);
@@ -208,20 +214,23 @@ export function createAnthropicProvider(apiKey: string): LlmProvider {
           messages: [{ role: "user" as const, content: buildContent(req) }],
         };
 
-        if (maxTokens > NON_STREAMING_MAX_TOKENS) {
+        // A page watching this call (scenes being made) gets the JSON as it arrives, so it streams too.
+        const sink = liveSink();
+        if (sink || maxTokens > NON_STREAMING_MAX_TOKENS) {
           // Long structured output (e.g. a whole ~30k-character script with its
           // scenes) must stream; the JSON comes back as the text block.
-          const message = await retryDroppedStream(() =>
-            client.messages
-              .stream({
-                ...base,
-                output_config: {
-                  format: { type: "json_schema", schema: req.schema },
-                  effort: req.effort ?? "medium",
-                },
-              })
-              .finalMessage(),
-          );
+          const message = await retryDroppedStream(() => {
+            sink?.begin();
+            const stream = client.messages.stream({
+              ...base,
+              output_config: {
+                format: { type: "json_schema", schema: req.schema },
+                effort: req.effort ?? "medium",
+              },
+            });
+            if (sink) stream.on("text", (delta) => sink.push(delta));
+            return stream.finalMessage();
+          });
           assertComplete(message);
           const json = firstText(message.content);
           return json ? (JSON.parse(json) as T) : null;

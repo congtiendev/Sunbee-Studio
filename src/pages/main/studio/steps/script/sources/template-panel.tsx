@@ -40,7 +40,9 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
       .then(([analyzed, docs]) => {
         if (!active) return;
         // A version of the current video can't be its own template.
-        setTemplates(analyzed.filter((version) => version.videoId !== step.videoId));
+        setTemplates(
+          analyzed.filter((version) => version.videoId !== step.videoId),
+        );
         setDocuments(docs);
       })
       .catch(() => {
@@ -71,11 +73,12 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
         ) : (
           <div
             role="radiogroup"
-            className="custom-scrollbar flex max-h-96 flex-col gap-1 overflow-y-auto pe-1"
+            className="flex custom-scrollbar max-h-96 flex-col gap-1 overflow-y-auto pe-1"
           >
             {templates.map((template) => {
               const selected = template.id === step.templateVersionId;
-              const name = template.videoName ?? t("fromTemplate.importedExample");
+              const name =
+                template.videoName ?? t("fromTemplate.importedExample");
               return (
                 <button
                   key={template.id}
@@ -92,7 +95,8 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
                     className={cn(
                       "flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-theme-xs",
                       coverGradient(template.videoId ?? template.id),
-                      selected && "ring-3 ring-brand-500/40 dark:ring-brand-400/50",
+                      selected &&
+                        "ring-3 ring-brand-500/40 dark:ring-brand-400/50",
                     )}
                   >
                     {selected ? (
@@ -115,7 +119,12 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
                         {name}
                       </span>
                       {template.approved && (
-                        <Badge variant="light" color="success" size="sm" className="shrink-0">
+                        <Badge
+                          variant="light"
+                          color="success"
+                          size="sm"
+                          className="shrink-0"
+                        >
                           {t("approve.approvedBadge")}
                         </Badge>
                       )}
@@ -148,7 +157,9 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
       </Field>
 
       <Field>
-        <FieldLabel>{t("fromTemplate.documentsLabel", { max: MAX_TEMPLATE_DOCUMENTS })}</FieldLabel>
+        <FieldLabel>
+          {t("fromTemplate.documentsLabel", { max: MAX_TEMPLATE_DOCUMENTS })}
+        </FieldLabel>
         <DocumentPicker
           documents={documents}
           loading={loading}
@@ -178,7 +189,9 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
             placeholder={t("fromTemplate.durationSame")}
             value={step.templateDurationSec ?? ""}
             onChange={(e) =>
-              step.setTemplateDurationSec(e.target.value ? Math.max(5, Number(e.target.value)) : null)
+              step.setTemplateDurationSec(
+                e.target.value ? Math.max(5, Number(e.target.value)) : null,
+              )
             }
           />
         </Field>
@@ -186,11 +199,17 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
           <FieldLabel>{t("scriptLanguageLabel")}</FieldLabel>
           <Select
             value={step.scriptLanguage}
-            onValueChange={(value) => step.setScriptLanguage(value as ScriptLanguage)}
+            onValueChange={(value) =>
+              step.setScriptLanguage(value as ScriptLanguage)
+            }
           >
             <SelectTrigger>
               <SelectValue>
-                {() => (step.scriptLanguage === "vi" ? t("scriptLanguageVi") : t("scriptLanguageEn"))}
+                {() =>
+                  step.scriptLanguage === "vi"
+                    ? t("scriptLanguageVi")
+                    : t("scriptLanguageEn")
+                }
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -200,14 +219,18 @@ export default function TemplatePanel({ step }: ScriptSourcePanelProps) {
           </Select>
         </Field>
       </div>
-      <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">{t("fromTemplate.resultHint")}</p>
+      <p className="-mt-2 text-xs text-gray-500 dark:text-gray-400">
+        {t("fromTemplate.resultHint")}
+      </p>
 
       <div>
         <Button
           type="button"
           className="rounded-full"
           onClick={() => void step.writeFromTemplate()}
-          disabled={!step.templateVersionId || !step.topic.trim() || step.writing}
+          disabled={
+            !step.templateVersionId || !step.topic.trim() || step.writing
+          }
         >
           {step.writing && <Spinner />}
           {t("fromTemplate.writeButton")}

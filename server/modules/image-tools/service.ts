@@ -22,19 +22,24 @@ import type {
   ImageToolsResult,
   ImageToolsSaveRequest,
   ImageToolsSaveResponse,
+  ImageToolsSurfaceEdit,
   ImageToolsTarget,
 } from "../../../shared/image-tools.js";
-import type { AssetCandidate, User } from "../../../shared/types.js";
+import { isSurfacePart } from "../../../shared/image-tools.js";
+import type { AssetCandidate, RequiredAsset, User } from "../../../shared/types.js";
 import { dataDir } from "../../env.js";
-import { firstAvailableProvider, runTask, taskContextFor } from "../../services/ai/task.js";
+import { beginLiveDuplicates } from "./duplicates-live.js";
+import { firstAvailableProvider, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
 import { probeMedia } from "../../services/capcut/probe.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
-import { createLibraryAsset, listSceneResources, setSceneResource } from "../assets/repo.js";
+import { createLibraryAsset, libraryAssetsOfFile, listSceneResources, setSceneResource } from "../assets/repo.js";
 import { loadPlanSetup } from "../edit-plan/plan-setup.js";
+import { approvedScenesOf } from "../edit-plan/build-inputs.js";
 import { gridFromDescription, sheetGridInImage } from "../edit-plan/sprites.js";
 import { runImageTool } from "./eraser.js";
 import { boxPartsTask } from "./tasks/box-parts.js";
 import { findDuplicatesTask, type FoundDuplicate } from "./tasks/find-duplicates.js";
+import { verifyFixTask } from "./tasks/verify-fix.js";
 
 type Caller = Pick<User, "id" | "role">;
 
@@ -168,26 +173,53 @@ export async function findDuplicates(
     const id = url ? /^\/api\/files\/([^/?#]+)/.exec(url)?.[1] : undefined;
     return id ? getFileForUser(caller.id, caller.role === "admin", id) : null;
   };
+  // First the shots to look at (each pair of pictures once), so the page can show them all before the first answer.
+  type Layer = { asset: RequiredAsset; file: NonNullable<ReturnType<typeof fileOfPick>> };
+  const jobs: { scene: number; shot: number; bg: RequiredAsset; bgFile: NonNullable<ReturnType<typeof fileOfPick>>; layers: Layer[]; key: string }[] = [];
+  const seen = new Set<string>();
+  // Approved scenes (unchanged since) are not looked at again (user 26/11/2026).
+  const approved = approvedScenesOf(caller, req.videoId);
+  // A changed prompt looks again at pictures it already answered for (27/11/2026: a stale "nothing" stayed forever).
+  const promptKey = createHash("sha1").update(promptOf(ctx, findDuplicatesTask, "system")).digest("hex").slice(0, 8);
+  // A shot without its own background shows the one before: it is looked at on that one (V4 s15/3: never checked).
+  let lastBg: RequiredAsset | undefined;
+  for (const scene of version.scenes) {
+    if (req.fromScene !== undefined && scene.index < req.fromScene) continue;
+    if (req.toScene !== undefined && scene.index > req.toScene) continue;
+    const shots = [...new Set(scene.requiredAssets.map((a) => a.shot).filter((s): s is number => s !== undefined))].sort(
+      (a, b) => a - b,
+    );
+    for (const shot of shots) {
+      const assets = scene.requiredAssets.filter((a) => a.shot === shot && (a.type === "image" || a.type === "graphic"));
+      const bg = assets.find((a) => a.layer === "scene") ?? lastBg;
+      if (bg) lastBg = bg;
+      if (approved.has(scene.index)) continue;
+      const bgFile = bg ? fileOfPick(bg.id) : null;
+      const layers = assets
+        .filter((a) => a.layer === "cutout")
+        .map((a) => ({ asset: a, file: fileOfPick(a.id) }))
+        .filter((l): l is Layer => l.file !== null);
+      if (!bg || !bgFile || layers.length === 0) continue;
+      const key = [bgFile.id, ...layers.map((l) => l.file.id), promptKey].join("|");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      jobs.push({ scene: scene.index, shot, bg, bgFile, layers, key });
+    }
+  }
+  const live = beginLiveDuplicates(
+    req.videoId,
+    jobs.map((j) => ({
+      sceneIndex: j.scene,
+      shotOrder: j.shot,
+      backgroundUrl: `/api/files/${j.bgFile.id}`,
+      layerUrls: j.layers.map((l) => `/api/files/${l.file.id}`),
+    })),
+  );
   const out: ImageToolsDuplicate[] = [];
   let checked = 0;
-  const seen = new Set<string>();
-  await withTemp(async (dir) => {
-    for (const scene of version.scenes) {
-      if (req.fromScene !== undefined && scene.index < req.fromScene) continue;
-      if (req.toScene !== undefined && scene.index > req.toScene) continue;
-      const shots = [...new Set(scene.requiredAssets.map((a) => a.shot).filter((s): s is number => s !== undefined))];
-      for (const shot of shots) {
-        const assets = scene.requiredAssets.filter((a) => a.shot === shot && (a.type === "image" || a.type === "graphic"));
-        const bg = assets.find((a) => a.layer === "scene");
-        const bgFile = bg ? fileOfPick(bg.id) : null;
-        const layers = assets
-          .filter((a) => a.layer === "cutout")
-          .map((a) => ({ asset: a, file: fileOfPick(a.id) }))
-          .filter((l): l is { asset: typeof l.asset; file: NonNullable<typeof l.file> } => l.file !== null);
-        if (!bg || !bgFile || layers.length === 0) continue;
-        const key = [bgFile.id, ...layers.map((l) => l.file.id)].join("|");
-        if (seen.has(key)) continue;
-        seen.add(key);
+  try {
+    await withTemp(async (dir) => {
+      for (const [index, { scene: sceneIndex, shot, bg, bgFile, layers, key }] of jobs.entries()) {
         checked++;
         const grids = await Promise.all(
           layers.map(async (l) => {
@@ -203,7 +235,9 @@ export async function findDuplicates(
         let found: FoundDuplicate[];
         try {
           found = JSON.parse(await readFile(cachePath, "utf8")) as FoundDuplicate[];
+          live.started(index, true);
         } catch {
+          live.started(index, false);
           const bgView = await gridView(bgFile.absolutePath, [1, 1], dir, `bg-${checked}`);
           found = await runTask(
             findDuplicatesTask,
@@ -224,12 +258,15 @@ export async function findDuplicates(
           await mkdir(dirname(cachePath), { recursive: true });
           await writeFile(cachePath, JSON.stringify(found));
         }
+        // A desk, its edge, the floor, a wall is never a copy to take out (also in answers cached before that rule).
+        found = found.filter((d) => !isSurfacePart(d.what));
+        live.done(index, found.map((d) => d.what));
         for (const d of found) {
           const layerIndex = d.remove === "background" ? -1 : Number(d.remove) - 1;
           const target = layerIndex < 0 ? { asset: bg, file: bgFile } : layers[layerIndex];
           if (!target) continue;
           out.push({
-            sceneIndex: scene.index,
+            sceneIndex,
             shotOrder: shot,
             what: d.what,
             why: d.why,
@@ -242,8 +279,10 @@ export async function findDuplicates(
           });
         }
       }
-    }
-  });
+    });
+  } finally {
+    live.finish();
+  }
   return { duplicates: out, checked };
 }
 
@@ -314,6 +353,27 @@ export function imageRegions(caller: Caller, req: ImageToolsRegionsRequest): Pro
   });
 }
 
+/**
+ * The AI looks at the same frame before and after an automatic fix: is the fault gone, and nothing else torn? (A fix is
+ * saved only then — 26/11/2026: an erase that took two ear pads was saved as "done" with the headphones still on.)
+ */
+export async function verifyFix(
+  caller: Caller,
+  req: { beforeFileId: string; afterFileId: string; grid: { cols: number; rows: number }; problem: string },
+): Promise<{ fixed: boolean; note: string }> {
+  const before = fileOf(caller, req.beforeFileId);
+  const after = fileOf(caller, req.afterFileId);
+  const ctx = taskContextFor(caller.id);
+  const provider = firstAvailableProvider(ctx, "claude");
+  if (!provider) throw new Error("Cần thiết lập API key (Anthropic hoặc OpenAI) để AI kiểm lần sửa.");
+  const grid = clampGrid(req.grid);
+  return withTemp(async (dir) => {
+    const a = await gridView(before.absolutePath, grid, dir, "before", 0);
+    const b = await gridView(after.absolutePath, grid, dir, "after", 0);
+    return runTask(verifyFixTask, { before: a.image, after: b.image, problem: req.problem.slice(0, 600), provider }, ctx);
+  });
+}
+
 /** The AI boxes the parts named; the eraser turns the boxes into patches, shown to the user before anything goes. */
 export async function proposeParts(caller: Caller, req: ImageToolsProposeRequest): Promise<ImageToolsProposeResponse> {
   const instruction = req.instruction.trim();
@@ -353,7 +413,8 @@ export async function proposeParts(caller: Caller, req: ImageToolsProposeRequest
       image: file.absolutePath,
       grid,
       frame,
-      parts: boxed.parts.map((p) => ({ box: p.box, point: p.point })),
+      // A desk strip/edge is only ever a long thin band: the eraser drops anything else it would pick for it.
+      parts: boxed.parts.map((p) => ({ box: p.box, point: p.point, ...(isSurfacePart(p.what) ? { strip: true } : {}) })),
     });
     return { ids, parts: boxed.parts.map((p) => p.what), cannot: boxed.cannot };
   });
@@ -437,4 +498,99 @@ export function saveEdited(caller: Caller, req: ImageToolsSaveRequest): ImageToo
     }
   }
   return { libraryAssetId, url, picked };
+}
+
+/** The edit a picked file is (its library item made by the image tools) and the file it was made from, or null. */
+export function editOf(caller: Caller, fileId: string): { note: string; sourceId: string } | null {
+  for (const item of libraryAssetsOfFile(caller.id, caller.role === "admin", fileId)) {
+    if (!item.description.startsWith(EDITED_MARK)) continue;
+    const from = /Từ ảnh \/api\/files\/([\w-]+)/.exec(item.description)?.[1];
+    if (!from) continue;
+    const note = item.description
+      .slice(EDITED_MARK.length)
+      .replace(/\.?\s*Từ ảnh \/api\/files\/[\w-]+\s*$/, "")
+      .trim();
+    return { note, sourceId: from };
+  }
+  return null;
+}
+
+/**
+ * The video's picked pictures where a desk strip / desk edge was erased AGAIN from a picture whose desk was already
+ * erased (V4 s13/2, 26/11/2026: nothing of the desk was left, so the second erase took the hoodie): with the picture it
+ * was made from (the first, good erase), to put back. A single desk-strip erase is the right fix and is not listed.
+ */
+export function surfaceEdits(caller: Caller, videoId: string): ImageToolsSurfaceEdit[] {
+  const { version } = loadPlanSetup(caller, videoId);
+  const where = new Map(
+    version.scenes.flatMap((s) => s.requiredAssets.map((a) => [a.id, { sceneIndex: s.index, shotOrder: a.shot }] as const)),
+  );
+  const out: ImageToolsSurfaceEdit[] = [];
+  const seen = new Set<string>();
+  for (const pick of listSceneResources(videoId)) {
+    const fileId = /^\/api\/files\/([^/?#]+)/.exec(pick.candidate.url)?.[1];
+    if (!fileId || seen.has(fileId)) continue;
+    seen.add(fileId);
+    const edit = editOf(caller, fileId);
+    // "sửa tự động: bỏ dải mặt bàn gỗ ở dưới tay" → the part taken out.
+    const part = edit ? /\bbỏ\s+(.+)$/.exec(edit.note)?.[1] : undefined;
+    if (!edit || !part || !isSurfacePart(part)) continue;
+    const earlier = editOf(caller, edit.sourceId);
+    const earlierPart = earlier ? /(?:^|\s)bỏ\s+(.+)$/.exec(earlier.note)?.[1] : undefined;
+    if (!earlierPart || !isSurfacePart(earlierPart)) continue;
+    const at = where.get(pick.assetId);
+    if (!at) continue;
+    out.push({
+      assetId: pick.assetId,
+      sceneIndex: at.sceneIndex,
+      ...(at.shotOrder !== undefined ? { shotOrder: at.shotOrder } : {}),
+      url: pick.candidate.url,
+      sourceUrl: `/api/files/${edit.sourceId}`,
+      note: edit.note,
+    });
+  }
+  return out.sort((a, b) => a.sceneIndex - b.sceneIndex || (a.shotOrder ?? 0) - (b.shotOrder ?? 0));
+}
+
+/**
+ * Puts back the picture an edit was made from (user 26/11/2026: an automatic fix tore a narrator sprite and there was no
+ * way back): every slot of the video showing the edited file shows its source again. Asked again, it steps back one
+ * more edit. The edit stays in the library.
+ */
+export function revertEdit(
+  caller: Caller,
+  req: { videoId: string; assetId: string; surfaces?: boolean },
+): { url: string; picked: number; note: string; stillEdited: boolean } {
+  const pick = listSceneResources(req.videoId).find((r) => r.assetId === req.assetId);
+  const editedId = pick ? /^\/api\/files\/([^/?#]+)/.exec(pick.candidate.url)?.[1] : undefined;
+  if (!pick || !editedId) throw new Error("Ảnh này chưa được chọn.");
+  const edit = editOf(caller, editedId);
+  if (!edit) throw new Error("Ảnh đang chọn không phải ảnh đã sửa bằng công cụ ảnh — không có bản trước để trả lại.");
+  // `surfaces`: back past every edit in a row that took out a surface (a desk strip erased twice), to the picture before.
+  let sourceId = edit.sourceId;
+  for (let step = 0; req.surfaces && step < 6; step++) {
+    const earlier = editOf(caller, sourceId);
+    const part = earlier ? /(?:^|\s)bỏ\s+(.+)$/.exec(earlier.note)?.[1] : undefined;
+    if (!earlier || !part || !isSurfacePart(part)) break;
+    sourceId = earlier.sourceId;
+  }
+  const source = fileOf(caller, sourceId);
+  const item = libraryAssetsOfFile(caller.id, caller.role === "admin", source.id)[0];
+  const url = `/api/files/${source.id}`;
+  const candidate: AssetCandidate = {
+    sourceKey: "library",
+    externalId: item?.id ?? source.id,
+    mediaType: "image",
+    title: item?.name ?? source.originalName,
+    previewUrl: url,
+    url,
+    ...(item?.description ? { description: item.description } : {}),
+  };
+  const editedUrl = pick.candidate.url;
+  let picked = 0;
+  for (const r of listSceneResources(req.videoId).filter((s) => s.assetId === req.assetId || s.candidate.url === editedUrl)) {
+    setSceneResource(caller.id, { videoId: req.videoId, assetId: r.assetId, assetDescription: r.assetDescription, candidate });
+    picked++;
+  }
+  return { url, picked, note: edit.note, stillEdited: editOf(caller, source.id) !== null };
 }

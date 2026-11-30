@@ -26,7 +26,10 @@ import { cn } from "@/utils";
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
-export default function UserDropdown() {
+/**
+ * The account menu. In the sidebar's foot it opens upwards; `compact` (a collapsed sidebar) shows the picture only.
+ */
+export default function UserDropdown({ compact = false, side = "bottom" }: { compact?: boolean; side?: "top" | "bottom" | "right" } = {}) {
   const t = useTranslations("userDropdown");
   const locale = useLocale() as Locale;
   const navigate = useNavigate();
@@ -50,24 +53,34 @@ export default function UserDropdown() {
 
   return (
     <DropdownMenu open={isOpen} onOpenChange={setIsOpen}>
-      <DropdownMenuTrigger className="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400">
-        <span className="me-3 h-11 w-11 overflow-hidden rounded-lg">
-          <img src="/images/user/owner.png" alt="User" className="size-11" />
+      <DropdownMenuTrigger
+        title={compact ? (user?.name ?? "") : undefined}
+        className={cn(
+          "dropdown-toggle flex min-w-0 cursor-pointer items-center rounded-xl text-gray-700 dark:text-gray-400",
+          !compact && "w-full gap-3 p-1.5 hover:bg-gray-100 dark:hover:bg-white/[0.05]",
+        )}
+      >
+        <span className="size-10 shrink-0 overflow-hidden rounded-lg">
+          <img src="/images/user/owner.png" alt="User" className="size-10" />
         </span>
 
-        <span className="me-1 block text-sm font-medium">
-          {user?.name ?? ""}
-        </span>
-
-        <ChevronDownIcon
-          className={cn(
-            "size-5 text-gray-500 duration-200 dark:text-gray-400",
-            isOpen ? "rotate-180" : "rotate-0",
-          )}
-        />
+        {!compact && (
+          <>
+            <span className="min-w-0 flex-1 text-start">
+              <span className="block truncate text-sm font-medium text-gray-800 dark:text-white/90">{user?.name ?? ""}</span>
+              <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{user?.email ?? ""}</span>
+            </span>
+            <ChevronDownIcon
+              className={cn(
+                "size-4 shrink-0 text-gray-500 duration-200 dark:text-gray-400",
+                side === "top" ? (isOpen ? "rotate-0" : "rotate-180") : isOpen ? "rotate-180" : "rotate-0",
+              )}
+            />
+          </>
+        )}
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" sideOffset={12} className="w-65 p-3">
+      <DropdownMenuContent side={side} align={side === "bottom" ? "end" : "start"} sideOffset={12} className="w-65 p-3">
         <div className="px-3 py-2">
           <span className="block text-sm font-medium text-gray-700 dark:text-gray-400">
             {user?.name ?? ""}

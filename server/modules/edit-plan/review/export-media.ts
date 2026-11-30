@@ -123,7 +123,14 @@ export interface AudioFacts {
   loudnessLufs?: number;
   /** Stretches with (almost) no sound at all, at least `SILENCE_MIN_SEC` long. */
   silences: { fromSec: number; toSec: number }[];
+  /** True peak of the whole file (dBTP), when ffmpeg measured it. */
+  truePeakDb?: number;
+  /** 100 ms windows whose sample peak runs above `HOT_PEAK_DB` (where the export nearly clips). */
+  hot?: { atSec: number; peakDb: number }[];
 }
+
+/** A window of the exported sound louder than this (dBFS) is a hot spot (the house ceiling is −1.5 dBTP). */
+export const HOT_PEAK_DB = -1.5;
 
 /** The shortest silence reported. */
 export const SILENCE_MIN_SEC = 1.0;
@@ -148,9 +155,17 @@ export function parseAudioReport(
   if (from !== null && durationSec - from >= SILENCE_MIN_SEC)
     silences.push({ fromSec: from, toSec: durationSec });
   const loud = [...report.matchAll(/\bI:\s+(-?\d+(?:\.\d+)?)\s+LUFS/g)].at(-1);
+  const peak = [...report.matchAll(/True peak:\s*Peak:\s*(-?\d+(?:\.\d+)?|-inf)\s+dBFS/g)].at(-1);
+  const hot: { atSec: number; peakDb: number }[] = [];
+  for (const m of report.matchAll(/pts_time:([\d.]+)[^\n]*\n[^\n]*lavfi\.astats\.Overall\.Peak_level=(-?[\d.]+|-inf)/g)) {
+    const db = m[2] === "-inf" ? -120 : Number(m[2]);
+    if (db > HOT_PEAK_DB) hot.push({ atSec: Number(m[1]), peakDb: db });
+  }
   return {
     ...(loud ? { loudnessLufs: Number(loud[1]) } : {}),
     silences: silences.filter((s) => s.toSec - s.fromSec >= SILENCE_MIN_SEC),
+    ...(peak ? { truePeakDb: peak[1] === "-inf" ? -120 : Number(peak[1]) } : {}),
+    ...(hot.length ? { hot } : {}),
   };
 }
 
@@ -166,7 +181,7 @@ export async function audioFacts(
     file,
     "-vn",
     "-af",
-    `silencedetect=noise=-40dB:d=${SILENCE_MIN_SEC},ebur128=framelog=quiet`,
+    `silencedetect=noise=-40dB:d=${SILENCE_MIN_SEC},ebur128=framelog=quiet:peak=true,aresample=48000,asetnsamples=n=4800:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.Peak_level`,
     "-f",
     "null",
     "-",

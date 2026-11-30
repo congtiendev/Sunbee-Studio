@@ -24,3 +24,15 @@ void test("the edges a hand comes in from are read from its words", () => {
     right: false,
   });
 });
+
+void test("light that comes from above is cut by the frame's top edge", () => {
+  // V4 s21/2: "Chùm tia sáng vàng nhạt mềm hình nón chiếu xiên từ trên xuống" floated with a gap above it.
+  assert.equal(namedEntryEdges("Chùm tia sáng vàng nhạt mềm hình nón chiếu xiên từ trên xuống, nền trong suốt").top, true);
+  assert.equal(namedEntryEdges("Ánh nắng rọi từ trên vào bàn").top, true);
+  assert.equal(namedEntryEdges("Cái đèn treo trên trần nhà").top, false);
+});
+
+void test("only light is read as coming from above, not a camera angle or a drawn line", () => {
+  assert.equal(namedEntryEdges("Điện thoại úp mặt xuống bàn, nhìn từ trên xuống, chỉ thấy bàn tay").top, false);
+  assert.equal(namedEntryEdges("Item: nét sáp nâu đậm dọc, hơi run tay, chạy từ trên xuống dưới").top, false);
+});

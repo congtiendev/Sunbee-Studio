@@ -20,20 +20,25 @@ interface BreadcrumbProps {
   /** Ancestors between Home and the current page, outermost first. */
   trail?: BreadcrumbTrailItem[];
   actions?: React.ReactNode;
+  /** Show the page's title as a heading on the left. Default true; off, only the breadcrumb (it ends with the title). */
+  showTitle?: boolean;
 }
 
 export function PageBreadcrumb({
   pageTitle,
   trail = [],
   actions,
+  showTitle = true,
 }: BreadcrumbProps) {
   const tCommon = useTranslations("common");
 
   return (
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-      <h2 className="min-w-0 truncate text-title-lg font-semibold text-gray-800 dark:text-white/90">
-        {pageTitle}
-      </h2>
+      {showTitle && (
+        <h2 className="min-w-0 truncate text-title-lg font-semibold text-gray-800 dark:text-white/90">
+          {pageTitle}
+        </h2>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         {actions}
@@ -49,7 +54,7 @@ export function PageBreadcrumb({
                   {item.to ? (
                     <BreadcrumbLink to={item.to}>{item.label}</BreadcrumbLink>
                   ) : (
-                    <span>{item.label}</span>
+                    <span className="text-[#6A7282]">{item.label}</span>
                   )}
                 </BreadcrumbItem>
               </Fragment>
