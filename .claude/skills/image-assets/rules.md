@@ -31,6 +31,7 @@ Luật ở `DIRECTOR_RULE` + `ASSET_LAYER_RULE` (`script/schema.ts`). Câu đún
 - Mỗi vật vẽ đúng MỘT lần trong shot: ở nền hoặc ở một lớp. Sprite không mang mẩu đồ đạc; món trọn vẹn nhỏ (ghế) đi cùng sprite thì nền không có nó.
 - Người sau bàn của nền: bàn + đồ trên bàn ở NỀN, đủ ngang; sprite chỉ vẽ người, tay trên mặt bàn vô hình, "không vẽ bàn, không vẽ micro". Sprite lỡ có mép bàn: bộ dựng phủ bàn nền lên trước; xoá dải đó nếu khác hẳn.
 - Tay thuộc về người: người ở nền thì tay và đồ cầm cũng ở nền. Tay cần cử động → POV thật, nền không lưng người. Màn hình cần đọc → shot cận. POV/qua vai: tay phải vào từ mép dưới-phải.
+- Ảnh bàn tay cầm đồ (điện thoại, thẻ, giấy): cổ tay/ống tay cắt ĐÚNG mép dưới của ảnh, không chừa trống dưới cổ tay; vật cầm nằm trong ~3/4 phía trên của ảnh, không kéo dài xuống tới cổ tay.
 - Nền xoá phông chỉ có thứ sau lưng chủ thể; bàn trước người = cutout. POV nhìn ra phía đối diện.
 - Code gọi lại cảnh khi: đồ đạc ở hai lớp, tay rời người, người trong chăn/sofa ghép cutout ở khung không cận.
 - Nơi quay lại: mỗi người giữ thứ tự trái → phải như ảnh đầu của nơi đó, trừ khi lời kể đổi; mô tả ghi rõ thứ tự. Chỉ luật prompt, không kiểm, không vẽ lại.
@@ -57,8 +58,9 @@ Luật ở `DIRECTOR_RULE` + `ASSET_LAYER_RULE` (`script/schema.ts`). Câu đún
 - Phong cách ảnh thật/3D: mỗi tư thế một ảnh tĩnh + chuyển động máy.
 - Prompt có bảng khung "Frame 1: …; Frame 2: …": 8 khung ghi từng khung; 12–16 ghi khung mốc + "in between move evenly"; kết "Do not invent poses outside this table."
 - Ảnh ~1536×1024 chia 4×3 → khung ~384×341 px, người trung cảnh dễ mờ. Đề xuất chưa áp: người to ≤ 8 khung 4×2.
-- Bộ dựng căn khung theo thân; < 4 hình khác nhau → cảnh báo.
-- Phát 125 ms/khung: lặp (nói, thở, chớp; miệng chỉ động khi có giọng); một lần (hành động, ~70% shot, dừng ở khung cuối); vừa nói vừa làm (một lượt suốt shot, ≤ 250 ms/khung).
+- Bộ dựng căn khung theo thân rồi căn tinh theo nét (dưới 1 px, phần đứng yên khớp nhau); < 4 hình khác nhau → cảnh báo. Người nhiều khung không "thở giả" (không phóng/lắc cả hình).
+- Phát nhịp ĐỀU 125 ms/khung: lặp (nói, thở, chớp) đi tới rồi lùi, không nhảy từ khung cuối về khung đầu; miệng chỉ động khi có giọng, im thì về khung đầu. Một lần (hành động, ≤ 70% shot) rồi người tiếp tục sống trên 2–3 khung cuối cùng dáng, chậm hơn khi im — không đứng hình. Vật lặp (quạt, màn hình) quay tới đều.
+- Nền có cảnh vật mà ngoài đời có chuyển động (quạt, màn hình, đồng hồ, cây lá, nước, rèm, khói, đám đông xa, xe chạy) thì cảnh không được tĩnh: vật đó là một sprite lặp riêng (8 khung 4×2, chỉ vật, nằm đúng chỗ của nó trên nền; nền vẽ chỗ đó trống hoặc y như khung 1), hay tay nhân vật làm việc đang làm (lăn chuột, cuộn màn hình, gõ phím). Shot dài > 2,5 s không có lớp nào chuyển động → bộ dựng báo.
 
 ## 4. Gom item lẻ vào một ảnh
 
@@ -123,7 +125,9 @@ Vẽ một khung 16:9 hoàn chỉnh của shot, đúng như người xem sẽ th
 - Người ngồi ghế cạnh bàn: ghế và chân chạm sàn, không lơ lửng.
 - Dấu X, khoanh tròn, mũi tên đè đúng lên vật của nó. Vật cùng hàng cách đều, không đè nhau.
 - Chữ của shot đúng chỗ và cỡ: tiêu đề ở trên, nhãn ngay dưới hình của nó, chữ nhỏ hơn hình. Chữ chỉ để biết chỗ; chữ thật do bộ dựng viết.
-- Chừa trống dải phụ đề: ~1/3 dưới khung không chữ, không vật quan trọng.
+- Chừa trống dải phụ đề: ~1/3 dưới khung không chữ, không vật quan trọng. Màn hình, thẻ, giấy, biển, chữ cần đọc nằm TRỌN phía trên dải phụ đề: đáy ≤ 75% chiều cao ảnh (chỉ bàn tay, cổ tay cầm nó được thấp hơn).
+- Mỗi người cắt khung ĐÚNG như ảnh của chính họ ("từ đùi lên" = đường cắt ở giữa đùi nằm đúng mép dưới ảnh, không thấy gối, chân hay sàn bên dưới; "đầu–vai", "từ ngực lên" tương tự). Hai điều này code ghi thành câu "Framing (must keep)" ở cuối prompt ảnh mẫu.
+- Mọi bàn tay/cánh tay đi vào từ mép khung: đầu cắt cổ tay/ống tay nằm ĐÚNG mép khung, không lơ lửng giữa khung.
 
 Prompt:
 - Tả như một khung phim, cùng phong cách và ngoại hình cố định như mọi prompt (phần khoá đầu prompt do code ghép); vẫn theo ngôn ngữ phẳng.
@@ -135,5 +139,9 @@ Trong gói ChatGPT:
   - Nền = vẽ lại đúng cảnh của ảnh mẫu, bỏ người và vật tách rời.
   - Sprite = nhân vật trong ảnh mẫu, động tác bắt đầu hoặc đi qua tư thế ấy.
   - Item = đúng vật trong ảnh mẫu.
+- Ảnh lớp vẽ theo ảnh mẫu giữ ĐÚNG cách cắt khung (toàn thân/ngang hông/ngang ngực/đầu–vai), cỡ đầu, tư thế từng tay, nét mặt (mắt mở/nhắm, miệng) và hướng quay như trong ảnh mẫu; không cắt chặt hơn, không đổi biểu cảm.
+- Ảnh mẫu đã chọn được đọc như bản vẽ (`asset.readThumbnail`): mỗi lớp có một dòng "Đo từ ảnh cảnh mẫu: …" (cách cắt, cỡ đầu, tư thế, nét mặt, hướng, vùng, mép tay đi vào) — gói ChatGPT ghi nó thành dòng BẮT BUỘC của ảnh lớp, prompt viết lại cũng nhận nó.
 
 Kiểm ảnh so từng ảnh với ảnh mẫu (sai hướng, sai tư thế, thiếu/thừa chi tiết). Dàn khung đặt mỗi lớp đúng chỗ, cỡ, hướng của nó trong ảnh mẫu.
+- Kiểm ảnh (bước 2 và mỗi lần dựng) đo từng ảnh lớp trên ảnh mẫu bằng điểm ảnh, cùng phép đo của bộ dựng: khớp < 0,55 (và chỗ/cỡ không trùng chỗ đọc được trên ảnh mẫu) → lỗi trên ảnh lớp đó, kèm số đo của ảnh mẫu; vẽ lại ảnh lớp.
+- Kiểm chính ảnh mẫu: vật cần đọc có đáy lấn vào dải phụ đề, hay tay có đầu cắt cách mép khung > 3% → lỗi trên ảnh mẫu; vẽ lại ảnh mẫu trước khi vẽ các lớp.

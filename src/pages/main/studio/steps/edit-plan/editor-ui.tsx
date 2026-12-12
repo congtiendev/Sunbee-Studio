@@ -29,7 +29,7 @@ export function IconButton({
             type="button"
             aria-label={title}
             className={cn(
-              "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
+              "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-gray-300 transition-colors hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
               active &&
                 "bg-white text-gray-900 hover:bg-gray-200 hover:text-gray-900",
               className,
@@ -56,7 +56,7 @@ export function BarButton({
     <button
       type="button"
       className={cn(
-        "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+        "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-40",
         primary
           ? "bg-cyan-400 text-black hover:bg-cyan-300"
           : "bg-white/[0.08] text-gray-100 hover:bg-white/[0.12]",
@@ -113,7 +113,7 @@ export function Nudge({ onNudge }: { onNudge: (deltaMs: number) => void }) {
         <button
           key={d}
           type="button"
-          className="h-7 flex-1 cursor-pointer rounded-full bg-white/[0.08] text-[11px] text-gray-200 tabular-nums transition-colors hover:bg-white/[0.12]"
+          className="h-7 flex-1 cursor-pointer rounded-md bg-white/[0.08] text-[11px] text-gray-200 tabular-nums transition-colors hover:bg-white/[0.12]"
           onClick={() => onNudge(d)}
         >
           {d > 0 ? "+" : "−"}

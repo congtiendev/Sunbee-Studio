@@ -39,6 +39,13 @@ export function listenTo(url: string, startMs: number, maxMs: number, volume: nu
       onEnd();
     }
   };
+  // Paused by another sound starting (`lib/sound-focus.ts`): as if it had ended.
+  el.onpause = () => {
+    if (listening !== el || el.ended) return;
+    window.clearTimeout(timer);
+    listening = null;
+    onEnd();
+  };
   listening = el;
   el.play().catch((err: unknown) => {
     window.clearTimeout(timer);

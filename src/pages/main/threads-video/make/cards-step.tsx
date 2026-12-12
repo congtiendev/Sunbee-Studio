@@ -1,4 +1,3 @@
-import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import {
@@ -6,16 +5,11 @@ import {
   CameraIcon,
   CheckIcon,
   ClockIcon,
-  DownloadIcon,
   LayerIcon,
 } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { BarButton } from "@/pages/main/studio/steps/edit-plan/editor-ui";
 import { formatClock } from "@/pages/main/studio/steps/script/format-clock";
-import {
-  LiveCursors,
-  type LiveAgent,
-} from "@/pages/main/studio/steps/script/live-cursors";
 import { cn } from "@/utils";
 import {
   THREADS_CHARS_PER_SECOND,
@@ -29,15 +23,18 @@ import {
   cardPosition,
   memeArea,
   memeSlot,
+  memesOneAtATime,
+  memesByAiOn,
   type ThreadsMemePick,
   type ThreadsSoundPick,
   type ThreadsVoiceStatus,
   type ThreadsVideoCard,
   type ThreadsVideoSettings,
   tailOf,
+  THREADS_LAST_SOUND_MAX_SECONDS,
+  memeGapOf,
   THREADS_TIMING,
-  videoDownloadName,
-  videoDownloadUrl,
+  type ThreadsBuildStatus,
 } from "@shared/threads-video";
 import {
   useEffect,
@@ -50,6 +47,8 @@ import {
 import type { LibraryAsset } from "@shared/types";
 import { CaptureView } from "./capture-view";
 import { CardBin } from "./card-bin";
+import { DownloadButton } from "../download-button";
+import { CaptionDialog } from "./caption-dialog";
 import { EditActs } from "./edit-acts";
 import { BuildButton } from "./build-step";
 import { CapcutButton } from "./capcut-button";
@@ -74,7 +73,11 @@ import {
   type PreviewCue,
   type PreviewMeme,
 } from "./phone-preview";
-import { BackdropSettings, usePreviewPlayer } from "./preview-controls";
+import {
+  BackdropSettings,
+  PHONE_SOUND_GROUP,
+  usePreviewPlayer,
+} from "./preview-controls";
 
 const POLL_MS = 1000;
 
@@ -150,11 +153,6 @@ export function CardsStep({
   /** The run is over and its finale is playing. */
   const [ended, setEnded] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Right after a capture: the voice, memes, sounds and music are being made ready, then the video plays. */
-  // The server's run after a capture (`settings.afterCapture`): a page opened or reloaded during it follows it too.
-  const [preparing, setPreparing] = useState(
-    () => video.settings.afterCapture === "running",
-  );
   /** Cards whose picture is being taken again, one by one. */
   const [recapturing, setRecapturing] = useState<ReadonlySet<string>>(
     new Set(),
@@ -187,7 +185,6 @@ export function CardsStep({
     }
   };
   const [starting, setStarting] = useState(false);
-  const [confirmRecapture, setConfirmRecapture] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [saving, setSaving] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
@@ -234,6 +231,7 @@ export function CardsStep({
         url: `/api/files/${backdrop.fileId}`,
         name: backdrop.name,
         blur: video.settings.backdropBlur,
+        plain: video.settings.editStyle === "fast",
       }
     : null;
   // The music picked, even when it is not (or no longer) in the "Nhạc nền" folder: it plays all the same.
@@ -249,8 +247,7 @@ export function CardsStep({
     video.settings.voiceProfileId ?? "",
     video.cards.filter((c) => c.included).map((c) => c.text),
   ]);
-  // Who reads whom (the commenters' own voices, and which): a change is read again at once, not at the next play
-  // (30/11/2026: "voices turned off and saved, the video's voice must be updated").
+  // Who reads whom (the commenters' own voices, and which): a change is read again with the next build or play.
   const readersKey = JSON.stringify([
     video.settings.voiceProfileId ?? "",
     video.settings.commenterVoices,
@@ -274,7 +271,7 @@ export function CardsStep({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [voiceKey, video.id]);
+  }, [voiceKey, readersKey, video.id]);
   /** Reads the parts not read yet; `then` gets where the voice is once the reading ended (or failed: null). */
   const readVoice = (then?: (done: ThreadsVoiceStatus | null) => void) =>
     apiClient.threadsVideo.videos.readVoice(video.id).then(
@@ -303,7 +300,9 @@ export function CardsStep({
   useEffect(() => {
     if (lastReaders.current === readersKey) return;
     lastReaders.current = readersKey;
-    if (video.settings.voiceProfileId) void readVoice();
+    // A built video waits for "Lưu thay đổi" (2/12/2026, the user: "a voice turned off is read again when I press
+    // save"): the build reads the parts the change left unread. One not built yet reads them now, for the preview.
+    if (video.settings.voiceProfileId && !video.result) void readVoice();
   }, [readersKey]);
 
   // The video played in the phone: the cards laid out in time, over the backdrop, with the music.
@@ -316,8 +315,9 @@ export function CardsStep({
         (cardId, part) =>
           voice?.parts.find((p) => p.cardId === cardId && p.part === part)
             ?.seconds,
+        video.settings.editStyle,
       ),
-    [video.cards, voice],
+    [video.cards, voice, video.settings.editStyle],
   );
   const previewVoices = useMemo(
     () =>
@@ -342,7 +342,6 @@ export function CardsStep({
       ),
     [timeline, voice, video.id],
   );
-  const player = usePreviewPlayer(timeline.total);
   // Play waits for the voice: parts not read yet are read first (local engine, nothing paid), then it plays. A second
   // click while it waits gives up waiting.
   const [voiceFirst, setVoiceFirst] = useState(false);
@@ -373,12 +372,14 @@ export function CardsStep({
 
   // A funny video's memes, picked by the feeling of each card (the same picks the build uses; the AI is asked again
   // only when the cards or the meme settings change, a moment after the last change).
-  const comedy = video.settings.videoGenre === "comedy";
-  // A comedy asks for its memes and sounds; any video asks when a card shows pictures (their pause gets a sound).
+  const comedy = memesByAiOn(video.settings);
+  // A video with AI memes (a comedy, or the switch on) asks for its memes and sounds; any video asks when a card shows
+  // pictures (their pause gets a sound).
   const memeKey =
     comedy || playable.some((c) => (c.media ?? 0) > 0)
       ? JSON.stringify([
           video.settings.videoGenre,
+          comedy,
           video.settings.memeFileIds,
           video.settings.memeChoices ?? {},
           video.settings.soundChoices ?? {},
@@ -418,10 +419,22 @@ export function CardsStep({
       if (!item) return [];
       const at = Math.max(
         item.start,
-        item.end - tailOf(playable.find((c) => c.id === pick.cardId) ?? {}),
+        item.end -
+          tailOf(
+            playable.find((c) => c.id === pick.cardId) ?? {},
+            video.settings.editStyle,
+          ),
       );
-      // Stopped as the next card comes in, as the build cuts it.
-      const until = timeline.items[index + 1]?.start ?? timeline.total;
+      // Stopped as the next card comes in, as the build cuts it; the last card's plays out (`build-plan.ts`).
+      const next = timeline.items[index + 1]?.start;
+      const until =
+        next ??
+        Math.max(
+          timeline.total,
+          at +
+            Math.min(pick.seconds ?? 0, THREADS_LAST_SOUND_MAX_SECONDS) -
+            0.15,
+        );
       return [
         {
           cardId: pick.cardId,
@@ -434,29 +447,41 @@ export function CardsStep({
       ];
     });
   }, [memeKey, memePicks, timeline]);
+  // The preview plays until the last card's sound has ended (the build lasts as long).
+  const playLength = Math.max(
+    timeline.total,
+    ...previewCues.map((c) => c.at + (c.seconds ?? 0) + 0.05),
+  );
+  const player = usePreviewPlayer(playLength);
   const previewMemes = useMemo<PreviewMeme[]>(() => {
     const out: PreviewMeme[] = [];
     let last = -Infinity;
-    for (const item of timeline.items) {
+    const style = video.settings.editStyle;
+    for (const [index, item] of timeline.items.entries()) {
       const pick = picksNow?.find((p) => p.cardId === item.id);
       if (!pick) continue;
+      const card = playable.find((c) => c.id === item.id)!;
       const slot = memeSlot(
         item.start,
         item.end,
         pick.video ? (pick.clipSeconds ?? 0) : null,
+        // "fast": right as the card's words end; the first card's while it is read (as the build).
+        style === "fast"
+          ? { wordsEnd: item.end - tailOf(card, style), first: index === 0 }
+          : undefined,
       );
       // Two memes never run into each other (as in the build).
-      if (!slot || (slot.start - last < 3 && !pick.chosen)) continue;
+      if (!slot || (slot.start - last < memeGapOf(style) && !pick.chosen))
+        continue;
       last = slot.start;
       // Off the card, as the build puts it.
-      const card = playable.find((c) => c.id === item.id)!;
       const share = cardHeightShare(card, video.cardWidth);
       const cardTop = video.settings.centerVertical
         ? Math.max(0, (1 - share) / 2)
-        : cardPosition(card).y;
+        : cardPosition(card, style).y;
       out.push({
         cardId: pick.cardId,
-        area: memeArea(cardTop, cardTop + share),
+        area: memeArea(cardTop, cardTop + share, style),
         url: `/api/files/${pick.fileId}`,
         name: pick.name,
         video: pick.video,
@@ -469,7 +494,8 @@ export function CardsStep({
         ...slot,
       });
     }
-    return out;
+    // Each meme is gone before the next comes in (as the build does).
+    return memesOneAtATime(out);
     // `playable` follows `video.cards`.
   }, [
     timeline,
@@ -477,6 +503,7 @@ export function CardsStep({
     video.cards,
     video.cardWidth,
     video.settings.centerVertical,
+    video.settings.editStyle,
   ]);
   // The pop of a card coming on, the same sound and level the build mixes.
   const [pop, setPop] = useState<{
@@ -536,15 +563,46 @@ export function CardsStep({
     updateSettings({ [field]: choices });
   };
   /** Changes some settings of the video: shown at once, kept in the background. */
-  // A built video is built again on the server after a change of settings (`scheduleRebuild`): followed here quietly.
-  const [autoBuild, setAutoBuild] = useState(false);
+  // A built video whose settings changed (nothing the AI decides): the build button becomes "Lưu thay đổi", which
+  // builds it again with them (1/12/2026, the user: "a quick change needs a save button that builds again").
+  const [dirty, setDirty] = useState(false);
+  const [quietBuild, setQuietBuild] = useState(false);
+  /** The dialog of the caption to post the video with. */
+  const [captionOpen, setCaptionOpen] = useState(false);
+  /** "AI chọn meme" on one card: the AI's meme and sound are put on it as the user's choice. */
+  /** "AI chọn lại meme cả video": every card's meme and sound picked again; the preview shows them at once. */
+  const repickMemes = async () => {
+    const key = memeKey;
+    const { picks, sounds } = await apiClient.threadsVideo.videos.repickMemes(
+      video.id,
+    );
+    setMemePicks({ key, picks, sounds });
+    if (video.result) setDirty(true);
+  };
+  const [repicking, setRepicking] = useState(false);
+  const [repickError, setRepickError] = useState<string | null>(null);
+  const runRepick = async () => {
+    if (repicking) return;
+    setRepicking(true);
+    setRepickError(null);
+    try {
+      await repickMemes();
+    } catch (err) {
+      setRepickError(errorMessage(err));
+    } finally {
+      setRepicking(false);
+    }
+  };
+  const aiMemeFor = async (cardId: string) => {
+    const fresh = await apiClient.threadsVideo.videos.aiMeme(video.id, cardId);
+    onChange({ ...latest.current, settings: fresh.settings });
+    if (video.result) setDirty(true);
+  };
   const updateSettings = (patch: Partial<ThreadsVideoSettings>) => {
     onChange({ ...video, settings: { ...video.settings, ...patch } });
+    if (video.result) setDirty(true);
     void apiClient.threadsVideo.videos
       .saveSettings(video.id, patch)
-      .then((saved) => {
-        if (saved.result) setAutoBuild(true);
-      })
       .catch(() => undefined);
   };
 
@@ -591,122 +649,54 @@ export function CardsStep({
     }
     setEnded(false);
     setCapture(null);
-    // The cards are in: the server gets the rest ready and builds the video; it is followed here.
-    setPreparing(true);
+    // The cards are in. Nothing builds on its own: the user sets the video up and presses "Dựng" (2/12/2026).
   };
 
-  // Getting the video ready after a capture: the genre, voice and music chosen from the post, the voice read part by
-  // part, the memes and sounds picked by the AI. Meanwhile the team's cursors work the timeline; when all is in, the
-  // video plays. Anything that cannot be done on its own (no voice to read with, a reading that failed) ends the wait.
   const styleRunning = video.settings.autoStyle?.status === "running";
-  // The server does the work after a capture (`after-capture.ts`): the voice, the cards weighed again with its real
-  // lengths, the memes and sounds, the build. Here it is followed: the video and the voice are looked at again every
-  // few seconds (the cards may change), and the wait ends when the build is done (`BuildButton` opens its video) or
-  // when there is no voice to read with.
-  useEffect(() => {
-    if (!preparing) return;
-    if (!styleRunning && !video.settings.voiceProfileId) {
-      setPreparing(false);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      apiClient.threadsVideo.videos.get(video.id).then(
-        (now) => {
-          const was = JSON.stringify(
-            latest.current.cards.map((c) => [c.id, c.included]),
-          );
-          // The server took more comments (the video was short): its capture shows here as it runs.
-          if (now.status === "capturing") {
-            setPreparing(false);
-            onChange(now);
-            return;
-          }
-          // It stopped short of the build (too few comments for the length): the reason shows, the hands are free.
-          if (now.error && now.error !== latest.current.error) {
-            setPreparing(false);
-            onChange({ ...latest.current, cards: now.cards, error: now.error });
-            return;
-          }
-          if (JSON.stringify(now.cards.map((c) => [c.id, c.included])) !== was)
-            onChange({ ...latest.current, cards: now.cards });
-          // The run ended on the server and no build goes on (it stopped, or a restart cut it and it could not go
-          // on): the wait ends, the page never shows work that isn't happening (30/11/2026).
-          if (!now.settings.afterCapture)
-            apiClient.threadsVideo.videos.buildStatus(video.id).then(
-              (build) => {
-                if (!build.running) setPreparing(false);
-              },
-              () => undefined,
-            );
-        },
-        () => undefined,
-      );
-      apiClient.threadsVideo.videos
-        .voice(video.id)
-        .then(setVoice, () => undefined);
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [preparing, styleRunning, video.settings.voiceProfileId, video.id]);
-  /**
-   * The AI and the voice engine are at work on the video (the genre, voice and music being chosen, parts being read,
-   * the memes and sounds being picked, or the first play waiting for the voice): the team's cursors work the editor
-   * and the user's hands are kept off it until they are done (the user's rule, 29/11/2026).
-   */
-  const working =
-    preparing ||
-    styleRunning ||
-    voice?.running === true ||
-    memesPicking ||
-    voiceFirst;
-  const prepAgents: LiveAgent[] = [
-    ...(styleRunning
-      ? [
-          {
-            id: "composer",
-            name: "Composer",
-            member: 3,
-            targets: ['[data-lane="music"]'],
-            roam: ['[data-lane="music"]', '[data-lane="voice"]'],
-          },
-        ]
-      : []),
-    ...(voice?.running || voiceMissing > 0
-      ? [
-          {
-            id: "narrator",
-            name: "Narrator",
-            member: 0,
-            targets: ['[data-lane="voice"]'],
-            roam: ['[data-lane="card"]', "[data-clip]"],
-          },
-        ]
-      : []),
-    ...(memesPicking
-      ? [
-          {
-            id: "curator",
-            name: "Meme Curator",
-            member: 1,
-            targets: ['[data-lane="meme"]'],
-            roam: ["[data-clip]", '[data-lane="card"]'],
-          },
-          {
-            id: "foley",
-            name: "Foley",
-            member: 2,
-            targets: ['[data-lane="sfx"]'],
-            roam: ["[data-clip]", '[data-lane="sfx"]'],
-          },
-        ]
-      : []),
-    {
-      id: "director",
-      name: "Director",
-      member: 4,
-      targets: ['[data-live="phone"]'],
-      roam: ["[data-clip]", "[data-lane]"],
-    },
-  ];
+  // Where the build is (`BuildButton` reports it): while it runs, the team's cursors act out its real step on the
+  // editor and the user's hands are kept off it (2/12/2026). A first build lays the cards on the timeline one by one.
+  const [build, setBuild] = useState<ThreadsBuildStatus | null>(null);
+  const building = build?.running === true;
+  const [laid, setLaid] = useState<number | null>(null);
+  const firstBuild = !video.result;
+  useEffect(() => setLaid(building && firstBuild ? 0 : null), [building]);
+  // Work for the preview (the AI choosing the style, the voice read, the memes picked) runs without taking the
+  // editor: the user sets the video up meanwhile; a note says what goes on.
+  const previewNote =
+    voice?.running || voiceFirst
+      ? t("working.voice", { done: voice?.done ?? 0, total: voice?.total ?? 0 })
+      : styleRunning
+        ? t("working.style")
+        : memesPicking
+          ? t("working.memes")
+          : null;
+  /** The preview's work as a step the cursors act out (the same actors as a build's). */
+  const previewActs: ThreadsBuildStatus | null = styleRunning
+    ? { running: true, phase: "voice", stage: "style", done: 0, total: 0 }
+    : voice?.running || voiceFirst
+      ? {
+          running: true,
+          phase: "voice",
+          stage: "voice",
+          done: voice?.done ?? 0,
+          total: voice?.total ?? 0,
+        }
+      : memesPicking
+        ? { running: true, phase: "voice", stage: "sounds", done: 0, total: 0 }
+        : null;
+  const buildNote = !build?.running
+    ? null
+    : build.phase === "compose"
+      ? t("working.compose", { n: Math.round((build.progress ?? 0) * 100) })
+      : build.phase === "saving"
+        ? t("working.saving")
+        : build.stage === "voice"
+          ? t("working.voice", { done: build.done, total: build.total })
+          : build.stage === "words"
+            ? t("working.words")
+            : build.stage === "sounds"
+              ? t("working.memes")
+              : t("working.ready");
 
   const startCapture = async (options: { more?: boolean } = {}) => {
     setError(null);
@@ -731,12 +721,22 @@ export function CardsStep({
     cards: ThreadsVideoCard[],
     lengthSeconds: number,
     cardWidth: number = video.cardWidth,
+    /** Settings changed with the cards (shown at once; the caller saves them). */
+    settingsPatch?: Partial<ThreadsVideoSettings>,
   ) => {
     const ordered = [
       ...cards.filter((c) => c.included),
       ...cards.filter((c) => !c.included),
     ];
-    onChange({ ...video, cards: ordered, lengthSeconds, cardWidth });
+    onChange({
+      ...video,
+      cards: ordered,
+      lengthSeconds,
+      cardWidth,
+      ...(settingsPatch
+        ? { settings: { ...video.settings, ...settingsPatch } }
+        : {}),
+    });
     const seq = ++saveSeq.current;
     setSaving("saving");
     const send = () =>
@@ -770,10 +770,14 @@ export function CardsStep({
 
   /** The cards that fill `seconds` switched on, in their natural order, the rest off. */
   const pickFor = (cards: ThreadsVideoCard[], seconds: number) => {
+    // The comments the user took out stay out.
+    const removed = new Set(video.settings.removedCodes ?? []);
     const ordered = byPriority(cards);
+    const pickable = ordered.filter((c) => !removed.has(c.code));
     const chosen = new Set(
-      autoSelectCards(ordered, seconds, {
+      autoSelectCards(pickable, seconds, {
         outro: video.settings.outro,
+        style: video.settings.editStyle,
         // The voice's real lengths where the parts were read: it reads faster than the estimate from the words.
         secondsOf: (cardId, part) =>
           voice?.parts.find((p) => p.cardId === cardId && p.part === part)
@@ -786,11 +790,30 @@ export function CardsStep({
   const setLength = (seconds: number) =>
     commit(pickFor(video.cards, seconds), seconds);
 
-  const setIncluded = (id: string, included: boolean) =>
+  const setIncluded = (id: string, included: boolean) => {
+    // A comment taken out is remembered, so a recapture or "Chọn lại theo độ dài" never puts it back.
+    const code = video.cards.find((c) => c.id === id)?.code;
+    if (code) {
+      const removed = new Set(video.settings.removedCodes ?? []);
+      if (included) removed.delete(code);
+      else removed.add(code);
+      void apiClient.threadsVideo.videos
+        .saveSettings(video.id, { removedCodes: [...removed] })
+        .catch(() => undefined);
+    }
     commit(
       video.cards.map((c) => (c.id === id ? { ...c, included } : c)),
       video.lengthSeconds,
+      video.cardWidth,
+      code
+        ? {
+            removedCodes: included
+              ? (video.settings.removedCodes ?? []).filter((x) => x !== code)
+              : [...new Set([...(video.settings.removedCodes ?? []), code])],
+          }
+        : undefined,
     );
+  };
 
   /** Puts a card at a place of the picture. */
   const placeCard = (id: string, place: { x: number; y: number }) =>
@@ -894,11 +917,13 @@ export function CardsStep({
         className="relative flex flex-col gap-3 lg:flex-row"
         style={{ height: fill ?? "max(44rem, calc(100dvh - 12rem))" }}
       >
-        {working && (
+        {building && build && (
           <>
-            <LiveCursors agents={prepAgents} crew={3} />
-            <EditActs />
-            {/* Hands off while the team works: clicks, drags and keys on the editor wait until it is done */}
+            <EditActs
+              state={{ build, laid, cards: playable.length }}
+              onLaid={() => setLaid((n) => (n === null ? null : n + 1))}
+            />
+            {/* Hands off while the team builds: clicks, drags and keys on the editor wait until it is done */}
             <div
               aria-busy
               className="absolute inset-0 z-[9] cursor-progress"
@@ -906,19 +931,24 @@ export function CardsStep({
             >
               <span className="absolute start-1/2 top-2 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#2D8CEB]/15 px-3 py-1 text-[11px] text-[#4BA3FF] backdrop-blur rtl:translate-x-1/2">
                 <Spinner className="size-3" />
-                {voice?.running || voiceFirst
-                  ? t("working.voice", {
-                      done: voice?.done ?? 0,
-                      total: voice?.total ?? 0,
-                    })
-                  : styleRunning
-                    ? t("working.style")
-                    : memesPicking
-                      ? t("working.memes")
-                      : t("working.ready")}
+                {buildNote}
               </span>
             </div>
           </>
+        )}
+        {/* The AI and the voice engine at work for the preview: the team's cursors act it out on the editor too (2/12/2026,
+            the user: "not a bare spinner"), but the editor stays the user's — nothing is blocked. */}
+        {!building && previewActs && (
+          <EditActs
+            state={{ build: previewActs, laid: null, cards: playable.length }}
+            onLaid={() => undefined}
+          />
+        )}
+        {!building && previewNote && (
+          <span className="pointer-events-none absolute start-1/2 top-2 z-[9] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-[#2D8CEB]/15 px-3 py-1 text-[11px] text-[#4BA3FF] backdrop-blur rtl:translate-x-1/2">
+            <Spinner className="size-3" />
+            {previewNote}
+          </span>
         )}
         <div className={cn(WORKSPACE, "flex min-w-0 flex-1 flex-col")}>
           <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-[#333] bg-[#1E1E1E] px-3 py-1.5">
@@ -963,26 +993,27 @@ export function CardsStep({
               </BarButton>
               <BarButton
                 primary={needMore}
-                // "Chụp thêm" only adds the comments not taken yet: nothing is lost, so no question first.
-                onClick={() =>
-                  needMore
-                    ? void startCapture({ more: true })
-                    : setConfirmRecapture(true)
-                }
+                // Only the comments not taken yet are captured; the cards taken stay as they are (7/12/2026, the
+                // user: "recapture only takes more, never the cards already taken" — one card is taken again from its
+                // own "Chụp lại thẻ này"). Nothing is lost, so no question first.
+                onClick={() => void startCapture({ more: true })}
               >
                 <CameraIcon className="size-3.5" />
-                {needMore ? t("captureMore") : t("recapture")}
+                {t("captureMore")}
               </BarButton>
               <BuildButton
                 video={video}
                 onChange={onChange}
                 onError={setBuildError}
-                watch={preparing || autoBuild}
-                quiet={autoBuild && !preparing}
-                onSettled={() => {
-                  setPreparing(false);
-                  setAutoBuild(false);
+                watch={quietBuild}
+                quiet={quietBuild}
+                onStatus={setBuild}
+                dirty={dirty}
+                onStarted={() => {
+                  if (dirty) setQuietBuild(true);
+                  setDirty(false);
                 }}
+                onSettled={() => setQuietBuild(false)}
                 // Without a voice the build cannot read: the Video tab is where it is picked.
                 blocked={
                   !video.settings.voiceProfileId
@@ -996,6 +1027,20 @@ export function CardsStep({
                   window.setTimeout(() => setFlashVideo(false), 1600);
                 }}
               />
+              {memeKey && (
+                <BarButton
+                  disabled={repicking}
+                  title={repickError ?? t("editor.repickMemes")}
+                  onClick={() => void runRepick()}
+                  className={cn(repickError && "text-red-400")}
+                >
+                  {repicking ? <Spinner className="size-3.5" /> : "✨"}{" "}
+                  {repicking ? t("repickingMemes") : t("repickMemesShort")}
+                </BarButton>
+              )}
+              <BarButton onClick={() => setCaptionOpen(true)}>
+                ✍️ {t("caption")}
+              </BarButton>
               <CapcutButton
                 videoId={video.id}
                 // Like the build, it reads with the video's voice.
@@ -1060,8 +1105,10 @@ export function CardsStep({
                     return read && read !== plain ? read : undefined;
                   })()}
                   memeSlot={
-                    comedy && shown && position !== null ? (
+                    // Every genre: a comedy's memes come on their own, any video can have one put on a card.
+                    shown && position !== null ? (
                       <CardMeme
+                        onAi={() => aiMemeFor(shown.id)}
                         pick={picksNow?.find((p) => p.cardId === shown.id)}
                         choice={video.settings.memeChoices?.[shown.id]}
                         picking={memesPicking}
@@ -1168,6 +1215,7 @@ export function CardsStep({
           {/* Timeline */}
           <div className="h-[13.5rem] shrink-0 border-t border-[#333]">
             <EditTimeline
+              editStyle={video.settings.editStyle}
               items={timeline.items}
               cards={playable}
               memes={previewMemes}
@@ -1227,7 +1275,25 @@ export function CardsStep({
               pops={video.settings.cardSound}
               music={music?.name ?? null}
               total={timeline.total}
-              time={player.time}
+              // While the picture is put together, the playhead walks the video as far as it is rendered.
+              time={
+                build?.running && build.phase === "compose"
+                  ? (build.progress ?? 0) * timeline.total
+                  : player.time
+              }
+              assembly={
+                building
+                  ? {
+                      cards: laid ?? Infinity,
+                      voices:
+                        build?.stage === "voice" && build.phase === "voice"
+                          ? build.done
+                          : build?.phase === "voice" && firstBuild
+                            ? 0
+                            : Infinity,
+                    }
+                  : null
+              }
               playing={player.playing}
               selectedId={shown?.id ?? null}
               onSeek={(sec) => {
@@ -1258,6 +1324,7 @@ export function CardsStep({
           <FitPhone>
             <PhonePreview
               card={shown}
+              editStyle={video.settings.editStyle}
               cardWidth={video.cardWidth}
               blur={video.settings.blurNames}
               radius={video.settings.cardRadius}
@@ -1403,24 +1470,18 @@ export function CardsStep({
             </span>
             {/* The last built video, saved as an MP4 */}
             {video.result && (
-              <a
-                href={videoDownloadUrl(
-                  video.result.fileId,
-                  postTextOf(video),
-                  video.id,
-                )}
-                download={videoDownloadName(postTextOf(video), video.id)}
-                title={t("editor.download")}
-                aria-label={t("editor.download")}
+              <DownloadButton
+                videoId={video.id}
+                fileId={video.result.fileId}
+                text={postTextOf(video)}
                 className="grid size-7 cursor-pointer place-items-center rounded-full text-[#D4D4D4] hover:bg-white/[0.08] hover:text-white"
-              >
-                <DownloadIcon className="size-4" />
-              </a>
+              />
             )}
           </div>
           {music && (
             <audio
               ref={audio}
+              data-sound-group={PHONE_SOUND_GROUP}
               src={`/api/files/${music.fileId}`}
               loop
               preload="auto"
@@ -1428,6 +1489,20 @@ export function CardsStep({
           )}
         </section>
       </div>
+
+      {captionOpen && (
+        <CaptionDialog
+          videoId={video.id}
+          saved={video.settings.caption}
+          onSaved={(caption) =>
+            onChange({
+              ...latest.current,
+              settings: { ...latest.current.settings, caption },
+            })
+          }
+          onClose={() => setCaptionOpen(false)}
+        />
+      )}
 
       {/* A meme or a sound of the timeline, changed or taken off its card (the user's choice wins over the AI's) */}
       {picking?.kind === "meme" && (
@@ -1444,6 +1519,10 @@ export function CardsStep({
           }}
           onAuto={() => {
             chooseFor("memeChoices", picking.cardId, undefined);
+            setPicking(null);
+          }}
+          onAi={async () => {
+            await aiMemeFor(picking.cardId);
             setPicking(null);
           }}
         />
@@ -1465,7 +1544,7 @@ export function CardsStep({
           )}
           onClose={() => setPicking(null)}
           onPick={(voiceId) => {
-            // The part reads with this voice from now on; it is read again at once (`readersKey`).
+            // The part reads with this voice from now on; it is read again with "Lưu thay đổi" (`readersKey`).
             updateSettings({
               voiceChoices: {
                 ...(video.settings.voiceChoices ?? {}),
@@ -1503,19 +1582,6 @@ export function CardsStep({
           }}
         />
       )}
-
-      <ConfirmDialog
-        open={confirmRecapture}
-        onOpenChange={setConfirmRecapture}
-        title={t("recaptureTitle")}
-        description={t("recaptureDescription", { n: video.lengthSeconds })}
-        confirmLabel={t("recapture")}
-        destructive={false}
-        onConfirm={async () => {
-          setConfirmRecapture(false);
-          await startCapture();
-        }}
-      />
     </div>
   );
 }

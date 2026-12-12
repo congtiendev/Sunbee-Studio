@@ -214,16 +214,67 @@ async function looksSignedIn(
   }
 }
 
+/** Which site the sign-in window is for: Threads (its readers), or Instagram (posts the app reads pictures from). */
+export type LoginSite = "threads" | "instagram";
+
+const INSTAGRAM_LOGIN = "https://www.instagram.com/accounts/login/";
+
 /**
- * Opens the Threads sign-in in a visible window and returns at once. The window closes itself a few seconds after
+ * Signed in to Instagram itself: its own session cookie on instagram.com (a Threads sign-in sets threads.com's only,
+ * and Instagram shows some posts — "sensitive" ones — to signed-in people alone).
+ */
+export async function instagramSignedIn(
+  context: BrowserContext,
+): Promise<boolean> {
+  const cookies = await context.cookies(["https://www.instagram.com/"]);
+  return cookies.some(
+    (c) => c.name === "sessionid" && c.value && c.domain.includes("instagram"),
+  );
+}
+
+/**
+ * The Instagram sign-in is over: signed in (its cookies) AND the window has left every sign-in step — the password
+ * form, the code ("two_factor"), a check ("challenge"), "save your login info" (`/accounts/…`). A cookie can be there
+ * before the code is typed; closing then cut the person off mid-code (4/12/2026).
+ */
+async function instagramLoginDone(
+  context: BrowserContext,
+  page: Page,
+): Promise<boolean> {
+  const cookies = await context.cookies(["https://www.instagram.com/"]);
+  const has = (name: string) => cookies.some((c) => c.name === name && c.value);
+  if (!has("sessionid") || !has("ds_user_id")) return false;
+  try {
+    const url = new URL(page.url());
+    return (
+      url.hostname.endsWith("instagram.com") &&
+      !/\/(accounts|challenge|two_factor|auth_platform)(\/|$)/.test(
+        url.pathname,
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens the Threads (or Instagram) sign-in in a visible window and returns at once. The window closes itself a few seconds after
  * the sign-in is seen (so the browser has saved its cookies), or when the user closes it.
  */
-export async function startLogin(userId: string): Promise<void> {
+export async function startLogin(
+  userId: string,
+  site: LoginSite = "threads",
+): Promise<void> {
   if (active)
     throw new ThreadsBusyError(
       `Trình duyệt Threads đang bận (${active.what}). Đợi xong rồi thử lại.`,
     );
-  active = { userId, what: "cửa sổ đăng nhập", login: true };
+  const instagram = site === "instagram";
+  active = {
+    userId,
+    what: instagram ? "cửa sổ đăng nhập Instagram" : "cửa sổ đăng nhập",
+    login: true,
+  };
   let context: BrowserContext;
   try {
     context = await launch(userId, false);
@@ -244,7 +295,11 @@ export async function startLogin(userId: string): Promise<void> {
   context.on("close", done);
 
   const page = context.pages()[0] ?? (await context.newPage());
-  page.goto(LOGIN, { waitUntil: "domcontentloaded" }).catch(() => undefined);
+  page
+    .goto(instagram ? INSTAGRAM_LOGIN : LOGIN, {
+      waitUntil: "domcontentloaded",
+    })
+    .catch(() => undefined);
 
   let seenSince = 0;
   let finishing = false;
@@ -252,9 +307,11 @@ export async function startLogin(userId: string): Promise<void> {
     void (async () => {
       if (finished || finishing) return;
       const activePage = context.pages().find((p) => !p.isClosed()) ?? page;
-      const signedIn = await looksSignedIn(context, activePage).catch(
-        () => false,
-      );
+      const signedIn = await (
+        instagram
+          ? instagramLoginDone(context, activePage)
+          : looksSignedIn(context, activePage)
+      ).catch(() => false);
       if (!signedIn) {
         seenSince = 0;
         return;
@@ -263,6 +320,10 @@ export async function startLogin(userId: string): Promise<void> {
       // A few seconds on, so the cookies reach the disk before the window goes.
       if (Date.now() - seenSince >= 4000) {
         finishing = true;
+        if (instagram) {
+          await context.close().catch(() => undefined);
+          return;
+        }
         // Who signed in, read in this same window before it goes.
         const account = await readAccount(context, activePage).catch(
           () => null,

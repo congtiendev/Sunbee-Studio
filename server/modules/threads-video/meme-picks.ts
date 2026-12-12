@@ -13,6 +13,8 @@ import {
   type ThreadsVideo,
   type ThreadsVideoCard,
   type ThreadsVideoSettings,
+  THREADS_MEME_SHARE,
+  memesByAiOn,
 } from "../../../shared/threads-video.js";
 import type { LibraryAsset } from "../../../shared/types.js";
 import { dataDir } from "../../env.js";
@@ -89,10 +91,11 @@ function matchByWords(
 ): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
-  let lastIndex = -2;
+  let run = 0;
   cards.forEach((card, i) => {
-    if (out.size >= wanted || i - lastIndex < 2 || cardSeconds(card) < 3)
-      return;
+    // Never three cards in a row (2/12/2026: memes on about 60% of the cards, two in a row allowed).
+    if (!out.has(cards[i - 1]?.id ?? "")) run = 0;
+    if (out.size >= wanted || run >= 2 || cardSeconds(card) < 3) return;
     const text = cleanCardText(card.text);
     const feeling = FEELINGS.find((f) => f.words.test(text));
     if (!feeling) return;
@@ -103,7 +106,7 @@ function matchByWords(
     if (!pick) return;
     out.set(card.id, pick.id);
     used.add(pick.id);
-    lastIndex = i;
+    run++;
   });
   return out;
 }
@@ -115,7 +118,7 @@ export interface CardPick {
 }
 
 /** Bump when what a pick holds changes (old answers are then asked again). */
-const PICKS_VERSION = 7;
+const PICKS_VERSION = 9;
 
 /**
  * The meme and the sound effect of each card that gets one, by card id. They go where the moment calls for one, not by
@@ -128,15 +131,28 @@ export async function pickMemesByFeeling(
   /** The memes the person chose for the video (file ids; empty = all of the folder): another choice is asked anew. */
   chosen: readonly string[] = [],
   /**
-   * `videoId`: the video's picks are kept for it, as they were last picked — editing, adding or moving cards never
-   * makes the AI pick again; a card without a kept pick has none. `refresh` (the build): the cards changed since the
-   * kept picks → the AI picks again for the cards as they are now.
+   * `videoId`: the video's picks are kept for it, card by card — a card that has its meme and sound keeps them
+   * whatever else changes (2/12/2026, the user: "a change never picks again what was picked"); only cards new to the
+   * video are asked for. `refresh` is kept for the callers; it no longer asks again.
    */
-  options: { videoId?: string; refresh?: boolean; patient?: boolean } = {},
+  options: {
+    videoId?: string;
+    refresh?: boolean;
+    patient?: boolean;
+    /**
+     * "AI chọn lại meme cả video" (7/12/2026): every card is asked for again, whatever was kept — the one way past
+     * "a change never picks again what was picked".
+     */
+    fresh?: boolean;
+    /** The video is cut "fast": short cards, a meme right after each punchline, one on the first card. */
+    fast?: boolean;
+  } = {},
 ): Promise<Map<string, CardPick>> {
   // No memes (a video that is not a comedy): the AI still picks the sounds of the cards that show pictures.
   const wanted =
-    memes.length > 0 ? Math.max(1, Math.ceil(cards.length / 2)) : 0;
+    memes.length > 0
+      ? Math.max(1, Math.ceil(cards.length * THREADS_MEME_SHARE))
+      : 0;
   if (cards.length === 0 || (wanted === 0 && !cards.some((c) => c.media)))
     return new Map();
   const sounds = await situationSounds();
@@ -152,6 +168,7 @@ export async function pickMemesByFeeling(
         cards.map((c) => `${c.id}|${c.text}|${c.media ?? 0}`).sort(),
         wanted,
         [...chosen].sort(),
+        options.fast ? "fast" : "story",
       ]),
     )
     .digest("hex")
@@ -161,14 +178,21 @@ export async function pickMemesByFeeling(
   const memeIds = new Set(memes.map((m) => m.id));
   const soundIds = new Set(sounds.map((x) => x.id));
   const cardIds = new Set(cards.map((c) => c.id));
-  // What is still there: a card left out, or a meme or sound gone from the library, loses its pick.
+  const memeSoundIds = new Set(sounds.filter((x) => x.meme).map((x) => x.id));
+  // What is still there: a card left out, or a meme or sound gone from the library, loses its pick (a meme taken off
+  // a video that is no longer a comedy takes its meme sound with it).
   const usable = (kept: readonly (readonly [string, CardPick])[]) => {
     const out = new Map<string, CardPick>();
     for (const [cardId, pick] of kept) {
       if (!cardIds.has(cardId)) continue;
       const meme = pick.meme && memeIds.has(pick.meme) ? pick.meme : undefined;
+      const lostMeme = Boolean(pick.meme) && !meme;
       const sound =
-        pick.sound && soundIds.has(pick.sound) ? pick.sound : undefined;
+        pick.sound &&
+        soundIds.has(pick.sound) &&
+        !(lostMeme && memeSoundIds.has(pick.sound))
+          ? pick.sound
+          : undefined;
       if (meme || sound)
         out.set(cardId, {
           ...(meme ? { meme } : {}),
@@ -185,95 +209,127 @@ export async function pickMemesByFeeling(
     mkdirSync(dir, { recursive: true });
     void writeFile(
       videoFile,
-      JSON.stringify({ key, cardIds: [...cardIds], picks: [...picks] }),
+      JSON.stringify({
+        key,
+        version: PICKS_VERSION,
+        wanted,
+        cardIds: [...cardIds],
+        picks: [...picks],
+      }),
       "utf8",
     ).catch(() => undefined);
   };
 
-  if (videoFile) {
+  if (videoFile && !options.fresh) {
     try {
       const kept = JSON.parse(await readFile(videoFile, "utf8")) as {
         key: string;
+        /** The pick rules they were made under (absent before 2/12/2026). */
+        version?: number;
+        /** How many memes were wanted (absent before 2/12/2026): 0 for a video that was not a comedy then. */
+        wanted?: number;
         /** The cards the picks were made for (absent on picks kept before 29/11). */
         cardIds?: string[];
         picks: [string, CardPick][];
       };
-      // Cards taken again ("Chụp lại" makes every card anew) are not the cards the picks were made for: most of them
-      // unknown to the kept picks, the AI is asked for them now, not only at the next build (29/11: a comedy had none).
-      const known = new Set(kept.cardIds ?? kept.picks.map(([id]) => id));
-      const fresh = cards.filter((c) => !known.has(c.id)).length;
-      const recaptured = fresh > cards.length / 2;
-      if (kept.key === key || (!options.refresh && !recaptured)) {
-        // The AI's own answer for these very cards wins over what is kept: a build that stopped waiting kept the
-        // picks matched by words, and the AI answered later (30/11/2026).
-        if (kept.key === key) {
-          try {
-            const answered = JSON.parse(await readFile(file, "utf8")) as [
-              string,
-              CardPick,
-            ][];
-            keepForVideo(new Map(answered));
-            return usable(answered);
-          } catch {
-            // Not answered by the AI (yet).
-          }
+      // The AI's answer for these very cards, come after a wait (the kept picks were matched by words meanwhile), wins.
+      if (kept.key === key)
+        try {
+          const answered = JSON.parse(await readFile(file, "utf8")) as [
+            string,
+            CardPick,
+          ][];
+          return usable(answered);
+        } catch {
+          // Not answered for these cards yet.
         }
-        return usable(kept.picks);
+      // Every card keeps what it was given; only cards new to the video are asked for, the AI told what the others
+      // have. A video that turned into a comedy and has no meme at all is asked anew for every card (2/12/2026).
+      const base = usable(kept.picks);
+      const known = new Set(kept.cardIds ?? kept.picks.map(([id]) => id));
+      const memesNow = wanted > 0 && ![...base.values()].some((p) => p.meme);
+      const fresh = cards.filter((c) => !known.has(c.id));
+      if (!memesNow) {
+        if (fresh.length === 0) {
+          if (kept.key !== key) keepForVideo(base);
+          return base;
+        }
+        return askOnce({ base, only: fresh.map((c) => c.id) });
       }
     } catch {
       // Not kept for this video yet.
     }
   }
-  try {
-    const kept = JSON.parse(await readFile(file, "utf8")) as [
-      string,
-      CardPick,
-    ][];
-    keepForVideo(new Map(kept));
-    return usable(kept);
-  } catch {
-    // Not picked yet.
-  }
-
-  // The same question is asked once at a time (the preview and the build may ask together).
-  const running = asking.get(key);
-  if (running) {
-    const got = await running;
-    if (!options.patient) return got;
-    // The preview asked first and stopped waiting after 2 minutes: a build waits on for the AI's own answer (kept in
-    // `file` when it comes), up to AI_WAIT_BUILD_MS.
-    const until = Date.now() + AI_WAIT_BUILD_MS;
-    while (Date.now() < until) {
-      try {
-        const kept = JSON.parse(await readFile(file, "utf8")) as [
-          string,
-          CardPick,
-        ][];
-        keepForVideo(new Map(kept));
-        return usable(kept);
-      } catch {
-        await new Promise((r) => setTimeout(r, 3000));
-      }
+  if (!options.fresh)
+    try {
+      const kept = JSON.parse(await readFile(file, "utf8")) as [
+        string,
+        CardPick,
+      ][];
+      keepForVideo(new Map(kept));
+      return usable(kept);
+    } catch {
+      // Not picked yet.
     }
-    return got;
+
+  return askOnce({});
+
+  /**
+   * Asks the AI once at a time (the preview and the build may ask together): every card, or `only` the cards new to the
+   * video with `base` (the others' picks) kept and shown to the AI.
+   */
+  async function askOnce(part: {
+    base?: Map<string, CardPick>;
+    only?: string[];
+  }): Promise<Map<string, CardPick>> {
+    const running = asking.get(key);
+    if (running) {
+      const got = await running;
+      if (!options.patient) return got;
+      // The preview asked first and stopped waiting after 2 minutes: a build waits on for the AI's own answer (kept in
+      // `file` when it comes), up to AI_WAIT_BUILD_MS.
+      const until = Date.now() + AI_WAIT_BUILD_MS;
+      while (Date.now() < until) {
+        try {
+          const kept = JSON.parse(await readFile(file, "utf8")) as [
+            string,
+            CardPick,
+          ][];
+          keepForVideo(new Map(kept));
+          return usable(kept);
+        } catch {
+          await new Promise((r) => setTimeout(r, 3000));
+        }
+      }
+      return got;
+    }
+    // New cards get memes up to the video's share, less the memes the other cards have.
+    const had = part.base
+      ? [...part.base.values()].filter((p) => p.meme).length
+      : 0;
+    const want = part.only
+      ? Math.min(part.only.length, Math.max(0, wanted - had))
+      : wanted;
+    const job = ask(
+      userId,
+      cards,
+      memes,
+      sounds,
+      want,
+      file,
+      dir,
+      options.patient ? AI_WAIT_BUILD_MS : AI_WAIT_MS,
+      options.fast ?? false,
+      part.only ? { only: part.only, base: part.base ?? new Map() } : undefined,
+    )
+      .then((picks) => {
+        keepForVideo(picks);
+        return picks;
+      })
+      .finally(() => asking.delete(key));
+    asking.set(key, job);
+    return job;
   }
-  const job = ask(
-    userId,
-    cards,
-    memes,
-    sounds,
-    wanted,
-    file,
-    dir,
-    options.patient ? AI_WAIT_BUILD_MS : AI_WAIT_MS,
-  )
-    .then((picks) => {
-      keepForVideo(picks);
-      return picks;
-    })
-    .finally(() => asking.delete(key));
-  asking.set(key, job);
-  return job;
 }
 
 const asking = new Map<string, Promise<Map<string, CardPick>>>();
@@ -287,7 +343,14 @@ async function ask(
   file: string,
   dir: string,
   waitMs: number,
+  fast: boolean,
+  /** Only these cards (ids) are picked for; `base` (the other cards' picks) is kept and told to the AI. */
+  part?: { only: string[]; base: Map<string, CardPick> },
 ): Promise<Map<string, CardPick>> {
+  const onlyIds = part ? new Set(part.only) : null;
+  /** The picks of the asked cards added to the kept ones. */
+  const merged = (found: Map<string, CardPick>) =>
+    part ? new Map([...part.base, ...found]) : found;
   const save = (picks: Map<string, CardPick>) => {
     mkdirSync(dir, { recursive: true });
     return writeFile(file, JSON.stringify([...picks]), "utf8").catch(
@@ -299,6 +362,7 @@ async function ask(
     for (const item of answer.items) {
       const card = cards[item.card];
       if (!card || picks.has(card.id)) continue;
+      if (onlyIds && !onlyIds.has(card.id)) continue;
       const meme = item.meme === undefined ? undefined : memes[item.meme];
       const sound = item.sound === undefined ? undefined : sounds[item.sound];
       if (!meme && !sound) continue;
@@ -318,7 +382,10 @@ async function ask(
       const images = (
         await Promise.all(
           cards.map(async (c, index) => {
-            const image = c.media ? await cardLook(userId, c) : null;
+            const image =
+              c.media && (!onlyIds || onlyIds.has(c.id))
+                ? await cardLook(userId, c)
+                : null;
             return image ? [{ card: index, image }] : [];
           }),
         )
@@ -327,35 +394,17 @@ async function ask(
         pickMemesTask,
         {
           ...(images.length > 0 ? { images } : {}),
-          cards: cards.map((c, index) => ({
-            index,
-            text: cleanCardText(c.text),
-            // How long it is on screen (its words, then its tail and the pause on its pictures), which is what a meme
-            // needs: the post's card read in 2 s stays 3.5 s, and was refused a meme as "under 3 s" (30/11/2026).
-            seconds: cardSeconds(c) + tailOf(c),
-            ...(c.media ? { pictures: c.media } : {}),
-            hearts: c.likes,
-          })),
-          memes: memes.map((m, index) => ({
-            index,
-            name: m.name,
-            description: m.description,
-            tags: m.tags,
-          })),
-          sounds: sounds.map((x, index) => ({
-            index,
-            name: x.name,
-            use: x.use,
-            seconds: x.seconds,
-          })),
+          ...taskLists(cards, memes, sounds, fast),
           wanted,
+          ...(fast ? { fast: true } : {}),
+          ...(part ? fixedOf(cards, memes, sounds, part) : {}),
           provider: provider ?? "claude",
         },
         ctx,
       );
       // An answer that comes after the wait is still kept: the next preview or build reads it.
       const kept = asked.then(async (answer) => {
-        const found = toPicks(answer);
+        const found = merged(toPicks(answer));
         await save(found);
         return found;
       });
@@ -376,26 +425,139 @@ async function ask(
   }
   if (picks) return picks;
   // Without the AI: memes by the feeling words of the cards (their sounds then follow the memes' tags).
-  return new Map(
-    [...matchByWords(cards, memes, wanted)].map(([cardId, meme]) => [
-      cardId,
-      { meme },
-    ]),
+  return merged(
+    new Map(
+      [
+        ...matchByWords(
+          onlyIds ? cards.filter((c) => onlyIds.has(c.id)) : cards,
+          memes,
+          wanted,
+        ),
+      ].map(([cardId, meme]) => [cardId, { meme }]),
+    ),
   );
 }
 
-/** The memes a video may use: the ones picked in its settings, or every library meme made to lay over a video. */
-export function memePool(
+/** For a pick of only some cards: their indexes, and what every other card already has (by name). */
+function fixedOf(
+  cards: readonly ThreadsVideoCard[],
+  memes: readonly LibraryAsset[],
+  sounds: readonly SituationSound[],
+  part: { only: string[]; base: Map<string, CardPick> },
+) {
+  const only = new Set(part.only);
+  return {
+    only: cards.flatMap((c, i) => (only.has(c.id) ? [i] : [])),
+    fixed: cards.flatMap((c, i) => {
+      const pick = part.base.get(c.id);
+      if (!pick || only.has(c.id)) return [];
+      const meme = memes.find((m) => m.id === pick.meme)?.name;
+      const sound = sounds.find((x) => x.id === pick.sound)?.name;
+      return [
+        { card: i, ...(meme ? { meme } : {}), ...(sound ? { sound } : {}) },
+      ];
+    }),
+  };
+}
+
+/** The cards, memes and sounds as the AI reads them (`threadsVideo.pickMemes`). */
+function taskLists(
+  cards: readonly ThreadsVideoCard[],
+  memes: readonly LibraryAsset[],
+  sounds: readonly SituationSound[],
+  fast: boolean,
+) {
+  return {
+    cards: cards.map((c, index) => ({
+      index,
+      text: cleanCardText(c.text),
+      // How long it is on screen (its words, then its tail and the pause on its pictures), which is what a meme
+      // needs: the post's card read in 2 s stays 3.5 s, and was refused a meme as "under 3 s" (30/11/2026).
+      seconds: cardSeconds(c) + tailOf(c, fast ? "fast" : "story"),
+      ...(c.media ? { pictures: c.media } : {}),
+      hearts: c.likes,
+    })),
+    memes: memes.map((m, index) => ({
+      index,
+      name: m.name,
+      description: m.description,
+      tags: m.tags,
+    })),
+    sounds: sounds.map((x, index) => ({
+      index,
+      name: x.name,
+      use: x.use,
+      seconds: x.seconds,
+      ...(x.meme ? { meme: true } : {}),
+    })),
+  };
+}
+
+/** The memes picked in a video's settings, or every library meme made to lay over a video. */
+function overlayMemes(
   userId: string,
-  settings: ThreadsVideoSettings,
+  chosen: readonly string[],
 ): LibraryAsset[] {
-  if (settings.videoGenre !== "comedy") return [];
-  const chosen = settings.memeFileIds;
   return searchLibrary(userId, false, { query: "", limit: 5000 }).filter((a) =>
     chosen.length > 0
       ? chosen.includes(a.fileId)
       : a.tags.includes("meme-ghep") && a.mediaType !== "audio",
   );
+}
+
+/** The memes a video uses on its own: a comedy, or any video with "AI chọn meme cho cả video" on (`memesByAiOn`). */
+export function memePool(
+  userId: string,
+  settings: ThreadsVideoSettings,
+): LibraryAsset[] {
+  if (!memesByAiOn(settings)) return [];
+  return overlayMemes(userId, settings.memeFileIds);
+}
+
+/**
+ * The AI's meme and sound for one card the user wants a meme on ("AI chọn meme", 2/12/2026), whatever the genre: it
+ * reads the card with the cards around it and answers the meme's file and the sound's id (either may be missing).
+ */
+export async function pickMemeForCard(
+  userId: string,
+  video: ThreadsVideo,
+  cardId: string,
+): Promise<{ fileId?: string; soundId?: string }> {
+  const cards = video.cards.filter((c) => c.included);
+  const focus = cards.findIndex((c) => c.id === cardId);
+  if (focus < 0) throw new Error("Thẻ này không có trong video.");
+  const memes = overlayMemes(userId, video.settings.memeFileIds);
+  if (memes.length === 0)
+    throw new Error("Thư viện chưa có meme để ghép (nhãn meme-ghep).");
+  const sounds = await situationSounds();
+  const ctx = taskContextFor(userId);
+  const provider = firstAvailableProvider(ctx);
+  if (!provider && ctx.aiSource !== "desktop")
+    throw new Error(
+      "Chưa có AI để chọn meme (thêm khoá API hoặc bật hàng đợi).",
+    );
+  const card = cards[focus]!;
+  const image = card.media ? await cardLook(userId, card) : null;
+  const fast = video.settings.editStyle === "fast";
+  const answer = await runTask(
+    pickMemesTask,
+    {
+      ...taskLists(cards, memes, sounds, fast),
+      wanted: 1,
+      focus,
+      ...(image ? { images: [{ card: focus, image }] } : {}),
+      ...(fast ? { fast: true } : {}),
+      provider: provider ?? "claude",
+    },
+    ctx,
+  );
+  const item = answer.items.find((i) => i.card === focus);
+  const meme = item?.meme === undefined ? undefined : memes[item.meme];
+  const sound = item?.sound === undefined ? undefined : sounds[item.sound];
+  return {
+    ...(meme ? { fileId: meme.fileId } : {}),
+    ...(sound ? { soundId: sound.id } : {}),
+  };
 }
 
 /**
@@ -408,7 +570,8 @@ export async function memePicksFor(
   video: ThreadsVideo,
   /** The build ("Dựng lại video"): the AI picks again when the cards changed since the kept picks. */
   /** `patient`: wait for the AI as long as a build does (`AI_WAIT_BUILD_MS`), not the preview's 2 minutes. */
-  options: { refresh?: boolean; patient?: boolean } = {},
+  /** `fresh`: every card asked for again ("AI chọn lại meme cả video"). */
+  options: { refresh?: boolean; patient?: boolean; fresh?: boolean } = {},
 ): Promise<ThreadsMomentPicks> {
   const cards = video.cards.filter((c) => c.included);
   const pool = memePool(userId, video.settings);
@@ -422,6 +585,8 @@ export async function memePicksFor(
       videoId: video.id,
       refresh: options.refresh ?? false,
       patient: options.patient ?? options.refresh ?? false,
+      fresh: options.fresh ?? false,
+      fast: video.settings.editStyle === "fast",
     },
   );
   const memeOf = new Map(
@@ -474,6 +639,7 @@ export async function memePicksFor(
   const sounds: ThreadsSoundPick[] = [];
   const library2 = await situationSounds();
   const nameOf = (id: string) => library2.find((x) => x.id === id)?.name ?? id;
+  const lengthOf = (id: string) => library2.find((x) => x.id === id)?.seconds;
   const soundChoices = video.settings.soundChoices ?? {};
   const soundOf = (cardId: string): string | null | undefined =>
     cardId in soundChoices ? soundChoices[cardId] : found.get(cardId)?.sound;
@@ -501,6 +667,7 @@ export async function memePicksFor(
         soundId,
         name: nameOf(soundId),
         volume: level.volume,
+        ...(lengthOf(soundId) ? { seconds: lengthOf(soundId) } : {}),
         ...(byUser ? { chosen: true } : {}),
       });
   }

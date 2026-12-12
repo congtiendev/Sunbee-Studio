@@ -1,4 +1,27 @@
 import type {
+  RetentionReport,
+  RetentionReportsResponse,
+  RetentionUploadRequest,
+} from "@shared/retention";
+import type {
+  CapcutTemplate,
+  CapcutTemplateBuildRequest,
+  CapcutTemplateBuildResponse,
+  CapcutTemplatePeek,
+  AutoTemplateBuild,
+  AutoTemplateRequest,
+  AutoTemplateResponse,
+  AutoTemplateStyle,
+  CapcutPublishInfo,
+  CapcutTemplatePull,
+  InstagramPost,
+  CapcutTemplateVersion,
+  CapcutTemplateWork,
+  CapcutTemplateLive,
+} from "@shared/capcut-templates";
+import type { PhotoOffer } from "@shared/photo-catalog";
+import type { FilmCriterion } from "@shared/film-standard";
+import type {
   ImageToolsApplyRequest,
   ImageToolsDuplicatesRequest,
   ImageToolsDuplicatesLive,
@@ -28,6 +51,7 @@ import type {
   ThreadsLoadStatus,
   ThreadsBuildStatus,
   ThreadsMomentPicks,
+  ThreadsPostCaption,
   ThreadsVoiceStatus,
   ThreadsSituationSound,
   ThreadsBuiltVideo,
@@ -98,6 +122,7 @@ import type {
   ScriptApproveRequest,
   ScriptNarrationRequest,
   VideoCreateRequest,
+  CodeVideoEngineStatus,
   VideoUpdateRequest,
   ScriptAnalyzeRequest,
   ScriptAnalyzeResponse,
@@ -108,6 +133,8 @@ import type {
   ScriptFromTemplateRequest,
   ScriptFromTemplateResponse,
   ScriptSaveTextRequest,
+  ScriptPackageRequest,
+  VideoPackaging,
   SceneResource,
   PickBackupsResponse,
   PickRestoreItem,
@@ -117,6 +144,8 @@ import type {
   PictureCheckLive,
   PictureCheckResponse,
   PictureCheckRosterRequest,
+  ThumbnailReadingsRequest,
+  ThumbnailReadingsResponse,
   SelectionBatch,
   SelectionBatchRollbackRequest,
   SoundEffectPack,
@@ -134,6 +163,7 @@ import type {
   VoicePreset,
   VoiceProfile,
   VoiceoverLine,
+  ScriptPlanSharedRequest,
   ScriptPlanShotsRequest,
   ScriptPlanShotsResponse,
 } from "@shared/types";
@@ -147,6 +177,8 @@ import type {
 import type {
   CapcutExportRequest,
   CapcutExportResponse,
+  CodeMp4ExportRequest,
+  CodeMp4ExportResponse,
   EditPlanResponse,
   SavedEditPlanResponse,
   EditBuildProgress,
@@ -180,13 +212,25 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
-    throw new Error(
-      (data && typeof data === "object" && "error" in data
-        ? (data.error as string)
-        : null) ?? `Request failed (${res.status})`,
+    // The answer stays on the error (`errorData`), for the few callers that act on more than its message.
+    throw Object.assign(
+      new Error(
+        (data && typeof data === "object" && "error" in data
+          ? (data.error as string)
+          : null) ?? `Request failed (${res.status})`,
+      ),
+      { data },
     );
   }
   return data as T;
+}
+
+/** The server's answer carried by an error from `request()` (null when there is none). */
+export function errorData(err: unknown): Record<string, unknown> | null {
+  const data = (err as { data?: unknown } | null)?.data;
+  return data && typeof data === "object"
+    ? (data as Record<string, unknown>)
+    : null;
 }
 
 // Separate from `request()`: a multipart body must not be JSON-stringified,
@@ -211,20 +255,40 @@ async function requestUpload<T>(path: string, formData: FormData): Promise<T> {
 
 // A request whose success response is raw binary (audio), not JSON — error
 // responses are still JSON, so those parse normally.
+// Every caller reads a voice (seconds of work, kept by the server): asked again while the server restarts (8/12/2026:
+// a dev reload answered "Request failed (502)" from the proxy for a line that read fine a moment later).
 async function requestBlob(
   path: string,
   init: { method: "POST"; headers?: Record<string, string>; body: BodyInit },
 ): Promise<Blob> {
-  const res = await fetch(path, { credentials: "include", ...init });
-  if (!res.ok) {
-    const data = await res.json().catch(() => null);
-    throw new Error(
-      (data && typeof data === "object" && "error" in data
+  const waits = [1500, 3000, 5000, 8000];
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(path, { credentials: "include", ...init }).catch(
+      (err: unknown) => {
+        if (attempt >= waits.length) throw err;
+        return null;
+      },
+    );
+    if (res?.ok) return res.blob();
+    const data = res ? await res.json().catch(() => null) : null;
+    const message =
+      data && typeof data === "object" && "error" in data
         ? (data.error as string)
-        : null) ?? `Request failed (${res.status})`,
+        : null;
+    // No answer, or the proxy's own 502/503/504 (no error of ours in it): the server is starting — wait and ask again.
+    const restarting =
+      !res || (!message && [502, 503, 504].includes(res.status));
+    if (restarting && attempt < waits.length) {
+      await new Promise((done) => setTimeout(done, waits[attempt]));
+      continue;
+    }
+    throw new Error(
+      message ??
+        (restarting
+          ? "Máy chủ đang khởi động lại, thử lại sau ít giây."
+          : `Request failed (${res!.status})`),
     );
   }
-  return res.blob();
 }
 
 export const apiClient = {
@@ -269,6 +333,8 @@ export const apiClient = {
       pending: number;
       claimed: number;
       doneToday: number;
+      /** Seconds the oldest request no worker has taken has waited (0: none). */
+      oldestWaitingSeconds: number;
     }> => request("/api/settings/ai-queue"),
     /** provider: "openai", "anthropic", or a research source key (cloudflare-image, ...). */
     testKey: (req: {
@@ -457,6 +523,12 @@ export const apiClient = {
         body: JSON.stringify(req),
       }),
     /** Plans the edit of the video's working analysis (places, beds, voice notes; transitions and sounds per shot). */
+    /** Makes the pictures shared across the breakdown (+ setting details) once, so every range can be planned at once. */
+    planShared: (req: ScriptPlanSharedRequest): Promise<{ ok: true }> =>
+      request("/api/script/plan-shared", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
     /** Plans the shots and pictures of a few scenes (then their edit plan); saved into the same version. */
     planShots: (
       req: ScriptPlanShotsRequest,
@@ -497,6 +569,15 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(req),
       }),
+    /** "Đóng gói": titles + thumbnail briefs from the version's whole script (replaces the video's last one). */
+    packageScript: (req: ScriptPackageRequest): Promise<VideoPackaging> =>
+      request("/api/script/package", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    /** The video's latest packaging (null: never made). */
+    packaging: (videoId: string): Promise<VideoPackaging | null> =>
+      request(`/api/script/package?videoId=${encodeURIComponent(videoId)}`),
     /** A character/object roster entry's reference photo; returns its file id to save into `characterRoster`/`objectRoster` via approve/saveText. */
     uploadRosterImage: (file: File): Promise<{ fileId: string }> => {
       const formData = new FormData();
@@ -550,6 +631,9 @@ export const apiClient = {
         body: JSON.stringify(req),
       }),
     fileUrl: (fileId: string): string => `/api/files/${fileId}`,
+    /** A sound file's waveform: `bars` peaks 0–1 (empty when it can't be read). */
+    waveform: (fileId: string, bars = 96): Promise<number[]> =>
+      request(`/api/files/${encodeURIComponent(fileId)}/waveform?bars=${bars}`),
   },
   editPlan: {
     /** The plan last built for the video (null: never), without building; and how far a build would reach now. */
@@ -702,6 +786,8 @@ export const apiClient = {
         ruleConflicts: number;
         undeclaredConflicts: number;
         autoFixes: number;
+        /** Open builder faults per "chuẩn phim" criterion (absent in older scores). */
+        film?: Record<FilmCriterion, number>;
         renderDrift?: {
           matching: number;
           total: number;
@@ -804,6 +890,12 @@ export const apiClient = {
     /** Writes it as a new CapCut project (shown after CapCut is quit and reopened). */
     exportCapcut: (req: CapcutExportRequest): Promise<CapcutExportResponse> =>
       request("/api/edit-plan/capcut", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    /** The plan drawn into an MP4 by Sunbee's own renderer (no CapCut). */
+    exportCodeMp4: (req: CodeMp4ExportRequest): Promise<CodeMp4ExportResponse> =>
+      request("/api/edit-plan/code-mp4", {
         method: "POST",
         body: JSON.stringify(req),
       }),
@@ -942,6 +1034,19 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(body),
       }),
+    /** Each layer's "order sheet" from the scene thumbnails already read (no AI call). */
+    thumbnailReadings: (videoId: string): Promise<ThumbnailReadingsResponse> =>
+      request(
+        `/api/assets/thumbnail-readings?${new URLSearchParams({ videoId }).toString()}`,
+      ),
+    /** Reads the picked scene thumbnails not read yet (AI), then answers every layer's order sheet. */
+    readThumbnails: (
+      body: ThumbnailReadingsRequest,
+    ): Promise<ThumbnailReadingsResponse> =>
+      request("/api/assets/thumbnail-readings", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
     selectionBatches: (videoId: string): Promise<SelectionBatch[]> =>
       request(
         `/api/assets/selection-batches?${new URLSearchParams({ videoId }).toString()}`,
@@ -990,6 +1095,22 @@ export const apiClient = {
           batchId,
         } satisfies SelectionBatchRollbackRequest),
       }),
+    /**
+     * Background music taken from a video (shared by Threads → Video and the CapCut templates): only the sound is
+     * kept, in the library's "Nhạc nền" folder; the video is never stored.
+     */
+    music: {
+      fromLink: (url: string): Promise<LibraryAsset> =>
+        request("/api/assets/music/from-link", {
+          method: "POST",
+          body: JSON.stringify({ url }),
+        }),
+      fromVideo: (file: File): Promise<LibraryAsset> => {
+        const formData = new FormData();
+        formData.set("file", file);
+        return requestUpload("/api/assets/music/from-video", formData);
+      },
+    },
     library: {
       list: (
         params: {
@@ -998,21 +1119,31 @@ export const apiClient = {
           category?: string;
           /** Only one folder of the library (see `folders`). */
           folder?: string;
+          /** Leave out the studio projects' pictures. */
+          noStudio?: boolean;
         } = {},
       ): Promise<LibraryAsset[]> => {
         const query = new URLSearchParams();
         if (params.q) query.set("q", params.q);
         if (params.folder) query.set("folder", params.folder);
+        if (params.noStudio) query.set("noStudio", "1");
         if (params.type) query.set("type", params.type);
         if (params.category) query.set("category", params.category);
         const qs = query.toString();
         return request(`/api/assets/library${qs ? `?${qs}` : ""}`);
       },
-      /** The library's folders: memes, one per project, audio, the rest. */
+      /** The library's folders: backdrops, background photos, music, memes, one per project, audio, the rest. */
       folders: (): Promise<
         {
           key: string;
-          kind: "meme" | "project" | "audio" | "other";
+          kind:
+            | "background"
+            | "photo"
+            | "music"
+            | "meme"
+            | "project"
+            | "audio"
+            | "other";
           name?: string;
           count: number;
         }[]
@@ -1307,10 +1438,13 @@ export const apiClient = {
     counts: (): Promise<ThreadsCounts> => request("/api/threads-video/counts"),
     /** Loads 20 more new posts in the background: of one topic, or from the home feed sorted into topics. */
     load: {
-      start: (topicId?: string): Promise<ThreadsLoadStatus> =>
+      start: (
+        topicId?: string,
+        minLikes?: number,
+      ): Promise<ThreadsLoadStatus> =>
         request("/api/threads-video/load", {
           method: "POST",
-          body: JSON.stringify({ topicId }),
+          body: JSON.stringify({ topicId, minLikes }),
         }),
       status: (): Promise<ThreadsLoadStatus> =>
         request("/api/threads-video/load"),
@@ -1381,9 +1515,14 @@ export const apiClient = {
           sort?: ThreadsPostSort;
           page?: number;
           pageSize?: number;
+          minLikes?: number;
+          /** Only posts that can become a video. */
+          videoOnly?: boolean;
         } = {},
       ): Promise<ThreadsPostPage> => {
         const query = new URLSearchParams();
+        if (options.minLikes) query.set("minLikes", String(options.minLikes));
+        if (options.videoOnly) query.set("video", "1");
         if (options.topicId !== undefined)
           query.set("topicId", options.topicId);
         if (options.savedOnly) query.set("saved", "1");
@@ -1499,6 +1638,22 @@ export const apiClient = {
         request(
           `/api/threads-video/videos/${encodeURIComponent(id)}/meme-picks`,
         ),
+      /** The AI picks the memes and sounds of every card again ("AI chọn lại meme cả video"). */
+      repickMemes: (id: string): Promise<ThreadsMomentPicks> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/meme-picks/repick`,
+          { method: "POST" },
+        ),
+      /** The AI writes (again) the caption to post the video with; it is kept on the video. */
+      writeCaption: (id: string): Promise<ThreadsPostCaption> =>
+        request(`/api/threads-video/videos/${encodeURIComponent(id)}/caption`, {
+          method: "POST",
+        }),
+      aiMeme: (id: string, cardId: string): Promise<ThreadsVideo> =>
+        request(
+          `/api/threads-video/videos/${encodeURIComponent(id)}/cards/${encodeURIComponent(cardId)}/ai-meme`,
+          { method: "POST" },
+        ),
       remove: (id: string): Promise<{ ok: true }> =>
         request(`/api/threads-video/videos/${encodeURIComponent(id)}`, {
           method: "DELETE",
@@ -1586,6 +1741,249 @@ export const apiClient = {
         ),
     },
   },
+  /** Code videos (drawn in code): whether this machine has the engine, and the style picker's previews. */
+  codeVideo: {
+    status: (): Promise<CodeVideoEngineStatus> => request("/api/code-video/status"),
+    /** A style's still (`<preview>.webp`) or drawing clip (`<preview>.mp4`). */
+    previewUrl: (name: string): string => `/api/code-video/style-previews/${encodeURIComponent(name)}`,
+  },
+  /** "Giữ chân người xem": YouTube Studio retention CSVs read and diagnosed per video (step 3). */
+  retention: {
+    list: (videoId: string): Promise<RetentionReportsResponse> =>
+      request(`/api/retention/reports?videoId=${encodeURIComponent(videoId)}`),
+    get: (videoId: string, id: string): Promise<RetentionReport> =>
+      request(
+        `/api/retention/reports/${encodeURIComponent(id)}?videoId=${encodeURIComponent(videoId)}`,
+      ),
+    upload: (req: RetentionUploadRequest): Promise<RetentionReport> =>
+      request("/api/retention/reports", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    delete: (videoId: string, id: string): Promise<void> =>
+      request(
+        `/api/retention/reports/${encodeURIComponent(id)}?videoId=${encodeURIComponent(videoId)}`,
+        { method: "DELETE" },
+      ),
+  },
+  /** "Mẫu CapCut": templates rebuilt from their link as CapCut PC projects (library page). */
+  capcutTemplates: {
+    list: (): Promise<CapcutTemplate[]> =>
+      request("/api/capcut-templates/templates"),
+    /** "Tạo template": the learned styles, the templates made, making new ones (job "auto", live). */
+    auto: {
+      styles: (): Promise<AutoTemplateStyle[]> =>
+        request("/api/capcut-templates/auto/styles"),
+      styleCoverUrl: (key: string): string =>
+        `/api/capcut-templates/auto/styles/${encodeURIComponent(key)}/cover`,
+      list: (): Promise<AutoTemplateBuild[]> =>
+        request("/api/capcut-templates/auto"),
+      make: (req: AutoTemplateRequest): Promise<AutoTemplateResponse> =>
+        request("/api/capcut-templates/auto", {
+          method: "POST",
+          body: JSON.stringify(req),
+        }),
+      videoUrl: (id: string): string =>
+        `/api/capcut-templates/auto/${encodeURIComponent(id)}/video`,
+      /** Opens the made template's project in CapCut's editor, in front, to be played there. */
+      open: (id: string): Promise<{ note: string }> =>
+        request(`/api/capcut-templates/auto/${encodeURIComponent(id)}/open`, {
+          method: "POST",
+        }),
+      /** CapCut exports the made template in the background; the build, now with its video. */
+      exportMp4: (id: string): Promise<AutoTemplateBuild> =>
+        request(`/api/capcut-templates/auto/${encodeURIComponent(id)}/export`, {
+          method: "POST",
+        }),
+      delete: (id: string): Promise<void> =>
+        request(`/api/capcut-templates/auto/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }),
+    },
+    /** The job under way (or just ended), step by step, or null. */
+    live: (): Promise<CapcutTemplateLive | null> =>
+      request("/api/capcut-templates/live"),
+    add: (link: string, name?: string): Promise<CapcutTemplate> =>
+      request("/api/capcut-templates/templates", {
+        method: "POST",
+        body: JSON.stringify({ link, name }),
+      }),
+    /** The template's title, read before it is added (to name it first). */
+    peek: (link: string): Promise<CapcutTemplatePeek> =>
+      request(`/api/capcut-templates/peek?link=${encodeURIComponent(link)}`),
+    delete: (id: string): Promise<void> =>
+      request(`/api/capcut-templates/templates/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      }),
+    recheckCache: (id: string): Promise<CapcutTemplate> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/cache`,
+        { method: "POST" },
+      ),
+    buildProject: (
+      id: string,
+      req: CapcutTemplateBuildRequest,
+    ): Promise<CapcutTemplateBuildResponse> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/project`,
+        {
+          method: "POST",
+          body: JSON.stringify(req),
+        },
+      ),
+    /** Renames the template in Sunbee and its CapCut project (folder and name); `note` when CapCut kept the old one. */
+    rename: (
+      id: string,
+      name: string,
+    ): Promise<{ template: CapcutTemplate; note?: string }> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/rename`,
+        { method: "POST", body: JSON.stringify({ name }) },
+      ),
+    /** A copy of the template from its last saved version, named `name` ("Đăng thành mẫu mới"). */
+    duplicate: (id: string, name: string): Promise<CapcutTemplate> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/duplicate`,
+        { method: "POST", body: JSON.stringify({ name }) },
+      ),
+    /** Saves the slots' picks + the voice ("Lưu bản nháp"); each save is kept as a version. */
+    saveDraft: (
+      id: string,
+      work: CapcutTemplateWork,
+    ): Promise<CapcutTemplate> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/draft`,
+        {
+          method: "PUT",
+          body: JSON.stringify(work),
+        },
+      ),
+    /** The template's sound as peaks (0–1), for the timeline. */
+    waveform: (id: string): Promise<number[]> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/waveform`,
+      ),
+    /** A small frame of the template's preview at `ms` (the timeline's filmstrips). */
+    frameUrl: (id: string, ms: number): string =>
+      `/api/capcut-templates/templates/${encodeURIComponent(id)}/frame?ms=${Math.round(ms)}`,
+    /** The saved drafts, newest first. */
+    versions: (id: string): Promise<CapcutTemplateVersion[]> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/versions`,
+      ),
+    /** The CapCut export of the template's project ("Xuất & so"). */
+    /** A voice line's take as the project gets it (speed, loudness evened). */
+    voiceTake: (
+      profileId: string,
+      text: string,
+      style: {
+        speed?: number;
+        tone?: string;
+        pause?: number;
+        reverb?: number;
+        /** Read again: the kept take (and its raw read) dropped first ("Đọc lại"). */
+        fresh?: boolean;
+      },
+    ): Promise<Blob> =>
+      requestBlob("/api/capcut-templates/voice-take", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId, text, ...style }),
+      }),
+    exportUrl: (id: string, checkedAt: string): string =>
+      `/api/capcut-templates/templates/${encodeURIComponent(id)}/export?v=${encodeURIComponent(checkedAt)}`,
+    /** Writes the project and has CapCut export it (every effect as CapCut draws it), to show on the page. */
+    render: (
+      id: string,
+      work: CapcutTemplateWork & Pick<CapcutTemplateBuildRequest, "coverImage">,
+    ): Promise<CapcutTemplateBuildResponse> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/render`,
+        { method: "POST", body: JSON.stringify(work) },
+      ),
+    /** Updates the template's CapCut project in place: CapCut's edits taken in first (two-way sync). */
+    updateProject: (
+      id: string,
+      work: CapcutTemplateWork & Pick<CapcutTemplateBuildRequest, "coverImage">,
+      /** A project made before syncing: written again whole. */
+      overwrite = false,
+    ): Promise<CapcutTemplateBuildResponse> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/update`,
+        { method: "POST", body: JSON.stringify({ ...work, overwrite }) },
+      ),
+    /** The AI's name and description to publish the template with (CapCut's limits). */
+    publishInfo: (
+      id: string,
+      work: CapcutTemplateWork,
+    ): Promise<CapcutPublishInfo> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/publish-info`,
+        { method: "POST", body: JSON.stringify({ work }) },
+      ),
+    /** CapCut's "Đăng làm mẫu" opened on the project with the name and description typed in. */
+    publish: (
+      id: string,
+      info: CapcutPublishInfo,
+    ): Promise<{ filled: boolean; note: string }> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/publish`,
+        { method: "POST", body: JSON.stringify(info) },
+      ),
+    /** What was changed in CapCut on Sunbee's parts, taken into the work (`apply`: replaced pictures kept). */
+    pullFromCapcut: (
+      id: string,
+      work: CapcutTemplateWork,
+      apply: boolean,
+    ): Promise<CapcutTemplatePull> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/pull`,
+        { method: "POST", body: JSON.stringify({ work, apply }) },
+      ),
+    exportAndCheck: (id: string): Promise<CapcutTemplateBuildResponse> =>
+      request(
+        `/api/capcut-templates/templates/${encodeURIComponent(id)}/check`,
+        { method: "POST" },
+      ),
+    /** Free background photos offered online ("Ảnh nền"), not downloaded yet; thumbnails at `photoThumbUrl`. */
+    photos: (): Promise<PhotoOffer[]> =>
+      request("/api/capcut-templates/photos"),
+    photoThumbUrl: (id: string): string =>
+      `/api/capcut-templates/photos/${encodeURIComponent(id)}/thumb`,
+    installPhoto: (id: string): Promise<LibraryAsset> =>
+      request(
+        `/api/capcut-templates/photos/${encodeURIComponent(id)}/install`,
+        { method: "POST" },
+      ),
+    blockPhoto: (id: string): Promise<void> =>
+      request(`/api/capcut-templates/photos/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      }),
+    /** Reads an Instagram post from its link: its pictures with previews at `instagramThumbUrl`, none downloaded. */
+    readInstagram: (url: string): Promise<InstagramPost> =>
+      request("/api/capcut-templates/instagram/read", {
+        method: "POST",
+        body: JSON.stringify({ url }),
+      }),
+    /** Opens Instagram's sign-in in the app's browser window; `instagramLoginOpen` tells when it has closed. */
+    instagramLogin: (): Promise<{ open: boolean }> =>
+      request("/api/capcut-templates/instagram/login", { method: "POST" }),
+    instagramLoginOpen: (): Promise<{ open: boolean }> =>
+      request("/api/capcut-templates/instagram/login"),
+    cancelInstagramLogin: (): Promise<{ open: boolean }> =>
+      request("/api/capcut-templates/instagram/login", { method: "DELETE" }),
+    instagramThumbUrl: (code: string, index: number): string =>
+      `/api/capcut-templates/instagram/${encodeURIComponent(code)}/thumb/${index}`,
+    /** Downloads the ticked pictures of a post into the library ("Instagram" folder), in the post's order. */
+    downloadInstagram: (
+      url: string,
+      indexes: number[],
+    ): Promise<LibraryAsset[]> =>
+      request("/api/capcut-templates/instagram/download", {
+        method: "POST",
+        body: JSON.stringify({ url, indexes }),
+      }),
+  },
   projects: {
     list: (): Promise<Project[]> => request("/api/projects"),
     get: (id: string): Promise<Project> => request(`/api/projects/${id}`),
@@ -1630,7 +2028,10 @@ export const apiClient = {
     create: (
       categoryId: string,
       name: string,
-      kind: Pick<VideoCreateRequest, "videoFormat" | "videoGenre"> = {},
+      kind: Pick<
+        VideoCreateRequest,
+        "videoFormat" | "codeStyle" | "videoGenre" | "settingDocumentId"
+      > = {},
     ): Promise<Video> =>
       request("/api/videos", {
         method: "POST",

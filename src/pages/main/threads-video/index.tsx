@@ -10,7 +10,7 @@ import {
   BarButton,
   EdInput,
 } from "@/pages/main/studio/steps/edit-plan/editor-ui";
-import { cn } from "@/utils";
+import { cn, slugOf } from "@/utils";
 import {
   THREADS_LOAD_STEP,
   THREADS_PAGE_SIZE,
@@ -19,6 +19,8 @@ import {
   type ThreadsCounts,
   type ThreadsLoadStatus,
   type ThreadsPost,
+  THREADS_LIKES_STEPS,
+  THREADS_POST_SORTS,
   type ThreadsPostSort,
   type ThreadsRefreshStatus,
   type ThreadsTopic,
@@ -47,18 +49,8 @@ const LISTS = [ALL, SAVED, UNSORTED, BUILT];
 /** The list in the address is a topic not known yet (the topics are still loading). */
 const PENDING = "";
 
-/** A topic's name for the address: lower case, Vietnamese marks taken off, words joined by "-". */
-function slugOf(name: string): string {
-  return (
-    name
-      .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/[đĐ]/g, "d")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "chu-de"
-  );
-}
+/** A topic's name for the address. */
+const topicSlug = (name: string) => slugOf(name, "chu-de");
 
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
@@ -95,14 +87,31 @@ export default function ThreadsVideoPage() {
    */
   const [query, setQuery] = useSearchParams();
   const listParam = query.get("list") || ALL;
-  const sort: ThreadsPostSort =
-    query.get("sort") === "recent" ? "recent" : "engagement";
+  // Newest posted first unless chosen otherwise (1/12/2026); the least hearts a post may have (`?min=`), 1K by default.
+  const sort: ThreadsPostSort = THREADS_POST_SORTS.includes(
+    query.get("sort") as ThreadsPostSort,
+  )
+    ? (query.get("sort") as ThreadsPostSort)
+    : "recent";
+  const minLikes = THREADS_LIKES_STEPS.includes(
+    Number(query.get("min")) as (typeof THREADS_LIKES_STEPS)[number],
+  )
+    ? Number(query.get("min"))
+    : THREADS_LIKES_STEPS[0];
+  // Only the posts that can become a video (`?video=1`).
+  const videoOnly = query.get("video") === "1";
   /** The page of the list shown (from 1), and how many posts the list holds in all. */
   const page = Math.max(1, Math.floor(Number(query.get("page"))) || 1);
   /** Changes the list, order or page in the address (a new history entry unless `replace`); defaults are left out. */
   const goTo = useCallback(
     (
-      patch: { list?: string; sort?: ThreadsPostSort; page?: number },
+      patch: {
+        list?: string;
+        sort?: ThreadsPostSort;
+        page?: number;
+        min?: number;
+        video?: boolean;
+      },
       replace = false,
     ) =>
       setQuery(
@@ -118,7 +127,17 @@ export default function ThreadsVideoPage() {
             else next.set(key, value);
           };
           put("list", patch.list, ALL);
-          put("sort", patch.sort, "engagement");
+          put("sort", patch.sort, "recent");
+          put(
+            "video",
+            patch.video === undefined ? undefined : patch.video ? "1" : "0",
+            "0",
+          );
+          put(
+            "min",
+            patch.min === undefined ? undefined : String(patch.min),
+            String(THREADS_LIKES_STEPS[0]),
+          );
           put(
             "page",
             patch.page === undefined ? undefined : String(patch.page),
@@ -143,12 +162,12 @@ export default function ThreadsVideoPage() {
   const topicSlugs = useMemo(() => {
     const many = new Map<string, number>();
     for (const topic of topics) {
-      const slug = slugOf(topic.name);
+      const slug = topicSlug(topic.name);
       many.set(slug, (many.get(slug) ?? 0) + 1);
     }
     return new Map(
       topics.map((topic) => {
-        const slug = slugOf(topic.name);
+        const slug = topicSlug(topic.name);
         return [
           topic.id,
           (many.get(slug) ?? 0) > 1 || LISTS.includes(slug)
@@ -276,7 +295,14 @@ export default function ThreadsVideoPage() {
             ? { topicId: "" }
             : { topicId: selected };
     apiClient.threadsVideo.posts
-      .list({ ...filter, sort, page, pageSize: THREADS_PAGE_SIZE })
+      .list({
+        ...filter,
+        sort,
+        page,
+        pageSize: THREADS_PAGE_SIZE,
+        minLikes,
+        videoOnly,
+      })
       .then((res) => {
         if (cancelled) return;
         setPosts(res.items);
@@ -290,21 +316,35 @@ export default function ThreadsVideoPage() {
     return () => {
       cancelled = true;
     };
-  }, [selected, sort, page, version]);
+  }, [selected, sort, page, version, minLikes, videoOnly]);
 
   // While a load runs, ask how far it is; when it ends, say what it did and show the new posts.
   const finishJob = useCallback(
     (done: ThreadsLoadStatus) => {
       if (done.error) setError(done.error);
       else if (done.result) {
+        const crawl = done.result.crawl;
         setNotice(
-          done.result.postsAdded > 0
-            ? t("posts.loadDone", {
+          // Fewer than wanted: what was seen and why it stopped (2/12/2026, the user: "why did it stop short of 20?").
+          crawl && crawl.stop !== "full"
+            ? t("posts.loadShort", {
+                wanted: crawl.wanted,
                 added: done.result.postsAdded,
-                topics: done.result.topicsAdded,
-                unsorted: done.result.unsorted,
+                seen: crawl.seen,
+                lowLikes: crawl.lowLikes,
+                known: crawl.known,
+                otherTag: crawl.otherTag,
+                notVideo: crawl.notVideo ?? 0,
+                stop: crawl.stop,
+                scrolls: crawl.scrolls,
               })
-            : t("posts.loadNone"),
+            : done.result.postsAdded > 0
+              ? t("posts.loadDone", {
+                  added: done.result.postsAdded,
+                  topics: done.result.topicsAdded,
+                  unsorted: done.result.unsorted,
+                })
+              : t("posts.loadNone"),
         );
       }
       void refreshLists().catch(() => undefined);
@@ -399,7 +439,10 @@ export default function ThreadsVideoPage() {
     setNotice(null);
     try {
       setJob(
-        await apiClient.threadsVideo.load.start(isTopic ? selected : undefined),
+        await apiClient.threadsVideo.load.start(
+          isTopic ? selected : undefined,
+          minLikes,
+        ),
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -546,8 +589,37 @@ export default function ThreadsVideoPage() {
                       {total}
                     </span>
                   </h2>
-                  <div className="ms-auto flex gap-0.5 rounded-full bg-[#121212] p-0.5">
-                    {(["engagement", "recent"] as const).map((key) => (
+                  {/* Only the posts that can become a video */}
+                  <label className="ms-auto flex cursor-pointer items-center gap-1.5 text-xs text-[#9A9A9A]">
+                    <input
+                      type="checkbox"
+                      checked={videoOnly}
+                      onChange={(e) =>
+                        goTo({ video: e.target.checked, page: 1 })
+                      }
+                      className="size-3.5 cursor-pointer accent-[#4BA3FF]"
+                    />
+                    {t("posts.videoOnly")}
+                  </label>
+                  {/* The least hearts: what the list shows and what "load more" takes */}
+                  <label className="flex items-center gap-1.5 text-xs text-[#9A9A9A]">
+                    {t("posts.minLikes")}
+                    <select
+                      value={minLikes}
+                      onChange={(e) =>
+                        goTo({ min: Number(e.target.value), page: 1 })
+                      }
+                      className="h-7 cursor-pointer rounded-full border border-[#2E2E2E] bg-[#121212] px-2.5 text-xs font-medium text-[#E5E5E5] outline-none focus:border-[#4BA3FF]"
+                    >
+                      {THREADS_LIKES_STEPS.map((n) => (
+                        <option key={n} value={n}>
+                          {t("posts.minLikesValue", { n: n / 1000 })}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="flex gap-0.5 rounded-full bg-[#121212] p-0.5">
+                    {THREADS_POST_SORTS.map((key) => (
                       <button
                         key={key}
                         type="button"
@@ -559,9 +631,7 @@ export default function ThreadsVideoPage() {
                             : "text-[#9A9A9A] hover:text-white",
                         )}
                       >
-                        {key === "engagement"
-                          ? t("posts.sortEngagement")
-                          : t("posts.sortRecent")}
+                        {t(`posts.sorts.${key}`)}
                       </button>
                     ))}
                   </div>

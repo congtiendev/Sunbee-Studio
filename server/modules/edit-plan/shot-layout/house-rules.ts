@@ -491,48 +491,64 @@ export async function applyHouseRules(ctx: HouseRulesContext): Promise<void> {
         ).catch(() => null);
         const alone = limbLayers.length === 0 && faceMarks.length === 0;
         const slide = bg ? headClearanceSlide(bg, b) : 0;
-        // Alone in the middle (it stays there) or no sideways place is clear: lowered instead (V4 scene 4,
-        // 24/11/2026: the lamp hung just over the mother's head; scene 9's review had fixed the same by lowering).
-        const drop =
-          bg && (slide === null || (slide && alone))
-            ? headClearanceDrop(bg, b)
-            : 0;
-        if (drop) {
-          shotBoxes.set(person.asset.id, { ...b, top: r3(b.top + drop) });
-          loweredForHead.add(person.asset.id);
-          fixedHere(
-            "LAY_HEAD_CLEAR",
-            `Hạ người ${Math.round(drop * 100)}% khung cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`,
-          );
-        } else if (slide && alone) {
-          diag({
-            ruleId: "LAY_HEAD_CLEAR",
-            severity: "warning",
-            sceneIndex: scene.index,
-            shotOrder: shot.order,
-            message:
-              "Vật treo/dựng của nền (đèn, khung ảnh…) sát đầu người đứng giữa khung — người một mình ở giữa nên không dịch; tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
-            owner: "asset",
-          });
-        } else if (slide) {
-          shotBoxes.set(person.asset.id, {
-            ...b,
-            left: r3(b.left + slide),
-          });
-          fixedHere(
-            "LAY_HEAD_CLEAR",
-            `Dịch người ${Math.round(Math.abs(slide) * 100)}% khung sang ${slide > 0 ? "phải" : "trái"} cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`,
-          );
-        } else if (slide === null) {
-          diag({
-            ruleId: "LAY_HEAD_CLEAR",
-            severity: "warning",
-            sceneIndex: scene.index,
-            shotOrder: shot.order,
-            message:
-              "Vật treo/dựng của nền (đèn, khung ảnh…) đè lên đầu người mà không dịch ngang nào tránh được — tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
-            owner: "asset",
-          });
+        // A pinned layer (an edit's box, or measured on the scene thumbnail) is never moved: the drawing put the
+        // head there, so a backdrop thing over it is the drawing's fault — reported for step 2 (2/12/2026: scenes
+        // 4/3 and 5/3 were lowered off their thumbnail by this rule).
+        if (pinnedLayer(scene.index, shot.order, person.asset)) {
+          if (slide !== 0)
+            diag({
+              ruleId: "LAY_HEAD_CLEAR",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message:
+                "Vật treo/dựng của nền (đèn, khung ảnh…) sát đầu người đặt theo ảnh cảnh mẫu — không dời lớp đã khoá; vẽ lại ảnh cảnh mẫu hoặc nền cho đầu khỏi trùng vật đó.",
+              owner: "asset",
+            });
+        } else {
+          // Alone in the middle (it stays there) or no sideways place is clear: lowered instead (V4 scene 4,
+          // 24/11/2026: the lamp hung just over the mother's head; scene 9's review had fixed the same by lowering).
+          const drop =
+            bg && (slide === null || (slide && alone))
+              ? headClearanceDrop(bg, b)
+              : 0;
+          if (drop) {
+            shotBoxes.set(person.asset.id, { ...b, top: r3(b.top + drop) });
+            loweredForHead.add(person.asset.id);
+            fixedHere(
+              "LAY_HEAD_CLEAR",
+              `Hạ người ${Math.round(drop * 100)}% khung cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`,
+            );
+          } else if (slide && alone) {
+            diag({
+              ruleId: "LAY_HEAD_CLEAR",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message:
+                "Vật treo/dựng của nền (đèn, khung ảnh…) sát đầu người đứng giữa khung — người một mình ở giữa nên không dịch; tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
+              owner: "asset",
+            });
+          } else if (slide) {
+            shotBoxes.set(person.asset.id, {
+              ...b,
+              left: r3(b.left + slide),
+            });
+            fixedHere(
+              "LAY_HEAD_CLEAR",
+              `Dịch người ${Math.round(Math.abs(slide) * 100)}% khung sang ${slide > 0 ? "phải" : "trái"} cho đầu không dính vật treo/dựng của nền (đèn, khung ảnh…).`,
+            );
+          } else if (slide === null) {
+            diag({
+              ruleId: "LAY_HEAD_CLEAR",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message:
+                "Vật treo/dựng của nền (đèn, khung ảnh…) đè lên đầu người mà không dịch ngang nào tránh được — tạo lại nền cận để giữa-trên khung trống, đồ trang trí lệch ra hai bên.",
+              owner: "asset",
+            });
+          }
         }
       }
     }
@@ -878,17 +894,30 @@ export async function applyHouseRules(ctx: HouseRulesContext): Promise<void> {
       const BANNER_GAP = 0.02;
       const BANNER_TOP = 0.03;
       const BANNER_MAX_SHRINK = 0.3;
-      const banners = cutouts.filter(({ asset, media }) => !media.text && !isCharacter(asset) && tagOf(asset)?.role === "text");
+      const banners = cutouts.filter(
+        ({ asset, media }) =>
+          !media.text && !isCharacter(asset) && tagOf(asset)?.role === "text",
+      );
       for (const banner of banners) {
         let bb = boxOfAsset(banner.asset);
         if (!bb) continue;
         for (const person of people) {
           const pb = boxOfAsset(person.asset);
-          if (!pb || pinnedLayer(scene.index, shot.order, person.asset) || continuedIds.has(person.asset.id)) continue;
-          const across = bb.left < pb.left + pb.width && pb.left < bb.left + bb.width;
+          if (
+            !pb ||
+            pinnedLayer(scene.index, shot.order, person.asset) ||
+            continuedIds.has(person.asset.id)
+          )
+            continue;
+          const across =
+            bb.left < pb.left + pb.width && pb.left < bb.left + bb.width;
           const above = bb.top + bb.height / 2 < pb.top + pb.height * 0.3;
-          if (!across || !above || bb.top + bb.height + BANNER_GAP <= pb.top) continue;
-          if (bb.top > BANNER_TOP && !pinnedLayer(scene.index, shot.order, banner.asset)) {
+          if (!across || !above || bb.top + bb.height + BANNER_GAP <= pb.top)
+            continue;
+          if (
+            bb.top > BANNER_TOP &&
+            !pinnedLayer(scene.index, shot.order, banner.asset)
+          ) {
             bb = { ...bb, top: r3(BANNER_TOP) };
             shotBoxes.set(banner.asset.id, bb);
           }

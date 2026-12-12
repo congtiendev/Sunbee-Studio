@@ -4,6 +4,7 @@ import type { VideoFormat } from "../../../shared/video-format.js";
 import type { User } from "../../../shared/types.js";
 import { buildImagePlan, checkPicturePace, type SceneRange } from "./build-timeline.js";
 import type { Diag } from "./finish-plan.js";
+import { keepBackdropsCovering } from "./backdrop-cover.js";
 import { checkFrame } from "./frame-checks.js";
 import { loadPlanSetup } from "./plan-setup.js";
 
@@ -19,12 +20,15 @@ export async function buildEditPlan(caller: Caller, videoId: string, range: Scen
   switch (setup.video.videoFormat) {
     case "image": {
       const plan = await buildImagePlan(caller, setup, range);
+      // The backdrop's edge never shows, whatever moved the camera.
+      keepBackdropsCovering(plan.timeline, (d) => plan.diagnostics.push({ autoFixed: false, ...d }));
       // What the finished frames show wrong (off the frame, a size jump at a cut, words on the subtitles…).
       checkFrame(plan.timeline, (d) => plan.diagnostics.push({ autoFixed: false, ...d }));
       return plan;
     }
+    case "code":
     case "clip":
-      throw new Error("Dạng video từ clip chưa được hỗ trợ.");
+      throw new Error("Dạng video này chưa được hỗ trợ.");
   }
 }
 
@@ -35,6 +39,7 @@ export function recheckFormat(format: VideoFormat, timeline: Timeline, diag: Dia
       checkPicturePace(timeline.visual, timeline.durationMs, diag);
       checkFrame(timeline, diag);
       return;
+    case "code":
     case "clip":
       return;
   }

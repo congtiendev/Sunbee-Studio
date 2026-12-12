@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Router, type Request, type Response } from "express";
 import {
+  THREADS_POST_SORTS,
   THREADS_CARD_WIDTH_MAX,
   THREADS_CARD_WIDTH_MIN,
   THREADS_PAGE_SIZE,
@@ -32,11 +33,13 @@ import {
   forgetLogin,
   startLogin,
 } from "./browser.js";
-import { buildStatus, scheduleRebuild, startBuild } from "./build-job.js";
+import { buildStatus, startBuild } from "./build-job.js";
 import { exportThreadsCapcut } from "./capcut-export.js";
-import { memePicksFor } from "./meme-picks.js";
+import { memePicksFor, pickMemeForCard } from "./meme-picks.js";
+import { writeCaption } from "./caption.js";
 import { resumeAutoStyle, startAutoStyle } from "./auto-style.js";
 import { resumeAfterCapture } from "./after-capture.js";
+import { rateVideosLater } from "./video-rating.js";
 import { startVoiceTakes, voiceCacheDir, voiceTakes } from "./voice-takes.js";
 import { cardPopSound, situationSounds } from "./meme-sound.js";
 import { findSystemSound } from "../assets/sound-effects/system-catalog.js";
@@ -206,9 +209,12 @@ router.post(
   "/load",
   requireAuth,
   handle((req) => {
-    const topicId = (req.body as { topicId?: unknown }).topicId;
+    const body = req.body as { topicId?: unknown; minLikes?: unknown };
+    const topicId = body.topicId;
+    const minLikes = Number(body.minLikes);
     return startLoad(uid(req), {
       ...(typeof topicId === "string" && topicId ? { topicId } : {}),
+      ...(Number.isFinite(minLikes) && minLikes > 0 ? { minLikes } : {}),
     });
   }),
 );
@@ -272,14 +278,20 @@ router.get(
   handle((req): ThreadsPostPage => {
     const topicId =
       typeof req.query.topicId === "string" ? req.query.topicId : undefined;
-    const sort: ThreadsPostSort =
-      req.query.sort === "recent" ? "recent" : "engagement";
+    const sort: ThreadsPostSort = THREADS_POST_SORTS.includes(
+      req.query.sort as ThreadsPostSort,
+    )
+      ? (req.query.sort as ThreadsPostSort)
+      : "recent";
+    const minLikes = Number(req.query.minLikes);
     const size = Number(req.query.pageSize);
     return listPostsPage(
       uid(req),
       {
         ...(topicId !== undefined ? { topicId } : {}),
         savedOnly: req.query.saved === "1",
+        ...(Number.isFinite(minLikes) && minLikes > 0 ? { minLikes } : {}),
+        ...(req.query.video === "1" ? { videoOnly: true } : {}),
       },
       sort,
       Number(req.query.page) || 1,
@@ -343,7 +355,10 @@ router.post(
     const saved = listPosts(uid(req), { topicId: "" }, "recent").find(
       (p) => p.code === target.code,
     )!;
-    if (body.withComments !== false) saveComments(uid(req), saved.id, comments);
+    if (body.withComments !== false) {
+      saveComments(uid(req), saved.id, comments);
+      if (comments.length > 0) rateVideosLater(uid(req), [saved.id]);
+    }
     return getPost(uid(req), saved.id)!;
   }),
 );
@@ -365,7 +380,7 @@ function liveVideo(userId: string, id: string): ThreadsVideo | null {
   const found = getVideo(userId, id);
   // The genre, voice and music being chosen when the server stopped are asked again.
   const video = found && resumeAutoStyle(userId, found);
-  // The run after a capture, cut by a restart, goes on.
+  // The mark of the old run after a capture goes (nothing is built on its own any more).
   if (video?.status === "ready") return resumeAfterCapture(userId, video);
   if (video?.status === "capturing" && !captureStatus(id).running) {
     return updateVideo(userId, id, {
@@ -383,10 +398,22 @@ router.post(
   requireAuth,
   handle((req): ThreadsVideo | null => {
     const postId = (req.body as { postId?: unknown }).postId;
-    if (typeof postId !== "string" || !getPost(uid(req), postId)) return null;
+    const post = typeof postId === "string" ? getPost(uid(req), postId) : null;
+    if (typeof postId !== "string" || !post) return null;
     const existing = latestVideoOfPost(uid(req), postId);
-    if (!existing)
-      return startAutoStyle(uid(req), createVideo(uid(req), postId, 60));
+    if (!existing) {
+      // A new video starts at the length and edit style the post suits (`post.video`); the AI's choice of style may
+      // still change it, the user's always wins.
+      const fit = post.video;
+      const made = createVideo(uid(req), postId, fit?.suggestedLength ?? 60);
+      const started =
+        fit?.style === "fast"
+          ? (updateVideo(uid(req), made.id, {
+              settings: { ...made.settings, editStyle: "fast", outro: false },
+            }) ?? made)
+          : made;
+      return startAutoStyle(uid(req), started);
+    }
     const video = liveVideo(uid(req), existing.id);
     if (!video || video.settings.autoStyle) return video;
     // A video made before the automatic choice: what it has picked already counts as the user's (its genre doesn't,
@@ -558,6 +585,15 @@ router.put(
       }
       next.soundChoices = choices;
     }
+    if (Array.isArray(body.removedCodes))
+      next.removedCodes = [
+        ...new Set(
+          body.removedCodes.filter(
+            (code): code is string =>
+              typeof code === "string" && code.length > 0 && code.length < 80,
+          ),
+        ),
+      ].slice(0, 1000);
     if (Array.isArray(body.memeFileIds)) {
       next.memeFileIds = body.memeFileIds
         .map((id) => ownFile(id))
@@ -578,10 +614,16 @@ router.put(
       num(body.memeEverySeconds, 5, 60) ?? next.memeEverySeconds;
     next.cardRadius = num(body.cardRadius, 0, 80) ?? next.cardRadius;
     if (isVideoGenre(body.videoGenre)) next.videoGenre = body.videoGenre;
-    if (typeof body.outro === "boolean") next.outro = body.outro;
+    if (typeof body.outro === "boolean") {
+      next.outro = body.outro;
+      next.outroByHand = true;
+    }
     if (typeof body.cardSound === "boolean") next.cardSound = body.cardSound;
+    if (body.editStyle === "story" || body.editStyle === "fast")
+      next.editStyle = body.editStyle;
     if (typeof body.authorBadge === "boolean")
       next.authorBadge = body.authorBadge;
+    if (typeof body.memesByAi === "boolean") next.memesByAi = body.memesByAi;
     if (typeof body.commenterVoices === "boolean")
       next.commenterVoices = body.commenterVoices;
     if ("voiceChoices" in body) {
@@ -615,8 +657,6 @@ router.put(
     if (typeof body.channel === "string")
       next.channel = body.channel.trim().replace(/^@/, "").slice(0, 60);
     const saved = updateVideo(uid(req), video.id, { settings: next });
-    // A video already built is built again on its own with the new settings (no AI involved).
-    if (saved?.result) scheduleRebuild(uid(req), video.id);
     return saved;
   }),
 );
@@ -723,6 +763,70 @@ router.get(
   handle(async (req) => {
     const video = getVideo(uid(req), idOf(req));
     return video ? memePicksFor(uid(req), video) : null;
+  }),
+);
+
+/**
+ * POST /videos/:id/meme-picks/repick — "AI chọn lại meme cả video": the AI picks the memes and sounds of every card
+ * again (the picks kept so far are left aside; memes and sounds the user put on cards by hand stay theirs).
+ */
+router.post(
+  "/videos/:id/meme-picks/repick",
+  requireAuth,
+  handle(async (req) => {
+    const video = getVideo(uid(req), idOf(req));
+    return video
+      ? memePicksFor(uid(req), video, { fresh: true, patient: true })
+      : null;
+  }),
+);
+
+/** POST /videos/:id/caption — the AI writes (again) the caption to post the video with; it is kept on the video. */
+router.post(
+  "/videos/:id/caption",
+  requireAuth,
+  handle((req) => writeCaption(uid(req), idOf(req))),
+);
+
+/**
+ * POST /videos/:id/cards/:cardId/ai-meme — the AI picks a meme and a sound for this one card (any genre) and they are
+ * put on it as the user's choice; answers the video with its settings.
+ */
+router.post(
+  "/videos/:id/cards/:cardId/ai-meme",
+  requireAuth,
+  handle(async (req) => {
+    const userId = uid(req);
+    const video = getVideo(userId, idOf(req));
+    if (!video) return null;
+    const cardId = String(req.params.cardId ?? "");
+    const pick = await pickMemeForCard(userId, video, cardId);
+    if (!pick.fileId && !pick.soundId)
+      throw new Error("AI không tìm được meme hợp với thẻ này.");
+    // The settings as they are now (the AI may have taken a while).
+    const now = getVideo(userId, video.id);
+    if (!now) return null;
+    return updateVideo(userId, video.id, {
+      settings: {
+        ...now.settings,
+        ...(pick.fileId
+          ? {
+              memeChoices: {
+                ...(now.settings.memeChoices ?? {}),
+                [cardId]: pick.fileId,
+              },
+            }
+          : {}),
+        ...(pick.soundId
+          ? {
+              soundChoices: {
+                ...(now.settings.soundChoices ?? {}),
+                [cardId]: pick.soundId,
+              },
+            }
+          : {}),
+      },
+    });
   }),
 );
 

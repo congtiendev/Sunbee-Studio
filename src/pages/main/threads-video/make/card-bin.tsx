@@ -133,6 +133,7 @@ function Tile({
         >
           <img
             data-live="bin-card"
+            data-card-id={card.id}
             src={`/api/files/${card.fileId}`}
             alt=""
             draggable={false}

@@ -85,7 +85,13 @@ export interface EditRecipe {
 /** "settle": grows 96% → 100% while fading in, 5–7 frames — the calm default for text. */
 export type RevealAnimation = "none" | "pop" | "fade" | "rise" | "settle";
 
-const ANIMATIONS: readonly RevealAnimation[] = ["none", "pop", "fade", "rise", "settle"];
+const ANIMATIONS: readonly RevealAnimation[] = [
+  "none",
+  "pop",
+  "fade",
+  "rise",
+  "settle",
+];
 
 /** What the edit plan did before skills had recipes: camera moves per shot, everything on screen at the cut. */
 export const DEFAULT_EDIT_RECIPE: EditRecipe = {
@@ -93,7 +99,12 @@ export const DEFAULT_EDIT_RECIPE: EditRecipe = {
   sprite: { frameMs: 125 },
   // Items pop in one after another (never all sitting there at the cut), each with a sound.
   // Items: 94% → 100% with a fade in 6 frames; text: 96% → 100% with a fade in 6 frames.
-  reveal: { mode: "sequential", animation: "pop", durationMs: 200, leadMs: 250 },
+  reveal: {
+    mode: "sequential",
+    animation: "pop",
+    durationMs: 200,
+    leadMs: 250,
+  },
   // Words slide up into place with a small overshoot, at their size (a pop from small spends their
   // short time on screen growing); said words then build up one by one (text-motion.ts).
   text: { animation: "settle", durationMs: 200 },
@@ -136,7 +147,8 @@ type RecipePatch = { [K in keyof EditRecipe]?: Partial<EditRecipe[K]> };
  * `text.animation` here: `server/modules/edit-plan/entrances.ts` chooses it per element by role and tone, unless the
  * editing skill has a recipe of its own.)
  */
-export const GENRE_EDIT_RECIPES: Record<VideoGenre, RecipePatch> = {
+// A genre without an entry (drama: no sourced recipe yet) uses the default recipe.
+export const GENRE_EDIT_RECIPES: Partial<Record<VideoGenre, RecipePatch>> = {
   comedy: {},
   storytelling: {
     // Calm, readable: elements settle in, a dissolve carries the scene changes, the music is felt more.
@@ -144,7 +156,14 @@ export const GENRE_EDIT_RECIPES: Record<VideoGenre, RecipePatch> = {
     text: { animation: "settle", durationMs: 250 },
     music: { volumeDb: -14 },
     capcut: { sceneTransition: "transition:Dissolve", transitionMinGapSec: 20 },
-    sfx: { sceneChange: null, transition: null, reveal: "pops", hero: "impacts", volumeDb: -11, maxPerMinute: 14 },
+    sfx: {
+      sceneChange: null,
+      transition: null,
+      reveal: "pops",
+      hero: "impacts",
+      volumeDb: -11,
+      maxPerMinute: 14,
+    },
   },
   documentary: {
     // Trust first: a locked, slowly drifting frame, soft entrances, almost no effects, nothing emotional.
@@ -153,7 +172,14 @@ export const GENRE_EDIT_RECIPES: Record<VideoGenre, RecipePatch> = {
     text: { animation: "fade", durationMs: 300 },
     music: { volumeDb: -15 },
     capcut: { sceneTransition: "transition:Dissolve", transitionMinGapSec: 25 },
-    sfx: { sceneChange: null, transition: null, reveal: null, hero: null, volumeDb: -12, maxPerMinute: 6 },
+    sfx: {
+      sceneChange: null,
+      transition: null,
+      reveal: null,
+      hero: null,
+      volumeDb: -12,
+      maxPerMinute: 6,
+    },
   },
   ad: {
     // Soft and clean, quick and confident: elements rise in, a push carries the changes, a hit on the closing words.
@@ -161,20 +187,39 @@ export const GENRE_EDIT_RECIPES: Record<VideoGenre, RecipePatch> = {
     text: { animation: "rise", durationMs: 200 },
     music: { volumeDb: -11 },
     capcut: { sceneTransition: "transition:Pull_in", transitionMinGapSec: 10 },
-    sfx: { sceneChange: "whooshes", transition: "whooshes", reveal: null, hero: "impacts", volumeDb: -10, maxPerMinute: 16 },
+    sfx: {
+      sceneChange: "whooshes",
+      transition: "whooshes",
+      reveal: null,
+      hero: "impacts",
+      volumeDb: -10,
+      maxPerMinute: 16,
+    },
   },
   vlog: {
     // Quick change of place: a whip pan, whooshes on the changes, the rest left to the footage's own sound.
     reveal: { animation: "fade", durationMs: 250, leadMs: 200 },
     text: { animation: "settle", durationMs: 200 },
     music: { volumeDb: -13 },
-    capcut: { sceneTransition: "transition:Horizontal_Blur", transitionMinGapSec: 10 },
-    sfx: { sceneChange: "whooshes", transition: "whooshes", reveal: null, hero: null, volumeDb: -10, maxPerMinute: 12 },
+    capcut: {
+      sceneTransition: "transition:Horizontal_Blur",
+      transitionMinGapSec: 10,
+    },
+    sfx: {
+      sceneChange: "whooshes",
+      transition: "whooshes",
+      reveal: null,
+      hero: null,
+      volumeDb: -10,
+      maxPerMinute: 12,
+    },
   },
 };
 
 /** The default recipe for a video of this genre (the plain default when it has none). */
-export function defaultRecipeFor(genre: VideoGenre | null | undefined): EditRecipe {
+export function defaultRecipeFor(
+  genre: VideoGenre | null | undefined,
+): EditRecipe {
   const patch = genre ? GENRE_EDIT_RECIPES[genre] : undefined;
   const d = DEFAULT_EDIT_RECIPE;
   if (!patch) return d;
@@ -191,57 +236,97 @@ export function defaultRecipeFor(genre: VideoGenre | null | undefined): EditReci
 }
 
 const clamp = (value: unknown, min: number, max: number, fallback: number) =>
-  typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(max, Math.max(min, value))
+    : fallback;
 
 /** A catalog/category key, or null for "not used". */
-const key = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
+const key = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
 
-const pick = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
-  allowed.includes(value as T) ? (value as T) : fallback;
+const pick = <T extends string>(
+  value: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T => (allowed.includes(value as T) ? (value as T) : fallback);
 
 /** Any stored/sent value made into a complete, in-range recipe (missing parts from the default). */
 export function normalizeEditRecipe(value: unknown): EditRecipe {
-  const v = (value ?? {}) as Partial<Record<keyof EditRecipe, Record<string, unknown>>>;
+  const v = (value ?? {}) as Partial<
+    Record<keyof EditRecipe, Record<string, unknown>>
+  >;
   const d = DEFAULT_EDIT_RECIPE;
   return {
     camera: {
-      motion: pick(v.camera?.motion, ["none", "fromShots"] as const, d.camera.motion),
+      motion: pick(
+        v.camera?.motion,
+        ["none", "fromShots"] as const,
+        d.camera.motion,
+      ),
       intensity: clamp(v.camera?.intensity, 0, 3, d.camera.intensity),
       holdDrift: clamp(v.camera?.holdDrift, 0, 0.1, d.camera.holdDrift),
     },
-    sprite: { frameMs: Math.round(clamp(v.sprite?.frameMs, 40, 1000, d.sprite.frameMs)) },
+    sprite: {
+      frameMs: Math.round(clamp(v.sprite?.frameMs, 40, 1000, d.sprite.frameMs)),
+    },
     reveal: {
-      mode: pick(v.reveal?.mode, ["together", "sequential"] as const, d.reveal.mode),
+      mode: pick(
+        v.reveal?.mode,
+        ["together", "sequential"] as const,
+        d.reveal.mode,
+      ),
       animation: pick(v.reveal?.animation, ANIMATIONS, d.reveal.animation),
-      durationMs: Math.round(clamp(v.reveal?.durationMs, 0, 2000, d.reveal.durationMs)),
+      durationMs: Math.round(
+        clamp(v.reveal?.durationMs, 0, 2000, d.reveal.durationMs),
+      ),
       leadMs: Math.round(clamp(v.reveal?.leadMs, 0, 3000, d.reveal.leadMs)),
     },
     text: {
       animation: pick(v.text?.animation, ANIMATIONS, d.text.animation),
-      durationMs: Math.round(clamp(v.text?.durationMs, 0, 2000, d.text.durationMs)),
+      durationMs: Math.round(
+        clamp(v.text?.durationMs, 0, 2000, d.text.durationMs),
+      ),
     },
-    subtitles: { enabled: typeof v.subtitles?.enabled === "boolean" ? v.subtitles.enabled : d.subtitles.enabled },
+    subtitles: {
+      enabled:
+        typeof v.subtitles?.enabled === "boolean"
+          ? v.subtitles.enabled
+          : d.subtitles.enabled,
+    },
     music: {
-      enabled: typeof v.music?.enabled === "boolean" ? v.music.enabled : d.music.enabled,
+      enabled:
+        typeof v.music?.enabled === "boolean"
+          ? v.music.enabled
+          : d.music.enabled,
       volumeDb: clamp(v.music?.volumeDb, -40, 0, d.music.volumeDb),
     },
     capcut: {
       revealIntro: key(v.capcut?.revealIntro),
       textIntro: key(v.capcut?.textIntro),
       sceneTransition: key(v.capcut?.sceneTransition),
-      transitionMinGapSec: clamp(v.capcut?.transitionMinGapSec, 0, 600, d.capcut.transitionMinGapSec),
+      transitionMinGapSec: clamp(
+        v.capcut?.transitionMinGapSec,
+        0,
+        600,
+        d.capcut.transitionMinGapSec,
+      ),
       heroEffect: key(v.capcut?.heroEffect),
-      heroEffectMs: Math.round(clamp(v.capcut?.heroEffectMs, 100, 5000, d.capcut.heroEffectMs)),
+      heroEffectMs: Math.round(
+        clamp(v.capcut?.heroEffectMs, 100, 5000, d.capcut.heroEffectMs),
+      ),
     },
     sfx: {
-      enabled: typeof v.sfx?.enabled === "boolean" ? v.sfx.enabled : d.sfx.enabled,
+      enabled:
+        typeof v.sfx?.enabled === "boolean" ? v.sfx.enabled : d.sfx.enabled,
       sceneChange: key(v.sfx?.sceneChange),
       transition: key(v.sfx?.transition),
       reveal: key(v.sfx?.reveal),
       hero: key(v.sfx?.hero),
       smart: typeof v.sfx?.smart === "boolean" ? v.sfx.smart : d.sfx.smart,
       volumeDb: clamp(v.sfx?.volumeDb, -40, 0, d.sfx.volumeDb),
-      maxPerMinute: Math.round(clamp(v.sfx?.maxPerMinute, 0, 30, d.sfx.maxPerMinute)),
+      maxPerMinute: Math.round(
+        clamp(v.sfx?.maxPerMinute, 0, 30, d.sfx.maxPerMinute),
+      ),
     },
   };
 }

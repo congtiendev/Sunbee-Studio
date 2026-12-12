@@ -57,7 +57,8 @@ export interface ClipTransform {
  * for almost everything coming on or going off) and `backOut` (the same, passing its mark by about 3% and settling back
  * — `motion.md`: a bounce of at most 3%) join the quadratic ones.
  */
-export type KeyframeEasing = "linear" | "easeIn" | "easeOut" | "easeInOut" | "cubicOut" | "backOut";
+export type KeyframeEasing =
+  "linear" | "easeIn" | "easeOut" | "easeInOut" | "cubicOut" | "backOut";
 
 /** `backOut`'s constant: the curve overshoots 1 by 3% (1.0299) at most. */
 export const BACK_OUT = 0.9;
@@ -69,7 +70,8 @@ export interface ClipAdjust {
   saturation: number;
 }
 
-export interface TimelineKeyframe extends Partial<ClipTransform>, Partial<ClipAdjust> {
+export interface TimelineKeyframe
+  extends Partial<ClipTransform>, Partial<ClipAdjust> {
   /** Relative to the clip's start; 0..clip.durationMs. */
   atMs: number;
   /** Video clips: their own sound at this moment, 1 = original level. */
@@ -156,7 +158,8 @@ export interface ClipMask {
 }
 
 /** What fills the canvas around a clip that doesn't cover it (bottom track only). */
-export type BackgroundFill = { type: "blur"; blur: number } | { type: "color"; color: string };
+export type BackgroundFill =
+  { type: "blur"; blur: number } | { type: "color"; color: string };
 
 export interface VisualClip {
   id: string;
@@ -385,15 +388,32 @@ export interface Timeline {
   /** CapCut transitions on the background track, each between `afterClipId` and the clip after it. */
   transitions?: { afterClipId: string; ref: CapcutRef }[];
   /** CapCut video effects over the whole picture for a stretch of time (shake on a hit…). */
-  effects?: { id: string; startMs: number; durationMs: number; ref: CapcutRef }[];
+  effects?: {
+    id: string;
+    startMs: number;
+    durationMs: number;
+    ref: CapcutRef;
+  }[];
   /** CapCut colour filters over the whole picture for a stretch of time. */
-  filters?: { id: string; startMs: number; durationMs: number; ref: CapcutRef; intensity: number }[];
+  filters?: {
+    id: string;
+    startMs: number;
+    durationMs: number;
+    ref: CapcutRef;
+    intensity: number;
+  }[];
   /** Pop-up text (key words), above the pictures and below the subtitles. */
   texts?: TextClip[];
   /** CapCut library stickers, above the pictures, below the text. */
   stickers?: StickerClip[];
   /** The music bed's own facts, so it can be swapped or re-laid after hand edits (see `applyEdits`). */
-  musicBed?: { name: string; path: string; durationMs: number; lufs: number | null; targetLufs: number };
+  musicBed?: {
+    name: string;
+    path: string;
+    durationMs: number;
+    lufs: number | null;
+    targetLufs: number;
+  };
   /** Music only on the stretches that need it (laid out again from these after edits move the timeline). */
   musicCues?: MusicCue[];
 }
@@ -423,32 +443,57 @@ export interface MusicCue {
 /** Shorter than a frame at 30 fps: not a clip (the builder and hand edits both drop or stretch to it). */
 export const MIN_CLIP_MS = 34;
 
-export const IDENTITY_TRANSFORM: ClipTransform = { x: 0, y: 0, scale: 1, rotation: 0, opacity: 1 };
+export const IDENTITY_TRANSFORM: ClipTransform = {
+  x: 0,
+  y: 0,
+  scale: 1,
+  rotation: 0,
+  opacity: 1,
+};
 
 /** Pixel canvas for a frame ratio (1080p on the short side). */
-export const TIMELINE_CANVAS: Record<FrameRatio, Omit<TimelineCanvas, "fps" | "ratio">> = {
+export const TIMELINE_CANVAS: Record<
+  FrameRatio,
+  Omit<TimelineCanvas, "fps" | "ratio">
+> = {
   "16:9": { width: 1920, height: 1080 },
   "9:16": { width: 1080, height: 1920 },
   "1:1": { width: 1080, height: 1080 },
   "4:3": { width: 1440, height: 1080 },
 };
 
+/**
+ * A keyframed value `atMs` into a clip (keyframes sorted by `atMs`), each easing applied between a keyframe and the
+ * next. `undefined` when no keyframe sets `key`. The ONE interpolation: the CapCut writer, the editor's player and the
+ * code renderer all read keyframes through it.
+ */
+export function keyframeValue(
+  frames: readonly TimelineKeyframe[] | undefined,
+  key: "x" | "y" | "scale" | "rotation" | "opacity" | keyof ClipAdjust,
+  atMs: number,
+): number | undefined {
+  const points = (frames ?? []).filter((frame) => frame[key] !== undefined);
+  if (points.length === 0) return undefined;
+  const next = points.findIndex((frame) => frame.atMs >= atMs);
+  if (next === -1) return points[points.length - 1][key]!;
+  if (next === 0) return points[0][key]!;
+  const a = points[next - 1];
+  const b = points[next];
+  const t = ease(
+    b.easing ?? "linear",
+    (atMs - a.atMs) / Math.max(1, b.atMs - a.atMs),
+  );
+  return a[key]! + (b[key]! - a[key]!) * t;
+}
+
 /** The transform of a clip at `atMs` (relative to its start), interpolating its keyframes. */
-export function transformAt(clip: VisualClip, atMs: number): ClipTransform {
-  const frames = clip.keyframes ?? [];
+export function transformAt(
+  clip: Pick<VisualClip, "transform" | "keyframes">,
+  atMs: number,
+): ClipTransform {
   const result = { ...clip.transform };
   for (const key of ["x", "y", "scale", "rotation", "opacity"] as const) {
-    const points = frames.filter((frame) => frame[key] !== undefined);
-    if (points.length === 0) continue;
-    const next = points.findIndex((frame) => frame.atMs >= atMs);
-    if (next === -1) result[key] = points[points.length - 1][key]!;
-    else if (next === 0) result[key] = points[0][key]!;
-    else {
-      const a = points[next - 1];
-      const b = points[next];
-      const t = ease(b.easing ?? "linear", (atMs - a.atMs) / Math.max(1, b.atMs - a.atMs));
-      result[key] = a[key]! + (b[key]! - a[key]!) * t;
-    }
+    result[key] = keyframeValue(clip.keyframes, key, atMs) ?? result[key];
   }
   return result;
 }
@@ -477,9 +522,13 @@ export function ease(easing: KeyframeEasing, t: number): number {
  */
 export function validateTimeline(timeline: Timeline): string[] {
   const errors: string[] = [];
-  if (timeline.version !== TIMELINE_VERSION) errors.push(`version ${String(timeline.version)} ≠ ${String(TIMELINE_VERSION)}`);
+  if (timeline.version !== TIMELINE_VERSION)
+    errors.push(
+      `version ${String(timeline.version)} ≠ ${String(TIMELINE_VERSION)}`,
+    );
   const { width, height, fps } = timeline.canvas;
-  if (!(width > 0 && height > 0 && fps > 0)) errors.push("canvas needs positive width, height and fps");
+  if (!(width > 0 && height > 0 && fps > 0))
+    errors.push("canvas needs positive width, height and fps");
 
   const media = new Map(timeline.media.map((item) => [item.id, item]));
   if (media.size !== timeline.media.length) errors.push("duplicate media ids");
@@ -490,17 +539,29 @@ export function validateTimeline(timeline: Timeline): string[] {
     }
   }
 
-  const timing = (label: string, clip: { startMs: number; durationMs: number }) => {
-    if (!Number.isInteger(clip.startMs) || clip.startMs < 0) errors.push(`${label}: startMs must be a non-negative integer`);
-    if (!Number.isInteger(clip.durationMs) || clip.durationMs <= 0) errors.push(`${label}: durationMs must be a positive integer`);
+  const timing = (
+    label: string,
+    clip: { startMs: number; durationMs: number },
+  ) => {
+    if (!Number.isInteger(clip.startMs) || clip.startMs < 0)
+      errors.push(`${label}: startMs must be a non-negative integer`);
+    if (!Number.isInteger(clip.durationMs) || clip.durationMs <= 0)
+      errors.push(`${label}: durationMs must be a positive integer`);
   };
 
   const positiveSpeed = (label: string, speed: number | undefined) => {
-    if (speed !== undefined && !(speed > 0)) errors.push(`${label}: speed must be positive`);
+    if (speed !== undefined && !(speed > 0))
+      errors.push(`${label}: speed must be positive`);
   };
-  const keyframesInside = (label: string, clip: { durationMs: number; keyframes?: { atMs: number }[] }) => {
+  const keyframesInside = (
+    label: string,
+    clip: { durationMs: number; keyframes?: { atMs: number }[] },
+  ) => {
     for (const frame of clip.keyframes ?? []) {
-      if (frame.atMs < 0 || frame.atMs > clip.durationMs) errors.push(`${label}: keyframe at ${frame.atMs}ms is outside the clip`);
+      if (frame.atMs < 0 || frame.atMs > clip.durationMs)
+        errors.push(
+          `${label}: keyframe at ${frame.atMs}ms is outside the clip`,
+        );
     }
   };
 
@@ -512,10 +573,17 @@ export function validateTimeline(timeline: Timeline): string[] {
     const length = Array.from(clip.text).length;
     const ranges = [...(clip.ranges ?? [])].sort((a, b) => a.start - b.start);
     for (const [i, range] of ranges.entries()) {
-      if (!(range.start >= 0 && range.end > range.start && range.end <= length)) {
-        errors.push(`${label}: style range ${range.start}–${range.end} is outside the text`);
+      if (!(
+        range.start >= 0 &&
+        range.end > range.start &&
+        range.end <= length
+      )) {
+        errors.push(
+          `${label}: style range ${range.start}–${range.end} is outside the text`,
+        );
       }
-      if (i > 0 && range.start < ranges[i - 1].end) errors.push(`${label}: style ranges overlap`);
+      if (i > 0 && range.start < ranges[i - 1].end)
+        errors.push(`${label}: style ranges overlap`);
     }
   }
 
@@ -525,7 +593,8 @@ export function validateTimeline(timeline: Timeline): string[] {
     if (!clip.resourceId) errors.push(`${label}: no resourceId`);
     keyframesInside(label, clip);
   }
-  for (const filter of timeline.filters ?? []) timing(`filter ${filter.id}`, filter);
+  for (const filter of timeline.filters ?? [])
+    timing(`filter ${filter.id}`, filter);
 
   const bottomLayer = Math.min(...timeline.visual.map((clip) => clip.layer));
   const byLayer = new Map<number, VisualClip[]>();
@@ -535,15 +604,21 @@ export function validateTimeline(timeline: Timeline): string[] {
     positiveSpeed(label, clip.speed);
     const source = media.get(clip.mediaId);
     if (!source) errors.push(`${label}: unknown media ${clip.mediaId}`);
-    else if (source.kind === "audio") errors.push(`${label}: media ${clip.mediaId} is audio`);
+    else if (source.kind === "audio")
+      errors.push(`${label}: media ${clip.mediaId} is audio`);
     else if (source.kind === "video" && source.durationMs) {
-      const used = (clip.sourceStartMs ?? 0) + clip.durationMs * (clip.speed ?? 1);
-      if (used > source.durationMs + 1) errors.push(`${label}: runs past the end of its video`);
+      const used =
+        (clip.sourceStartMs ?? 0) + clip.durationMs * (clip.speed ?? 1);
+      if (used > source.durationMs + 1)
+        errors.push(`${label}: runs past the end of its video`);
     }
     if (clip.capcutCombo && (clip.capcutIntro || clip.capcutOutro)) {
-      errors.push(`${label}: a combo animation can't be combined with an intro/outro`);
+      errors.push(
+        `${label}: a combo animation can't be combined with an intro/outro`,
+      );
     }
-    if (clip.backgroundFill && clip.layer !== bottomLayer) errors.push(`${label}: backgroundFill only works on the bottom layer`);
+    if (clip.backgroundFill && clip.layer !== bottomLayer)
+      errors.push(`${label}: backgroundFill only works on the bottom layer`);
     keyframesInside(label, clip);
     byLayer.set(clip.layer, [...(byLayer.get(clip.layer) ?? []), clip]);
   }
@@ -562,13 +637,21 @@ export function validateTimeline(timeline: Timeline): string[] {
     timing(label, clip);
     const source = media.get(clip.mediaId);
     if (!source) errors.push(`${label}: unknown media ${clip.mediaId}`);
-    else if (source.kind !== "audio") errors.push(`${label}: media ${clip.mediaId} is not audio`);
-    else if (source.durationMs && clip.sourceStartMs + clip.durationMs * (clip.speed ?? 1) > source.durationMs + 1) {
+    else if (source.kind !== "audio")
+      errors.push(`${label}: media ${clip.mediaId} is not audio`);
+    else if (
+      source.durationMs &&
+      clip.sourceStartMs + clip.durationMs * (clip.speed ?? 1) >
+        source.durationMs + 1
+    ) {
       errors.push(`${label}: runs past the end of its file`);
     }
     positiveSpeed(label, clip.speed);
     for (const frame of clip.volumeKeyframes ?? []) {
-      if (frame.atMs < 0 || frame.atMs > clip.durationMs) errors.push(`${label}: volume keyframe at ${frame.atMs}ms is outside the clip`);
+      if (frame.atMs < 0 || frame.atMs > clip.durationMs)
+        errors.push(
+          `${label}: volume keyframe at ${frame.atMs}ms is outside the clip`,
+        );
     }
   }
 

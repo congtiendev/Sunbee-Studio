@@ -59,6 +59,37 @@ export function detachedHandsFaults(
   return out;
 }
 
+/** A cutout that is only a person's hand/arm ("Bàn tay phải của Bạn cầm…", "Tay Lan đưa…"). */
+const LIMB_OF = (name: string) =>
+  new RegExp(`^\\s*(?:item:\\s*)?(?:bàn tay|hai bàn tay|hai tay|cánh tay|tay)(?:\\s+(?:phải|trái))?[^.;:]{0,25}?(?:của\\s+)?${escape(name)}(?![\\p{L}])`, "iu");
+
+/**
+ * One shot with a cutout of a person's hand AND a cutout of that same person whole (1/12/2026, "Nếu - Thì" s1: "Bàn
+ * tay phải của Bạn cầm điện thoại" beside "Bạn … tay chống cằm"): the frame shows one person with three hands.
+ */
+export function limbBesideBodyFaults(
+  scene: { requiredAssets: RequiredAsset[] },
+  names: readonly string[],
+): { shot: number; name: string; limb: RequiredAsset }[] {
+  const out: { shot: number; name: string; limb: RequiredAsset }[] = [];
+  const cutouts = scene.requiredAssets.filter((a) => a.layer === "cutout" && needsPicture(a) && a.shot !== undefined);
+  for (const name of names) {
+    const limbOf = LIMB_OF(name);
+    for (const limb of cutouts.filter((a) => limbOf.test(a.description))) {
+      const whole = cutouts.some(
+        (a) => a !== limb && a.shot === limb.shot && !limbOf.test(a.description) && a.description.includes(name),
+      );
+      if (whole) out.push({ shot: limb.shot!, name, limb });
+    }
+  }
+  return out;
+}
+
+/** That fault in words, for the shot planner asked again for the scene. */
+export function limbBesideBodyText(fault: { shot: number; name: string }): string {
+  return `shot ${fault.shot}: tay của ${fault.name} là một lớp riêng trong khi ${fault.name} cũng có mặt nguyên người trong cùng khung → người xem thấy một người có ba bàn tay. Chọn MỘT: (1) bàn tay đó KHÔNG gán cho ai ("một bàn tay cầm…", không tên nhân vật) và ${fault.name} không làm động tác dùng tay ấy; (2) bỏ lớp tay, ${fault.name} tự cầm vật đó trong chính sprite của mình; (3) bỏ ${fault.name} khỏi shot này`;
+}
+
 /** The fault in words, for the shot planner asked again for the scene. */
 export function detachedHandsText(fault: DetachedHandsFault): string {
   if (fault.kind === "povBack")

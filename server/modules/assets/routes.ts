@@ -1,4 +1,8 @@
-import { folderKeys, libraryFolders } from "./folders.js";
+import {
+  folderKeys,
+  libraryFolders,
+  withoutStudioPictures,
+} from "./folders.js";
 import { TELEGRAM_BOT_KEY, importStickerPack } from "./telegram-stickers.js";
 import {
   Router,
@@ -7,6 +11,8 @@ import {
   type Response,
 } from "express";
 import multer from "multer";
+import { rmSync } from "node:fs";
+import { dirname } from "node:path";
 import type {
   AssetCandidate,
   AssetPromptBatchRequest,
@@ -20,6 +26,7 @@ import type {
   PictureCheckRequest,
   PictureCheckRosterRequest,
   SelectionBatchRollbackRequest,
+  ThumbnailReadingsRequest,
   User,
 } from "../../../shared/types.js";
 import { plainImageQuery } from "../../../shared/image-query.js";
@@ -37,7 +44,8 @@ import {
   runTask,
   taskContextFor,
 } from "../../services/ai/task.js";
-import { canAccessVideo } from "../../services/db/videos-repo.js";
+import { canAccessVideo, getVideo } from "../../services/db/videos-repo.js";
+import { getScriptAnalysisById } from "../script/repo.js";
 import {
   findResearchSource,
   listResearchSources,
@@ -86,12 +94,23 @@ import {
   diffPicksAgainstBackup,
   restorePicksFromBackup,
 } from "./pick-restore.js";
-import { applyRosterLook, checkPictures, storedPictureChecks } from "./picture-check.js";
+import {
+  applyRosterLook,
+  checkPictures,
+  storedPictureChecks,
+} from "./picture-check.js";
 import { liveCheckOf } from "./picture-check-live.js";
+import { thumbnailOrderSheets } from "./thumbnail-check.js";
 import { findRealBackground } from "./real-background-finder.js";
 import { findRealItem } from "./real-item-finder.js";
 import { imagePromptTask } from "./tasks/image-prompt.js";
 import { searchQueryTask } from "./tasks/search-query.js";
+import {
+  extractWorkDir,
+  musicFromLink,
+  musicFromVideo,
+  MusicExtractError,
+} from "./music-extract.js";
 
 const router = Router();
 
@@ -248,9 +267,27 @@ router.post("/image-prompts", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
   }
+  // The setting details picked at shot planning, of the live breakdown (none when the video has no setting).
+  const versionId = videoId
+    ? getVideo(req.user!.id, isAdmin(req.user!), videoId)?.scriptVersionId
+    : undefined;
+  const setting = versionId
+    ? getScriptAnalysisById(req.user!.id, isAdmin(req.user!), versionId)
+        ?.visualPlan?.setting
+    : undefined;
+  const settingDetailsOf = (scenes: unknown) => {
+    if (!setting || !Array.isArray(scenes)) return undefined;
+    const places = setting.places
+      .filter(
+        (p) => p.details.length > 0 && p.scenes.some((s) => scenes.includes(s)),
+      )
+      .map((p) => ({ place: p.place, details: p.details }));
+    return places.length ? { title: setting.title, places } : undefined;
+  };
   try {
     const results = [];
     for (const item of items) {
+      const settingDetails = settingDetailsOf(item.scenes);
       const output = await runTask(
         imagePromptTask,
         {
@@ -303,6 +340,12 @@ router.post("/image-prompts", requireAuth, async (req, res) => {
             : {}),
           styleFromSkill: true,
           ...(item.thumbnail === true ? { thumbnail: true } : {}),
+          ...(typeof item.orderSheet === "string" &&
+          item.orderSheet.trim() &&
+          item.thumbnail !== true
+            ? { orderSheet: item.orderSheet.trim() }
+            : {}),
+          ...(settingDetails ? { settingDetails } : {}),
           provider,
           model: body.model,
           effort: body.effort,
@@ -503,19 +546,30 @@ router.post("/selection-batches/rollback", requireAuth, (req, res) => {
 
 /** Scene range from a body or a query (absent: every scene). */
 const rangeOf = (from: unknown, to: unknown) => ({
-  ...(Number.isInteger(Number(from)) && from !== undefined && from !== "" ? { fromScene: Number(from) } : {}),
-  ...(Number.isInteger(Number(to)) && to !== undefined && to !== "" ? { toScene: Number(to) } : {}),
+  ...(Number.isInteger(Number(from)) && from !== undefined && from !== ""
+    ? { fromScene: Number(from) }
+    : {}),
+  ...(Number.isInteger(Number(to)) && to !== undefined && to !== ""
+    ? { toScene: Number(to) }
+    : {}),
 });
 
 /** GET /api/assets/picture-check?videoId=&fromScene=&toScene= — what earlier checks found in the pictures picked now (no AI call). */
 router.get("/picture-check", requireAuth, (req, res) => {
-  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  const videoId =
+    typeof req.query.videoId === "string" ? req.query.videoId : "";
   if (!videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), videoId)) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
   }
   try {
-    res.json(storedPictureChecks(req.user!, videoId, rangeOf(req.query.fromScene, req.query.toScene)));
+    res.json(
+      storedPictureChecks(
+        req.user!,
+        videoId,
+        rangeOf(req.query.fromScene, req.query.toScene),
+      ),
+    );
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }
@@ -523,7 +577,8 @@ router.get("/picture-check", requireAuth, (req, res) => {
 
 /** GET /api/assets/picture-check/live?videoId= — the picture check under way, as it goes (polled by the page). */
 router.get("/picture-check/live", requireAuth, (req, res) => {
-  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  const videoId =
+    typeof req.query.videoId === "string" ? req.query.videoId : "";
   if (!videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), videoId)) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
@@ -534,7 +589,10 @@ router.get("/picture-check/live", requireAuth, (req, res) => {
 /** POST /api/assets/picture-check/roster — puts the look the pictures draw into the roster (the user agreed). */
 router.post("/picture-check/roster", requireAuth, (req, res) => {
   const body = req.body as Partial<PictureCheckRosterRequest>;
-  if (!body.videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), body.videoId)) {
+  if (
+    !body.videoId ||
+    !canAccessVideo(req.user!.id, isAdmin(req.user!), body.videoId)
+  ) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
   }
@@ -556,12 +614,70 @@ router.post("/picture-check/roster", requireAuth, (req, res) => {
  */
 router.post("/picture-check", requireAuth, async (req, res) => {
   const body = req.body as Partial<PictureCheckRequest>;
-  if (!body.videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), body.videoId)) {
+  if (
+    !body.videoId ||
+    !canAccessVideo(req.user!.id, isAdmin(req.user!), body.videoId)
+  ) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;
   }
   try {
-    res.json(await checkPictures(req.user!, body.videoId, rangeOf(body.fromScene, body.toScene)));
+    res.json(
+      await checkPictures(
+        req.user!,
+        body.videoId,
+        rangeOf(body.fromScene, body.toScene),
+      ),
+    );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * GET /api/assets/thumbnail-readings?videoId=&fromScene=&toScene= — the "order sheet" of every layer of a shot whose scene
+ * thumbnail is picked, from the readings already made (no AI call).
+ */
+router.get("/thumbnail-readings", requireAuth, async (req, res) => {
+  const videoId =
+    typeof req.query.videoId === "string" ? req.query.videoId : "";
+  if (!videoId || !canAccessVideo(req.user!.id, isAdmin(req.user!), videoId)) {
+    res.status(404).json({ error: "Không tìm thấy video." });
+    return;
+  }
+  try {
+    res.json({
+      sheets: await thumbnailOrderSheets(
+        req.user!,
+        videoId,
+        rangeOf(req.query.fromScene, req.query.toScene),
+        false,
+      ),
+    });
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** POST /api/assets/thumbnail-readings — reads the picked scene thumbnails not read yet (AI), then answers as the GET. */
+router.post("/thumbnail-readings", requireAuth, async (req, res) => {
+  const body = req.body as Partial<ThumbnailReadingsRequest>;
+  if (
+    !body.videoId ||
+    !canAccessVideo(req.user!.id, isAdmin(req.user!), body.videoId)
+  ) {
+    res.status(404).json({ error: "Không tìm thấy video." });
+    return;
+  }
+  try {
+    res.json({
+      sheets: await thumbnailOrderSheets(
+        req.user!,
+        body.videoId,
+        rangeOf(body.fromScene, body.toScene),
+        true,
+      ),
+    });
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }
@@ -672,8 +788,13 @@ router.get("/library", requireAuth, (req, res) => {
         : undefined,
     category: (req.query.category as string | undefined) || undefined,
     // A folder is picked from the whole library, then cut to the page's size.
-    limit: folder ? 5000 : 500,
+    limit: folder || req.query.noStudio === "1" ? 5000 : 500,
   });
+  // A template slot's picker: no studio project's pictures (`noStudio=1`).
+  if (req.query.noStudio === "1") {
+    res.json(withoutStudioPictures(req.user!.id, found).slice(0, 500));
+    return;
+  }
   if (!folder) {
     res.json(found);
     return;
@@ -684,7 +805,10 @@ router.get("/library", requireAuth, (req, res) => {
 
 /** GET /library/folders — the library's folders (memes, one per project, audio, the rest) with how much each holds. */
 router.get("/library/folders", requireAuth, (req, res) => {
-  const all = searchLibrary(req.user!.id, isAdmin(req.user!), { query: "", limit: 5000 });
+  const all = searchLibrary(req.user!.id, isAdmin(req.user!), {
+    query: "",
+    limit: 5000,
+  });
   res.json(libraryFolders(req.user!.id, all));
 });
 
@@ -764,7 +888,11 @@ router.post("/library/telegram", requireAuth, async (req, res) => {
 });
 
 router.get("/library/telegram", requireAuth, (req, res) => {
-  res.json({ hasToken: Boolean(getSettings(req.user!.id).researchApiKeys?.[TELEGRAM_BOT_KEY]) });
+  res.json({
+    hasToken: Boolean(
+      getSettings(req.user!.id).researchApiKeys?.[TELEGRAM_BOT_KEY],
+    ),
+  });
 });
 
 /**
@@ -1033,5 +1161,75 @@ router.post("/sound-packs/:id/install", requireAuth, async (req, res) => {
     res.status(400).json({ error: errorMessage(err) });
   }
 });
+
+// ---- background music taken from a video (shared by Threads → Video and the CapCut templates) ----
+
+/** POST /api/assets/music/from-link { url } — a video link's sound (YouTube…) into the "Nhạc nền" folder. */
+router.post("/music/from-link", requireAuth, async (req, res) => {
+  const { url } = (req.body ?? {}) as { url?: unknown };
+  try {
+    res.json(
+      await musicFromLink(req.user!.id, typeof url === "string" ? url : ""),
+    );
+  } catch (err) {
+    res
+      .status(err instanceof MusicExtractError ? 422 : 502)
+      .json({ error: errorMessage(err) });
+  }
+});
+
+/** A video uploaded only for its sound: written to a temporary file (never memory, never the library), deleted after. */
+const MAX_VIDEO_BYTES = 4 * 1024 * 1024 * 1024;
+const videoUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, done) => done(null, extractWorkDir()),
+    filename: (_req, _file, done) => done(null, "upload"),
+  }),
+  limits: { fileSize: MAX_VIDEO_BYTES },
+});
+
+/** POST /api/assets/music/from-video (multipart `file`) — an uploaded video's sound into "Nhạc nền"; the video is not kept. */
+router.post(
+  "/music/from-video",
+  requireAuth,
+  (req, res, next) => {
+    videoUpload.single("file")(req, res, (err: unknown) => {
+      if (err) {
+        if (req.file)
+          rmSync(dirname(req.file.path), { recursive: true, force: true });
+        res.status(400).json({
+          error:
+            err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE"
+              ? "Video quá lớn (tối đa 4 GB)."
+              : errorMessage(err),
+        });
+        return;
+      }
+      next();
+    });
+  },
+  async (req, res) => {
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: "Chưa chọn video." });
+      return;
+    }
+    try {
+      res.json(
+        await musicFromVideo(
+          req.user!.id,
+          file.path,
+          decodeFilename(file.originalname),
+        ),
+      );
+    } catch (err) {
+      res
+        .status(err instanceof MusicExtractError ? 422 : 502)
+        .json({ error: errorMessage(err) });
+    } finally {
+      rmSync(dirname(file.path), { recursive: true, force: true });
+    }
+  },
+);
 
 export default router;

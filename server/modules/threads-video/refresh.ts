@@ -1,6 +1,7 @@
 import type { ThreadsPost } from "../../../shared/threads-video.js";
 import { crawlPost } from "./crawl.js";
 import { getPost, saveComments, updatePostFromPage } from "./repo.js";
+import { rateVideosLater } from "./video-rating.js";
 
 /**
  * Reads a kept post again and brings it up to date: its words and numbers, its pictures and the author's profile
@@ -23,5 +24,7 @@ export async function refreshPost(
   updatePostFromPage(userId, id, post);
   if (comments.length > 0 || !kept.commentsCrawledAt)
     saveComments(userId, id, comments);
+  // Its comments read: the AI rates it as a video (tier 2), in the background.
+  if (comments.length > 0) rateVideosLater(userId, [id]);
   return getPost(userId, id);
 }

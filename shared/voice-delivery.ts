@@ -12,7 +12,14 @@ import type { VideoGenre } from "./video-format.js";
  * "haizz") read as the sound, and any other `[note]` dropped — the engine would read it out loud.
  */
 
-export const VOICE_MOODS = ["neutral", "excited", "calm", "sad", "tense", "angry"] as const;
+export const VOICE_MOODS = [
+  "neutral",
+  "excited",
+  "calm",
+  "sad",
+  "tense",
+  "angry",
+] as const;
 export type VoiceMood = (typeof VOICE_MOODS)[number];
 
 /** No "fast": the house rules read the voice at 1.0×, slower only for what needs care (capcut-editing rules.md §2). */
@@ -61,7 +68,10 @@ export const MOOD_TEMPERATURE: Record<VoiceMood, number> = {
 export const PACE_TEMPO: Record<VoicePace, number> = { slow: 0.94, normal: 1 };
 
 /** Cues a genre allows and how many per 1,000 spoken characters (a 10-minute video ≈ 10,700). */
-export const CUE_BUDGET: Record<VideoGenre, { per1000: number; kinds: readonly VoiceCue[] }> = {
+export const CUE_BUDGET: Partial<Record<
+  VideoGenre,
+  { per1000: number; kinds: readonly VoiceCue[] }
+>> = {
   comedy: { per1000: 6, kinds: VOICE_CUES },
   vlog: { per1000: 4, kinds: VOICE_CUES },
   storytelling: { per1000: 3, kinds: VOICE_CUES },
@@ -69,7 +79,7 @@ export const CUE_BUDGET: Record<VideoGenre, { per1000: number; kinds: readonly V
   documentary: { per1000: 1, kinds: ["thở dài", "hắng giọng"] },
 };
 /** Without a genre (a Threads comment, a preview): what a lively talk allows. */
-const DEFAULT_BUDGET = CUE_BUDGET.vlog;
+const DEFAULT_BUDGET = CUE_BUDGET.vlog!;
 
 /** At most this many planned cues in one line. */
 export const MAX_CUES_PER_LINE = 2;
@@ -83,14 +93,29 @@ const LETTER = "\\p{L}\\p{N}";
 const SPOKEN_CUES: { cue: VoiceCue; words: RegExp }[] = [
   {
     cue: "cười",
-    words: new RegExp(`(?<![${LETTER}])(?:(?:ha|há|hi|hí|he|hê|hô|khà|kaka|keke)(?:[ \\-]?(?:ha|há|hi|hí|he|hê|hô|khà|ka|ke))+)(?![${LETTER}])`, "giu"),
+    words: new RegExp(
+      `(?<![${LETTER}])(?:(?:ha|há|hi|hí|he|hê|hô|khà|kaka|keke)(?:[ \\-]?(?:ha|há|hi|hí|he|hê|hô|khà|ka|ke))+)(?![${LETTER}])`,
+      "giu",
+    ),
   },
-  { cue: "thở dài", words: new RegExp(`(?<![${LETTER}])(?:haiz+|hazz+|hầy|hây da|haizz+a?)(?![${LETTER}])`, "giu") },
-  { cue: "hắng giọng", words: new RegExp(`(?<![${LETTER}])(?:e hèm|e hem|ehèm|ehem|khụ khụ|ahem)(?![${LETTER}])`, "giu") },
+  {
+    cue: "thở dài",
+    words: new RegExp(
+      `(?<![${LETTER}])(?:haiz+|hazz+|hầy|hây da|haizz+a?)(?![${LETTER}])`,
+      "giu",
+    ),
+  },
+  {
+    cue: "hắng giọng",
+    words: new RegExp(
+      `(?<![${LETTER}])(?:e hèm|e hem|ehèm|ehem|khụ khụ|ahem)(?![${LETTER}])`,
+      "giu",
+    ),
+  },
 ];
 
 const CUE_NAMES: Record<string, VoiceCue> = {
-  "cười": "cười",
+  cười: "cười",
   cuoi: "cười",
   chuckle: "cười",
   laugh: "cười",
@@ -128,7 +153,8 @@ export function cuesWithinBudget<K>(
   lines: readonly { key: K; text: string; voice?: SceneVoice }[],
   genre?: VideoGenre,
 ): Map<K, PlannedVoiceCue[]> {
-  const budget = genre ? CUE_BUDGET[genre] : DEFAULT_BUDGET;
+  // A genre without its own budget (drama: none sourced yet) reads like a video without a genre.
+  const budget = (genre && CUE_BUDGET[genre]) || DEFAULT_BUDGET;
   const spoken = lines.reduce((n, l) => n + stripVoiceCues(l.text).length, 0);
   let left = Math.max(1, Math.round((budget.per1000 * spoken) / 1000));
   const out = new Map<K, PlannedVoiceCue[]>();
@@ -137,7 +163,8 @@ export function cuesWithinBudget<K>(
     const kept: PlannedVoiceCue[] = [];
     for (const planned of line.voice?.cues ?? []) {
       if (left <= 0 || kept.length >= MAX_CUES_PER_LINE) break;
-      if (!budget.kinds.includes(planned.cue) || previous.has(planned.cue)) continue;
+      if (!budget.kinds.includes(planned.cue) || previous.has(planned.cue))
+        continue;
       if (kept.some((k) => k.cue === planned.cue)) continue;
       kept.push(planned);
       left--;
@@ -152,7 +179,11 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Where the words `after` end in `text` (case and punctuation aside), or null when they aren't there. */
 function endOf(text: string, after: string): number | null {
-  const words = after.normalize("NFC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words =
+    after
+      .normalize("NFC")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
   if (words.length === 0) return 0;
   const re = new RegExp(words.map(escapeRe).join(`[^${LETTER}]+`), "iu");
   const m = re.exec(text);
@@ -160,7 +191,10 @@ function endOf(text: string, after: string): number | null {
 }
 
 /** Where a planned cue goes in `text`, or null when it has no right place there. */
-function placeOf(text: string, planned: PlannedVoiceCue): { at: number; before: boolean } | null {
+function placeOf(
+  text: string,
+  planned: PlannedVoiceCue,
+): { at: number; before: boolean } | null {
   const end = endOf(text, planned.after);
   if (end === null) return null;
   if (planned.cue === "hắng giọng") {
@@ -173,7 +207,9 @@ function placeOf(text: string, planned: PlannedVoiceCue): { at: number; before: 
   }
   if (end === 0) return { at: 0, before: true };
   // A laugh or a sigh sits at the break after its words: the next comma or sentence end, when it is close.
-  const m = /^[^,.!?…;:\n]{0,25}?(?=[,.!?…;:\n])/u.exec(text.slice(end, end + SNAP_CHARS + 1));
+  const m = /^[^,.!?…;:\n]{0,25}?(?=[,.!?…;:\n])/u.exec(
+    text.slice(end, end + SNAP_CHARS + 1),
+  );
   return { at: m ? end + m[0].length : end, before: false };
 }
 
@@ -182,12 +218,16 @@ function placeOf(text: string, planned: PlannedVoiceCue): { at: number; before: 
  * then the planned cues (already within the budget, {@link cuesWithinBudget}) placed — a cue whose words aren't in the
  * line, with no right place, or closer than {@link MIN_CUE_GAP_CHARS} to another cue is left out.
  */
-export function voiceText(text: string, cues: readonly PlannedVoiceCue[] = []): string {
+export function voiceText(
+  text: string,
+  cues: readonly PlannedVoiceCue[] = [],
+): string {
   let out = text.normalize("NFC").replace(TAG_RE, (_, note: string) => {
     const cue = cueOf(note);
     return cue ? ` ${tag(cue)} ` : " ";
   });
-  for (const { cue, words } of SPOKEN_CUES) out = out.replace(words, ` ${tag(cue)} `);
+  for (const { cue, words } of SPOKEN_CUES)
+    out = out.replace(words, ` ${tag(cue)} `);
   out = tidy(out);
 
   const taken: number[] = [];
@@ -196,7 +236,8 @@ export function voiceText(text: string, cues: readonly PlannedVoiceCue[] = []): 
   for (const planned of cues) {
     const place = placeOf(out, planned);
     if (!place) continue;
-    if (taken.some((at) => Math.abs(at - place.at) < MIN_CUE_GAP_CHARS)) continue;
+    if (taken.some((at) => Math.abs(at - place.at) < MIN_CUE_GAP_CHARS))
+      continue;
     taken.push(place.at);
     places.push({ ...place, cue: planned.cue });
   }
@@ -220,20 +261,42 @@ function tidy(text: string): string {
 /** A plan read back from stored JSON (an AI answer, an old version): unknown moods/cues dropped. */
 export function sceneVoiceOf(raw: unknown): SceneVoice | undefined {
   if (!raw || typeof raw !== "object") return undefined;
-  const r = raw as { mood?: unknown; pace?: unknown; cues?: unknown; by?: unknown };
-  const mood = VOICE_MOODS.includes(r.mood as VoiceMood) ? (r.mood as VoiceMood) : "neutral";
-  const pace = VOICE_PACES.includes(r.pace as VoicePace) ? (r.pace as VoicePace) : "normal";
+  const r = raw as {
+    mood?: unknown;
+    pace?: unknown;
+    cues?: unknown;
+    by?: unknown;
+  };
+  const mood = VOICE_MOODS.includes(r.mood as VoiceMood)
+    ? (r.mood as VoiceMood)
+    : "neutral";
+  const pace = VOICE_PACES.includes(r.pace as VoicePace)
+    ? (r.pace as VoicePace)
+    : "normal";
   const cues = Array.isArray(r.cues)
     ? r.cues.flatMap((c: { cue?: unknown; after?: unknown }) => {
         const cue = typeof c?.cue === "string" ? cueOf(c.cue) : null;
-        return cue ? [{ cue, after: typeof c.after === "string" ? c.after.trim() : "" }] : [];
+        return cue
+          ? [{ cue, after: typeof c.after === "string" ? c.after.trim() : "" }]
+          : [];
       })
     : [];
-  return { mood, pace, cues, ...(r.by === "ai" || r.by === "rules" ? { by: r.by } : {}) };
+  return {
+    mood,
+    pace,
+    cues,
+    ...(r.by === "ai" || r.by === "rules" ? { by: r.by } : {}),
+  };
 }
 
 /** What of a plan changes the take (in a line's hash): "" when it reads as before plans existed. */
 export function voicePlanKey(voice: SceneVoice | undefined): string {
-  if (!voice || (voice.mood === "neutral" && voice.pace === "normal" && voice.cues.length === 0)) return "";
+  if (
+    !voice ||
+    (voice.mood === "neutral" &&
+      voice.pace === "normal" &&
+      voice.cues.length === 0)
+  )
+    return "";
   return `${voice.mood}|${voice.pace}|${voice.cues.map((c) => `${c.cue}@${c.after}`).join(";")}`;
 }

@@ -39,6 +39,7 @@ import { realItemShare } from "../../../shared/real-items.js";
 import { isPrintPhoto } from "./photo-roles.js";
 import type {
   AssetBox,
+  PlannedSound,
   RequiredAsset,
   SceneResource,
   SceneShot,
@@ -56,6 +57,8 @@ import { PROP_WORDS, STAGE_PREFIX, ShotLedger } from "./layout-ledger.js";
 import { declaredAfter, RULE_BY_ID } from "./rules/registry.js";
 import { decideFacing } from "./shot-layout/facing.js";
 import { decideBox } from "./shot-layout/decide.js";
+import { HOLD_REACTION_MS, isHoldReaction } from "../../../shared/hold-reaction.js";
+import { boxOfTransform, drawingBoxIn, boxWords as drawingBoxWords, DRAWING_TOLERANCE, offDrawing, pictureBoxFromDrawing, transformForBox, type FrameDrawing } from "./shot-layout/drawing.js";
 import { coverage, type Relation } from "./shot-layout/relations.js";
 import { resolveShot } from "./shot-layout/resolve.js";
 import { layContentZone } from "./shot-layout/content-zone.js";
@@ -88,7 +91,6 @@ import { isStickerSheet } from "./sticker-sheets.js";
 import {
   bottomCutKind,
   deskStripShare,
-  withoutDeskStrip,
   gridFromDescription,
   gridFromImage,
   sheetGridInImage,
@@ -99,6 +101,8 @@ import {
   type CutSides,
   type SpriteMotion,
   solidFrame,
+  contactShadow,
+  checkerboardBackground,
 } from "./sprites.js";
 import { readPixels } from "./head-clearance.js";
 import { shotsToKeep } from "./shot-trim.js";
@@ -178,6 +182,8 @@ export interface Media {
   motion?: SpriteMotion;
   /** A sprite sheet: its typical drawing's height as a share of the picture's (the shared box can be taller). */
   subjectShare?: number;
+  /** Where each frame's own drawing lies in the picture (shares of it): a layer measured on its scene thumbnail is laid by it. */
+  drawings?: (FrameDrawing | null)[];
   /** Editor text (no picture): the words and look; width/height are its box at a 100 px text size. */
   text?: {
     value: string;
@@ -597,6 +603,11 @@ const MIN_ON_SCREEN_MS = 1000;
 const BACKDROP_DIM_OPACITY = 0.4;
 const DIM_IN_MS = 233;
 const DIM_LAYER = 0.5;
+/** A contact shadow is laid when the feet are above this (±1 units: the frame's bottom edge is 1) … */
+const SHADOW_FEET_MAX = 0.97;
+/** … for a figure at least this tall (half-height, ±1 units), this share of its half-width wide. */
+const SHADOW_MIN_HH = 0.15;
+const SHADOW_WIDTH = 0.6;
 /** A mark laid over a picture (an X) comes on this long after that picture has finished coming on. */
 const MARK_AFTER_MS = 300;
 /** With no person on screen, the first picture/words called come on at most this long after the cut. */
@@ -1707,6 +1718,13 @@ const READ_HOLD_MS = 2600;
 const BUSY_HOLD_MS = 2800;
 /** A reaction, a shock, a point of view held on the thing that matters (the phone loading): long enough to feel. */
 const BEAT_HOLD_MS = 2200;
+/** A shot playing an action sprite once holds at least this long, and its gesture's time plus this beat after it. */
+const ACTION_HOLD_MS = 2400;
+const ACTION_AFTER_MS = 600;
+/** For such a shot the reader's pause at its cut may grow this many times more (a comma 0.6 s, a full stop ~1 s). */
+const ACTION_PAUSE_GAIN = 1.5;
+/** Short of that by more than this: reported (the shot's words are too short to carry the gesture). */
+const ACTION_SHORT_SLACK_MS = 300;
 /**
  * A shot that carries a planned sound effect holds longer ("chỗ nào gắn sound effect mới cần giảm tốc độ video"): the
  * picture has to be seen while the sound plays and its tail rings out, and a big one (a hit, a shock) needs more.
@@ -1868,6 +1886,9 @@ const HERO_MIN_GAP_MS = 30_000;
  */
 const VOICE_LEAD_MS = 120;
 const VOICE_TAIL_MS = 500;
+/** Where the held reaction's sound lands in it (`shared/hold-reaction.ts`): a beat into the face, the hold split so no stretch
+ *  of it is silent for 1.5 s (AUD_DEAD_AIR). */
+const HOLD_SOUND_AT_MS = 600;
 /**
  * …and this long when the last line ends on a feeling — a laugh, a sigh, "!", "?!", "…" (`endsOnFeeling`): 30/11/2026,
  * "đoạn cuối cảnh có cảm xúc nhưng đang hay bị cắt ngang chuyển cảnh" — at 0.5 s the cut came before the feeling landed.
@@ -1907,6 +1928,36 @@ const LOOPING_SPRITE =
  */
 const ONE_OFF_ACTION =
   /giơ|đếm|chỉ (?:tay|sang|vào|ra|lên|xuống)|tay chỉ|ra dấu|đưa (?:tay|.{0,30} lên)|hạ (?:tay|dần|xuống)|kéo|bật dậy|đứng dậy|ngồi xuống|quay (?:sang|đầu|phắt|lại)|ngẩng|cúi xuống|vỗ|ôm đầu|xua tay|chắp tay|khoanh tay|nhảy|chạy|bước|ném|đẩy|mở (?:to|ra)|từ .{1,40} (?:đến|tới|sang|thành)|rồi|→|nhịp \d/i;
+/** Verbs of a one-off action a voice may name (a sprite's gesture then plays on that word). */
+// (Words of one meaning go together: the sheet says "vung tay", the voice says "ném".)
+const ACTION_VERBS: string[][] = [
+  ["ném", "tung", "vung", "quăng", "liệng"],
+  ["giơ", "vẫy"],
+  ["chạy", "lao"],
+  ["nhảy"],
+  ["đẩy"],
+  ["kéo", "giật"],
+  ["đứng dậy", "bật dậy"],
+  ["ngồi xuống"],
+  ["vỗ"],
+  ["ôm"],
+  ["chỉ tay", "chỉ vào"],
+  ["đá"],
+  ["đập"],
+  ["xé"],
+  ["ngã", "té"],
+];
+/** The word of a sprite's action that its shot's narration says (whole words), or null. */
+export function actionVerbSaid(description: string, narration: string): string | null {
+  const words = ` ${speechText(narration)} `;
+  const desc = ` ${speechText(description)} `;
+  for (const group of ACTION_VERBS) {
+    if (!group.some((verb) => desc.includes(` ${speechText(verb)} `))) continue;
+    const said = group.find((verb) => words.includes(` ${speechText(verb)} `));
+    if (said) return said;
+  }
+  return null;
+}
 /** A sprite's outline changing less than this share means only the eyes and mouth move. */
 const STILL_OUTLINE = 0.01;
 /** Fewer different drawings than this and a sheet is a still picture with a flicker. */
@@ -1962,11 +2013,10 @@ export function spriteMode(description: string): SpriteMode {
 const CHANGE_OF_STATE =
   /từ .{1,60}(?:chuyển|dần|sang|thành)|liếc|nhướng|đổi nét mặt|bừng tỉnh|giật mình/i;
 type SpriteMode = "loop" | "spread" | "once";
-/** After a person's one-off action: the last two drawings alternate this slowly, until this long before the shot's end, when the
- * hold left is at least this long (`spriteSchedule` settle). */
+/** After a person's one-off action, in a pause of the voice: its last drawings go by this slowly (`spriteSchedule` tail). */
 const SETTLE_STEP_MS = 320;
-const SETTLE_TAIL_MS = 600;
-const SETTLE_MIN_MS = 900;
+/** A talking person rests on the closed-mouth drawing this long into a pause, then moves on slowly. */
+const PAUSE_REST_MS = 600;
 /** Slowest frame of a talking-while-acting sheet played once across its shot. */
 // (Slower reads as a slideshow of drawings, the "giật lag" the user saw; 4 drawings a second at the least.)
 const SPREAD_MAX_FRAME_MS = 250;
@@ -1997,66 +2047,94 @@ export function spriteSchedule(
   /** Talking loops: whether the voice is sounding at a moment (shot time). The mouth moves only then. */
   speaking?: (ms: number) => boolean,
   /**
-   * A person's one-off action: after it, the last two drawings alternate slowly until the last moment of the shot instead
-   * of the last one standing still (V4 28/11/2026, user: "sprite nhân vật chỉ dừng chuyển động ở giây cuối thôi, không
-   * được đứng im").
+   * A person's one-off action: the drawings it keeps moving through once the action is done (the last ones, same pose)
+   * instead of the last one standing still (V4 28/11/2026, user: "sprite nhân vật chỉ dừng chuyển động ở giây cuối thôi,
+   * không được đứng im"; 12/12/2026: "đoạn cuối thì dừng hình"). Empty: the last drawing is held (a thing, not a person).
    */
-  settle = false,
+  tail: number[] = [],
 ): { frame: number; from: number; to: number }[] {
   const span = to - from;
   if (span <= 0) return [];
   if (count <= 1) return [{ frame: 0, from, to }];
   const slots: { frame: number; from: number; to: number }[] = [];
-  if (!loop) {
-    // Slow in, slow out: the first and last drawings hold longer, the ones between pass
-    // quicker — a gesture starts and settles like a person's, not at a metronome's pace.
-    const active = Math.max(
-      40 * count,
-      Math.min(frameMs * count, Math.floor(span * 0.7)),
-    );
-    const weights = Array.from(
-      { length: count },
-      (_, k) =>
-        1 + EASE_HOLD * Math.cos((Math.PI * k) / Math.max(1, count - 1)) ** 2,
-    );
-    const total = weights.reduce((sum, w) => sum + w, 0);
-    let start = from;
-    for (let k = 0; k < count; k++) {
-      const end =
-        k === count - 1
-          ? to
-          : Math.min(to, Math.round(start + (active * weights[k]!) / total));
-      if (end > start) slots.push({ frame: k, from: start, to: end });
-      start = end;
-    }
-    const held = slots.at(-1);
-    if (settle && held && held.frame === count - 1 && to - SETTLE_TAIL_MS - held.from > SETTLE_MIN_MS) {
-      const stop = to - SETTLE_TAIL_MS;
-      let t = held.from + SETTLE_STEP_MS;
-      held.to = t;
-      let k = 0;
-      while (t + SETTLE_STEP_MS <= stop) {
-        slots.push({ frame: k++ % 2 === 0 ? count - 2 : count - 1, from: t, to: t + SETTLE_STEP_MS });
-        t += SETTLE_STEP_MS;
+  const push = (frame: number, start: number, end: number) => {
+    if (end <= start) return;
+    const last = slots.at(-1);
+    if (last && last.frame === frame && last.to === start) last.to = end;
+    else slots.push({ frame, from: start, to: end });
+  };
+  /**
+   * A person: back and forth over these frames from `start` (no jump from the last drawing back to the first — the
+   * pose snapped once a cycle). A thing (a fan, a spinning wheel, flickering screen) cycles forward.
+   */
+  const pingPong = (frames: number[], start: number, step: number, restFrame: number) => {
+    const order = speaking && frames.length > 2 ? [...frames, ...frames.slice(1, -1).reverse()] : frames;
+    let k = 0;
+    let quietFrom = -1;
+    for (let t = start; t < to; ) {
+      // RULE (12/12/2026, the user: "nói chuyện mà không chép miệng"): the mouth moves while the voice sounds and
+      // rests on its closed drawing in a pause — a long pause only `PAUSE_REST_MS`, then the drawings go by slowly
+      // (no breathing scale on a drawn person any more: held on one drawing it would stand like a statue).
+      const talking = !speaking || speaking(t + step / 2);
+      if (talking) quietFrom = -1;
+      else if (quietFrom < 0) quietFrom = t;
+      if (!talking && restFrame >= 0 && t - quietFrom < PAUSE_REST_MS) {
+        const end = Math.min(to, t + step);
+        push(restFrame, t, end);
+        t = end;
+        continue;
       }
-      const tail = slots.at(-1)!;
-      if (tail.frame === count - 1) tail.to = to;
-      else slots.push({ frame: count - 1, from: t, to });
+      const end = Math.min(to, t + (talking ? step : Math.max(step, SETTLE_STEP_MS)));
+      push(order[k++ % order.length]!, t, end);
+      t = end;
+    }
+  };
+  if (!loop) {
+    // RULE (12/12/2026, the user: "chuyển động vô hồn, delay, cứng như robot"): an action plays at ONE steady pace (the
+    // eased timing held the first and last drawings 2.2× longer and the ones between flashed by — read as a stall,
+    // then a jerk), faster only when it wouldn't fit in 70% of the shot.
+    const step = Math.max(40, Math.min(frameMs, Math.floor((span * 0.7) / count)));
+    let t = from;
+    for (let k = 0; k < count && t < to; k++, t += step) push(k, t, k === count - 1 && tail.length < 2 ? to : Math.min(to, t + step));
+    if (t < to && tail.length >= 2) {
+      // Then it keeps living on its last drawings: at the voice's pace while speaking, slower in a pause.
+      const slow = Math.max(step, SETTLE_STEP_MS);
+      let k = 0;
+      const order = tail.length > 2 ? [...tail, ...tail.slice(1, -1).reverse()] : tail;
+      for (let at = t; at < to; ) {
+        const talking = !speaking || speaking(at + step / 2);
+        const len = talking ? step : slow;
+        push(order[k++ % order.length]!, at, Math.min(to, at + len));
+        at += len;
+      }
     }
     return slots;
   }
   const step = Math.max(frameMs, Math.ceil(span / MAX_LOOP_CLIPS));
-  let k = 0;
-  for (let t = from; t < to; t += step) {
-    const end = Math.min(to, t + step);
+  pingPong(
+    Array.from({ length: count }, (_, k) => k),
+    from,
+    step,
     // In a pause the mouth rests (the first drawing: closed/neutral) instead of chattering on.
-    const talking = !speaking || speaking(t + step / 2);
-    const frame = talking ? k++ % count : 0;
-    const last = slots.at(-1);
-    if (last && last.frame === frame && last.to === t) last.to = end;
-    else slots.push({ frame, from: t, to: end });
-  }
+    0,
+  );
   return slots;
+}
+
+/**
+ * The drawings a person's action keeps moving through once done: the last one and those before it that keep its
+ * outline (`frameShape` against the first frame close to the last's), at most 3 — the same pose breathing/talking.
+ */
+function tailFrames(count: number, shapes?: number[]): number[] {
+  if (count < 2) return [];
+  const last = count - 1;
+  const out = [last];
+  for (let k = last - 1; k >= 0 && out.length < 3; k--) {
+    const near = shapes && shapes.length === count ? Math.abs((shapes[k] ?? 1) - (shapes[last] ?? 1)) <= LOOP_SHAPE_MAX : k === last - 1;
+    if (!near) break;
+    out.unshift(k);
+  }
+  return out.length >= 2 ? out : [last - 1, last];
 }
 /** The voice's level in windows of ENVELOPE_MS (dBFS); above SPEAKING_DB counts as speaking. */
 const ENVELOPE_MS = 50;
@@ -2092,8 +2170,6 @@ function speechEnvelope(path: string): Promise<Float32Array | null> {
   }
   return cached;
 }
-/** How much longer the first and last drawings of a one-off action hold (×(1 + this)). */
-const EASE_HOLD = 1.2;
 
 /** A beat of a multi-beat action ("nhịp 2/3" → { k: 2, n: 3 }), or null. */
 function beatOf(asset: RequiredAsset): { k: number; n: number } | null {
@@ -2153,9 +2229,9 @@ function shotsOf(scene: ScriptAnalysisRecord["scenes"][number]): SceneShot[] {
   return [
     {
       order: 1,
-      shotSize: scene.shotSize,
+      shotSize: scene.shotSize ?? "medium",
       angle: "eyeLevel",
-      cameraMovement: scene.cameraMovement,
+      cameraMovement: scene.cameraMovement ?? "static",
       subject: "",
       purpose: "",
       durationSec: scene.estimatedDurationSec,
@@ -2583,13 +2659,16 @@ export async function buildImagePlan(
   /** Where a picture's box in a shot comes from, and whether it is locked (`shot-layout/decide.ts`). */
   const decidedBox = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
     decideBox({
-      editBox: boxByEdit.get(`${sceneIndex}/${shotOrder}/${asset.id}`),
+      drawingBox: placing.measured.get(`${sceneIndex}/${shotOrder}/${asset.id}`)?.box,
+      editBox: boxByEdit.get(`${sceneIndex}/${shotOrder}/${asset.id}`) ?? overruledEdits.get(`${sceneIndex}/${shotOrder}/${asset.id}`),
       aiBox: placing.boxes.get(asset.id),
       fromThumbnail: placing.fromThumbnail.has(asset.id),
       plannerBox: asset.box,
     });
   const pinnedLayer = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
     decidedBox(sceneIndex, shotOrder, asset).locked;
+  /** Edits' boxes a layer measured on its scene thumbnail overruled (reported, not applied). */
+  const overruledEdits = new Map<string, AssetBox>();
   /** Pictures mirrored by an edit, per shot (the newest edit of a picture wins). */
   const flipByEdit = new Map(
     buildOps.flatMap((op) =>
@@ -2677,6 +2756,21 @@ export async function buildImagePlan(
     if (!tag) return spriteMode(asset.description);
     return tag.motion === "still" ? "once" : tag.motion;
   };
+  /**
+   * RULE (12/12/2026, V1 s1/2 1.4 s, s4/6 1.2 s, the user: "khúc quờ điện thoại cần kéo dài thêm"): a shot whose sprite
+   * plays an action once (a hand reaching, standing up) holds long enough for the gesture at its steady pace (≤ 70% of
+   * the shot, as `spriteSchedule` plays it) and a beat after it — at least ACTION_HOLD_MS. 0: no action sprite.
+   */
+  const actionHoldOf = (assets: RequiredAsset[]) =>
+    Math.max(
+      0,
+      ...assets.map((a) => {
+        if (a.layer !== "cutout") return 0;
+        const grid = gridFromDescription(a.description);
+        if (!grid || grid.frames < 2 || spriteModeOf(a) === "loop") return 0;
+        return Math.max(ACTION_HOLD_MS, Math.round((grid.frames * recipe.sprite.frameMs) / 0.7) + ACTION_AFTER_MS);
+      }),
+    );
   const readableAsset = (asset: RequiredAsset) => {
     const tag = tagOf(asset);
     return tag
@@ -2931,50 +3025,33 @@ export async function buildImagePlan(
   const bottomKinds = new Map<string, "desk" | "body" | null>();
   /** A sprite's own desk strip's height (share of its frame), for the ones that draw one and could not lose it. */
   const stripShares = new Map<string, number>();
-  /** Pictures whose drawn desk strip was taken out for this build (their copy without it is what the build uses). */
-  const deskTakenOut = new Map<string, string>();
+  const shotThumbnails = pickedThumbnails(caller, picks, inRange);
   for (const scene of inRange) {
     for (const asset of scene.requiredAssets) {
       const pick = picks.get(asset.id);
       if (asset.layer !== "cutout" || !isCharacter(asset) || !pick) continue;
+      // A picture of a shot with a scene thumbnail is laid exactly where the thumbnail draws it, measured by its own
+      // pixels: no guess about its bottom.
+      if (asset.shot !== undefined && shotThumbnails.has(thumbnailKey(scene.index, asset.shot))) continue;
       const image = await localImageOf(pick, scene.index).catch(() => null);
-      if (!image) continue;
-      // (Another use of a picture already cleaned: the same copy.)
-      const cleaned = deskTakenOut.get(image.fileId);
-      if (cleaned) images.set(asset.id, { ...image, path: cleaned });
-      if (bottomKinds.has(image.fileId)) continue;
+      if (!image || bottomKinds.has(image.fileId)) continue;
       const grid = gridFromDescription(asset.description) ?? undefined;
       const kind = await bottomCutKind(image.path, image.width, image.height, grid);
-      // A picture that draws its own desk under the person: that desk is taken out (frame by frame, hands kept) and the
-      // person is seated like one drawn without it — at the backdrop's desk's far edge, the real desk in front.
-      if (kind === "desk") {
-        const clean = await withoutDeskStrip(image.path, image.width, image.height, grid);
-        if (clean) {
-          images.set(asset.id, { ...image, path: clean.path });
-          bottomKinds.set(image.fileId, "body");
-          deskTakenOut.set(image.fileId, clean.path);
-          continue;
-        }
+      // RULE (2/12/2026, user: "không tự ý cắt xén ảnh, có thể gây lỗi ảnh"): the build never crops or erases a picture.
+      // A sprite that draws its own desk keeps it and is seated by that desk's strip; taking the strip out is the
+      // person's call in the image tools (step 2 / box of problems). The automatic strip removal read a bust's shirt,
+      // phone and cup as a desk and erased them (5/3: only the head was left and the fault was blamed on the picture).
+      if (kind === "desk")
         stripShares.set(image.fileId, await deskStripShare(image.path, image.width, image.height, grid));
-      }
       bottomKinds.set(image.fileId, kind);
     }
   }
-  if (deskTakenOut.size > 0)
-    diag({
-      ruleId: "AST_DESK_TAKEN_OUT",
-      severity: "info",
-      message: `Bỏ dải bàn vẽ kèm dưới người ở ${deskTakenOut.size} ảnh (từng khung, giữ tay): người ngồi ở mép xa của bàn nền, bàn nền ở trước, tay đặt trên bàn.`,
-      owner: "builder",
-      autoFixed: true,
-    });
   const isDesklessFile = (fileId: string) => {
     if (bottomKinds.get(fileId) === "body") return true;
     if (bottomKinds.get(fileId) === "desk") return false;
     const part = editOf(caller, fileId)?.note.match(/(?:^|\s)bỏ\s+(.+)$/)?.[1];
     return Boolean(part && isSurfacePart(part));
   };
-  const shotThumbnails = pickedThumbnails(caller, picks, inRange);
   reportBuild(42, "AI đặt vị trí các lớp");
   const placing = await layerBoxesFor(
     caller,
@@ -3000,6 +3077,32 @@ export async function buildImagePlan(
   for (const [id, seen] of placing.framing) {
     const tag = tagging.elements.get(id);
     if (tag && tag.framing !== "none" && tag.framing !== seen) tagging.elements.set(id, { ...tag, framing: seen });
+  }
+  /** The layer measured on its shot's scene thumbnail by its pixels (`shot-layout/drawing.ts`): laid exactly there. */
+  const drawingOf = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
+    placing.measured.get(`${sceneIndex}/${shotOrder}/${asset.id}`);
+  // RULE (2/12/2026, "ghép cảnh ảnh phải chính xác như ảnh mẫu"): an edit (the AI review's box or flip, a person's) never
+  // moves or mirrors a layer measured on its scene thumbnail — the thumbnail is the drawing. The edit is reported with both
+  // sets of numbers; a real fault there is the picture's or the thumbnail's (step 2: draw it again), not the layout's.
+  for (const [measuredKey, measure] of placing.measured) {
+    const [sceneIndex, shotOrder] = measuredKey.split("/").map(Number) as [number, number];
+    const key = measuredKey as `${number}/${number}/${string}`;
+    const edited = boxByEdit.get(key);
+    const flipped = flipByEdit.get(key);
+    if (edited) {
+      overruledEdits.set(key, edited);
+      boxByEdit.delete(key);
+    }
+    if (flipped !== undefined) flipByEdit.delete(key);
+    if (edited || (flipped !== undefined && flipped !== measure.flipped))
+      diag({
+        ruleId: "LAY_EDIT_OFF_DRAWING",
+        severity: "warning",
+        sceneIndex,
+        shotOrder,
+        message: `Lệnh sửa ${edited ? `đặt khung (${drawingBoxWords(edited)})` : ""}${edited && flipped !== undefined ? " và " : ""}${flipped !== undefined && flipped !== measure.flipped ? (flipped ? "lật ngang" : "bỏ lật") : ""} không áp: lớp đã đo trên ảnh cảnh mẫu (${drawingBoxWords(measure.box)}${measure.flipped ? ", lật" : ""}) — ảnh mẫu là bản vẽ. Nếu chỗ đó sai thì vẽ lại ảnh lớp hoặc ảnh cảnh mẫu ở bước 2.`,
+        owner: "asset",
+      });
   }
   /** The picture each line of words labels, as the layout AI said (asset ids). */
   /** Where each picture got its place, per shot (for the reviewer). */
@@ -3160,6 +3263,8 @@ export async function buildImagePlan(
             .filter((p) => p.startMs > 300 && p.endMs < voice.durationMs - 300)
             .map((p) => VOICE_LEAD_MS + p.endMs)
         : undefined;
+    /** The scene's held reaction kept after its words (`shared/hold-reaction.ts`), by order. */
+    let heldOrder: number | undefined;
     const shots = (() => {
       if (plannedShots.length < 2) return plannedShots;
       // Shots an edit (the AI's review, a person) left out; never all of them.
@@ -3201,11 +3306,13 @@ export async function buildImagePlan(
           signature: ownOf(shot),
           subject: shot.subject ?? "",
           shotSize: shot.shotSize,
+          hold: isHoldReaction(scene, offered, shot),
         })),
         voiceSpan,
         MIN_PICTURE_MS,
         scenePauses,
       );
+      heldOrder = trimmed.held;
       for (const d of trimmed.dropped) {
         diag({
           ruleId: "PACE_DROP_SHOT",
@@ -3273,6 +3380,8 @@ export async function buildImagePlan(
       label: string;
       meaning: SoundMeaning | null;
     }[] = [];
+    /** Sounds the shot plan asked for with no file picked, by shot: planned sounds of that shot (sound step picks them). */
+    const askedSounds = new Map<number, PlannedSound[]>();
     for (const asset of scene.requiredAssets) {
       if (asset.type === "audio") {
         const fileId = /\/api\/files\/([\w-]+)/.exec(
@@ -3292,6 +3401,31 @@ export async function buildImagePlan(
           });
           continue;
         }
+      }
+      // RULE (12/12/2026, giai đoạn 6 — V1 cảnh 4: "âm meme mặt tỉnh bơ" asked for as a picture-list sound, never
+      // picked, left 1.8 s silent): a sound the shot plan asked for that has no hand-picked file is not dropped — it
+      // becomes a planned sound of its shot, and the sound step picks it from the library by meaning (or reports the gap).
+      if (asset.type === "audio" && asset.shot && shotOrders.has(asset.shot)) {
+        const comic = /meme|hài|comedy/i.test(asset.description);
+        const list = askedSounds.get(asset.shot) ?? [];
+        list.push({
+          cue: "",
+          what: asset.description.slice(0, 200),
+          fn: comic ? "hài" : "phản ứng",
+          material: "",
+          size: "small",
+          emotion: comic ? "hài" : "trung tính",
+        });
+        askedSounds.set(asset.shot, list);
+        diag({
+          ruleId: "AUD_ASKED_SOUND",
+          severity: "info",
+          sceneIndex: scene.index,
+          shotOrder: asset.shot,
+          message: `Âm cảnh yêu cầu chưa chọn file — để bước âm thanh chọn từ thư viện theo nghĩa: ${asset.description.slice(0, 100)}`,
+          owner: "builder",
+        });
+        continue;
       }
       if (asset.type === "audio" || asset.type === "video") {
         warnings.push({
@@ -3387,19 +3521,37 @@ export async function buildImagePlan(
     );
     const weightMs = (shot: SceneShot) =>
       Math.max(plannedMs(shot), needOf.get(shot) ?? 0);
-    const needTotal = shots.reduce(
+    // RULE (2/12/2026, "nhịp giữ phản ứng"): the scene's held reaction plays after the words — the voice is shared by the
+    // shots before it, it holds HOLD_REACTION_MS of its own (the scene grows by that, the scenes after it move on), and the
+    // feeling's longer tail is not added on top (the hold is that room).
+    const heldShot =
+      heldOrder !== undefined && voiceFile && voice ? shots.find((s) => s.order === heldOrder) : undefined;
+    const voicedShots = heldShot ? shots.filter((s) => s !== heldShot) : shots;
+    const lastVoiced = voicedShots[voicedShots.length - 1];
+    const sceneTailMs = heldShot ? VOICE_TAIL_MS : tailMs;
+    if (heldShot)
+      diag({
+        ruleId: "PACE_HOLD_REACTION",
+        severity: "info",
+        sceneIndex: scene.index,
+        shotOrder: heldShot.order,
+        message: `Giữ nhịp phản ứng sau lời đọc: shot ${heldShot.order} (${(heldShot.subject ?? "").slice(0, 60)}) đứng ${(HOLD_REACTION_MS / 1000).toFixed(1).replace(".", ",")} s không lời — cảnh dài thêm chừng đó, các cảnh sau lùi theo.`,
+        owner: "builder",
+        autoFixed: true,
+      });
+    const needTotal = voicedShots.reduce(
       (sum, shot) => sum + (needOf.get(shot) ?? 0),
       0,
     );
     const holdMaxMs =
-      shots.length > 0 && soundHoldOf(shots[shots.length - 1]!) > 0
+      lastVoiced && soundHoldOf(lastVoiced) > 0
         ? SCENE_HOLD_SOUND_MAX_MS
         : SCENE_HOLD_MAX_MS;
     const voiceSpanMs =
       voiceFile && voice
-        ? VOICE_LEAD_MS + voice.durationMs + tailMs
+        ? VOICE_LEAD_MS + voice.durationMs + sceneTailMs
         : null;
-    if (voiceSpanMs !== null && tailMs !== VOICE_TAIL_MS) {
+    if (voiceSpanMs !== null && sceneTailMs !== VOICE_TAIL_MS) {
       diag({
         ruleId: "PACE_SCENE_HOLD",
         severity: "info",
@@ -3556,8 +3708,8 @@ export async function buildImagePlan(
     for (const shot of shots) {
       // A voiced scene shares what's left of the voice among the shots still to come
       // (a cut moved to a pause takes from or gives to them all — never just the last one).
-      const plannedLeft = shots
-        .slice(shots.indexOf(shot))
+      const plannedLeft = voicedShots
+        .slice(Math.max(0, voicedShots.indexOf(shot)))
         .reduce((sum, s) => sum + weightMs(s), 0);
       let durationMs =
         (voicedMs
@@ -3567,8 +3719,10 @@ export async function buildImagePlan(
                 Math.max(1, plannedLeft),
             )
           : Math.round(plannedMs(shot) * stretch)) + carryMs;
+      // The held reaction: its own time after the words.
+      if (shot === heldShot) durationMs = HOLD_REACTION_MS;
       // The last shot ends exactly where the voice (plus its breath) does.
-      if (voicedMs && shot === shots[shots.length - 1])
+      else if (voicedMs && shot === lastVoiced)
         durationMs = Math.max(1, sceneStart + voicedMs + inserted() - cursor);
       else if (
         voicedMs &&
@@ -3580,7 +3734,7 @@ export async function buildImagePlan(
         // RULE: a cut is aimed no sooner than a picture's minimum hold — a shot planned shorter (a 1 s insert)
         // reaches for the reader's pause after its sentence instead of cutting mid-sentence at 0.6 s.
         const plannedEnd = shotStart + Math.max(durationMs, MIN_HOLD_MS);
-        const left = shots.length - 1 - shots.indexOf(shot);
+        const left = voicedShots.length - 1 - voicedShots.indexOf(shot);
         // The end of a sentence (a long pause) beats a comma's breath a bit nearer: no cutting mid-sentence.
         const score = (c: { at: number; length: number }) =>
           Math.abs(c.at - plannedEnd) - SENTENCE_PAUSE_WEIGHT * c.length;
@@ -3771,10 +3925,10 @@ export async function buildImagePlan(
       // Every new picture holds long enough to be understood. When the voice would move on sooner,
       // its pause at this cut grows (the reader waits for the picture) — never a cut mid-phrase,
       // never by taking time from the pictures after it (they'd flash by instead).
-      const last = shot === shots[shots.length - 1];
+      const last = shot === shots[shots.length - 1] || shot === lastVoiced;
       // (As always: a picture with words, a diagram or people takes a little from the shots after.)
       if (readMs && durationMs < readMs && !last) {
-        const left = shots.length - 1 - shots.indexOf(shot);
+        const left = voicedShots.length - 1 - voicedShots.indexOf(shot);
         const room = voicedMs
           ? sceneStart + voicedMs + inserted() - cursor - left * MIN_SHOT_MS
           : Infinity;
@@ -3797,7 +3951,10 @@ export async function buildImagePlan(
                   : 0,
               beatShot ? BEAT_HOLD_MS : 0,
               soundHoldOf(shot),
+              actionHoldOf(own),
             );
+      // An action shot may wait a little longer for its gesture at the reader's pause.
+      const actionShot = actionHoldOf(own) > 0;
       // The items of this shot come on at their words: the reader's real pause just before each gets long enough for it.
       if (voicedMs && spokenAt) {
         const from = toVoice(cursor);
@@ -3871,7 +4028,7 @@ export async function buildImagePlan(
           }
         }
       }
-      if (durationMs < holdMs) {
+      if (durationMs < holdMs && shot !== heldShot) {
         const cutAt = toVoice(cursor) + durationMs;
         const pauseHere = innerPauses.find(
           (p) => cutAt >= p.startMs - 60 && cutAt <= p.endMs + 60,
@@ -3885,7 +4042,7 @@ export async function buildImagePlan(
             (pauseHere !== undefined &&
               pauseHere.endMs - pauseHere.startMs >= SENTENCE_PAUSE_MS);
           const ms = Math.min(
-            sentenceEnd ? MAX_SENTENCE_PAUSE_INSERT_MS : MAX_PAUSE_INSERT_MS,
+            (sentenceEnd ? MAX_SENTENCE_PAUSE_INSERT_MS : MAX_PAUSE_INSERT_MS) * (actionShot ? ACTION_PAUSE_GAIN : 1),
             holdMs - durationMs,
           );
           if (voicedMs) gaps.push({ at: cutAt, ms, tl: cursor + durationMs });
@@ -3901,6 +4058,15 @@ export async function buildImagePlan(
           });
         }
       }
+      if (actionShot && shot !== heldShot && durationMs < actionHoldOf(own) - ACTION_SHORT_SLACK_MS)
+        diag({
+          ruleId: "PACE_ACTION_SHORT",
+          severity: "warning",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: `Shot có động tác (sprite phát một lượt) chỉ ${(durationMs / 1000).toFixed(1)} s, cần ~${(actionHoldOf(own) / 1000).toFixed(1)} s để động tác diễn hết và dừng một nhịp — lời của shot quá ngắn và không có chỗ ngắt để giữ hình: gộp với câu kề bên, hoặc để shot mang trọn một câu.`,
+          owner: "scene-prompt",
+        });
       if (shot.order === heroShot) {
         lastHeroAt = cursor;
         if (heroEffectRef) {
@@ -3963,11 +4129,24 @@ export async function buildImagePlan(
           );
         }
       }
+      // RULE (2/12/2026, "nhịp giữ phản ứng"): the held reaction is never bare — no words there, so it carries a sound:
+      // its own planned ones (landing on its start, the words they answer were said before it), else a reaction sound by
+      // meaning: a meme of the right shade in a comedy, the small real sound of what is seen in other genres (the library
+      // lacking one is reported by the sound step, AUD_LIBRARY_GAP — never left silent).
+      const asked = askedSounds.get(shot.order) ?? [];
+      const shotSounds: PlannedSound[] =
+        shot === heldShot && recipe.sfx.enabled && !shot.sounds?.length && !asked.length
+          ? [
+              video.videoGenre === "comedy"
+                ? { cue: "", what: `phản ứng sau câu đùa: ${(shot.subject ?? "").slice(0, 120)}`, fn: "hài", material: "", size: "small", emotion: "hài" }
+                : { cue: "", what: `âm nhỏ của việc đang thấy: ${(shot.subject ?? "").slice(0, 120)}`, fn: "phản ứng", material: "", size: "small", emotion: "trung tính" },
+            ]
+          : [...(shot.sounds ?? []), ...asked];
       // The planned sounds of this shot: each on its words in the shot (a comic accent just after the words
       // it closes), else at the shot's start.
-      if (planned && recipe.sfx.enabled && shot.sounds?.length) {
+      if ((planned || shot === heldShot || asked.length > 0) && recipe.sfx.enabled && shotSounds.length) {
         const from = toVoice(cursor);
-        for (const sound of shot.sounds) {
+        for (const sound of shotSounds) {
           // A comic accent (and, in a comedy video, every reaction's meme) lands after its words.
           const comic =
             comicPlanned(sound) ||
@@ -4017,6 +4196,17 @@ export async function buildImagePlan(
             priority: sound.size === "big" ? 3 : 2,
             planned: sound,
           };
+          // (The held reaction's sound lands a beat into the face — never a hole of 1.5 s on either side of it.)
+          if (shot === heldShot && sound === shotSounds[0]) {
+            event.atMs = cursor + HOLD_SOUND_AT_MS;
+            event.mustSound = true;
+            sfxEvents.push(event);
+            continue;
+          }
+          // RULE (12/12/2026, giai đoạn 7 — V1 s4/6: the planned reaction shot the voice had room for played as a plain
+          // shot, and its meme was thinned by the meme gap after the bleep 1.5 s before — a 2 s silent face): the scene's
+          // reaction shot carries its sound whether or not it is held after the words — never thinned.
+          if (sound === shotSounds[0] && isHoldReaction(scene, shots, shot)) event.mustSound = true;
           sfxEvents.push(event);
           if (at !== null)
             settle.push(
@@ -4339,6 +4529,10 @@ export async function buildImagePlan(
       const shotPeople = new Set<Media>();
       /** A person breathes, anchored at their feet (a bust: at the frame's bottom). */
       const personKnots = (base: ClipTransform, media: Media, id: string) => {
+        // RULE (12/12/2026, the user: "rung lắc", "nhân vật trôi so với nền"): a person drawn in several frames already
+        // moves by its drawing; the breathing scale + sway on top slid the whole figure against a still background
+        // (16 px across, 1.8% size in s3/1) and made it jump at a cut on the same background. Only a still breathes.
+        if (media.paths.length > 1) return knots;
         const e = halfExtents(base, media, canvas);
         const anchor = { x: base.x, y: media.cutBottom ? 1 : base.y + e.hh };
         let phase = 0;
@@ -4448,7 +4642,7 @@ export async function buildImagePlan(
           frameMs,
           loop === "loop",
           person ? speakingAt : undefined,
-          person && loop !== "loop",
+          person && loop !== "loop" ? tailFrames(media.paths.length, media.motion?.frameShape) : [],
         ).forEach((slot, k) => {
           // A frame with no time on screen (a sprite cut off by a shorter shot): CapCut would still show it, past the cut.
           if (slot.to - slot.from < MIN_CLIP_MS) return;
@@ -4911,7 +5105,73 @@ export async function buildImagePlan(
       const grounded: boolean[] = [];
       /** Text already shown in an earlier shot of the scene: same place and size, no second entrance. */
       const held: boolean[] = [];
+      /** Where the scene thumbnail puts each picture of the shot (measured, else read off it), before any growing. */
+      const shotOriginalBoxes = new Map<string, AssetBox>();
       for (const { asset, media } of cutouts) {
+        if (media.text) continue;
+        const b = drawingOf(scene.index, shot.order, asset)?.box ?? (placing.fromThumbnail.has(asset.id) ? placing.boxes.get(asset.id) : undefined);
+        if (b && isCharacter(asset)) shotOriginalBoxes.set(asset.id, { ...b });
+      }
+      for (const { asset, media } of cutouts) {
+        // RULE (2/12/2026, "ghép cảnh ảnh phải chính xác như ảnh mẫu"): a picture measured on the shot's scene thumbnail is
+        // laid at exactly its measurement — place, size (its first frame's drawing on the drawing's box) — with nothing
+        // from the rules of this step (floors, edges, sprite growth, seating, carrying the shot before's place) on top.
+        const drawn = media.text ? undefined : drawingOf(scene.index, shot.order, asset);
+        // Not measured, but the layout AI read its box off the same thumbnail (and no edit boxed it): that box is the
+        // drawing's box too ("ôm sát hình đó trong ảnh mẫu"), laid the same way — not through the plan's estimates (2/12/2026,
+        // s4/3: the three girls' heads landed 12% higher than the thumbnail, their box taken as the sprite cell's).
+        const readOff =
+          drawn || media.text || !placing.fromThumbnail.has(asset.id) || boxByEdit.has(`${scene.index}/${shot.order}/${asset.id}`)
+            ? undefined
+            : placing.boxes.get(asset.id);
+        if (drawn || readOff) {
+          // RULE (2/12/2026, s2/3, s3/2, s4/1: a sprite cut at the chest/thigh laid at the thumbnail's head size ended 3–17%
+          // above the bottom edge, a strip of stage under a flat cut — the thumbnail draws the body on to the edge): a
+          // person cut flat at the bottom whose cut lands above the bottom edge grows about its top until the cut is on the
+          // edge (×1.2 at most; more is the picture's fault, left as it is and reported by the stub/floating checks).
+          const box = drawn?.box ?? readOff!;
+          const bottom = box.top + box.height;
+          if ((isCharacter(asset) || isLimbDescription(asset.description)) && (media.cutBottom || media.cut?.bottom) && bottom > 0.75 && bottom < 0.995) {
+            // (2/12/2026, s4/1: three people each grown ×1.1–1.2 closed the thumbnail's gaps — the bride's hand in the
+            // bridesmaid's hair.) It grows only as far as it keeps its gap to the people beside it (2% at least, or the
+            // thumbnail's own when smaller); what the cut still lacks is made up by lowering it (10% at most).
+            const CLEAR = 0.02;
+            let side = Infinity;
+            for (const [otherId, other] of shotOriginalBoxes) {
+              if (otherId === asset.id || other.top > box.top + box.height || box.top > other.top + other.height) continue;
+              const gap = other.left >= box.left + box.width / 2 ? other.left - (box.left + box.width) : box.left - (other.left + other.width);
+              side = Math.min(side, Math.max(0, gap - Math.min(CLEAR, Math.max(0, gap))));
+            }
+            const k = Math.max(1, Math.min(1.2, (1 - box.top) / box.height, 1 + (2 * side) / box.width));
+            const lowered = Math.min(0.1, Math.max(0, 1 - (box.top + box.height * k)));
+            const grown = { left: box.left + (box.width * (1 - k)) / 2, top: box.top + lowered, width: box.width * k, height: box.height * k };
+            if (drawn) drawn.box = grown;
+            else placing.boxes.set(asset.id, grown);
+            if (k > 1.005 || lowered > 0.005)
+              fixedHere(
+                "LAY_BUST_ON_EDGE",
+                `${asset.description.slice(0, 40)}: đường cắt ở ${Math.round(bottom * 100)}% khung — ${k > 1.005 ? `phóng ×${k.toFixed(2)} quanh đỉnh đầu` : ""}${k > 1.005 && lowered > 0.005 ? ", " : ""}${lowered > 0.005 ? `hạ ${Math.round(lowered * 100)}%` : ""} cho chạm mép dưới như ảnh cảnh mẫu (giữ khoảng cách với người bên cạnh).`,
+              );
+          }
+          const exact = drawn
+            ? transformForBox(pictureBoxFromDrawing(drawn.box, media.drawings?.[drawn.frame], drawn.flipped), media, canvas)
+            : transformForBox(pictureBoxFromDrawing(placing.boxes.get(asset.id)!, media.drawings?.[0], false), media, canvas);
+          const before = laidBases.get(asset.id);
+          placedBases.push(exact);
+          pinned.push(true);
+          grounded.push(false);
+          // Carried on from the shot before at the same place: no second entrance.
+          held.push(
+            Boolean(
+              (carried || continuedIds.has(asset.id)) &&
+                before &&
+                Math.abs(before.x - exact.x) < 0.005 &&
+                Math.abs(before.y - exact.y) < 0.005 &&
+                Math.abs(before.scale - exact.scale) < 0.005 * exact.scale,
+            ),
+          );
+          continue;
+        }
         const words =
           asset.type === "graphic"
             ? asset.text
@@ -5089,7 +5349,12 @@ export async function buildImagePlan(
         const comesFromEdge = Boolean(
           namedEdges && (namedEdges.top || namedEdges.bottom || namedEdges.left || namedEdges.right),
         );
+        // A locked box (an edit's, or one located in the scene thumbnail) is never moved to an edge: the thumbnail is the
+        // target (2/12/2026, "Nếu - Thì" s5/1: a hand "vào từ mép dưới-trái" was pulled to the left edge, off the
+        // thumbnail's centred hand, and every review fix was undone). It is reported for its owner instead, below.
+        const lockedBox = Boolean(planBox) && pinnedLayer(scene.index, shot.order, asset);
         const limbCut =
+          !lockedBox &&
           asset.layer === "cutout" && (isLimbDescription(asset.description) || comesFromEdge)
             ? (() => {
                 const named = namedEntryEdges(
@@ -5126,6 +5391,24 @@ export async function buildImagePlan(
             owner: "builder",
             autoFixed: true,
           });
+        }
+        if (lockedBox && planBox && asset.layer === "cutout" && isLimbDescription(asset.description)) {
+          const cut = media.cut;
+          const floating =
+            (cut?.bottom && !boxTouches.bottom) ||
+            (cut?.left && !boxTouches.left) ||
+            (cut?.right && !boxTouches.right) ||
+            (cut?.top && !boxTouches.top);
+          if (floating)
+            diag({
+              ruleId: "LAY_LIMB_ON_EDGE",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Tay/cánh tay bị cắt ở mép ảnh nhưng khung đã khoá (theo ảnh cảnh mẫu hoặc lệnh sửa) không chạm mép đó — giữ đúng khung, không dời; nếu đầu cắt lơ lửng thì vẽ lại tay cho khớp ảnh cảnh mẫu: ${asset.description.slice(0, 50)}`,
+              owner: "asset",
+              autoFixed: false,
+            });
         }
         // On the frame's bottom edge: a picture cut at its bottom whose box reaches the edge, or any picture the plan
         // put on the edge (V3 20/11: POV hands with a phone, drawn with a margin under the sleeves, stopped 3% short of
@@ -5678,9 +5961,13 @@ export async function buildImagePlan(
         subject: { x: number; y: number };
         piece: { x: number; y: number };
       } | null = null;
-      {
+      // RULE (12/12/2026, V1 s3/2, the user: "cảnh này dựng sai hoàn toàn so với thumbnail"): a shot with a scene
+      // thumbnail is laid as the thumbnail draws it — no piece lined up on a disc (the waves were grown ×1.8 → ×4.7 and
+      // pushed off the frame) and no story camera panning to it (the backdrop slid until its edge showed).
+      if (!shotThumbnails.has(thumbnailKey(scene.index, shot.order))) {
         for (const [j, c] of cutouts.entries()) {
           if (
+            pinnedLayer(scene.index, shot.order, c.asset) ||
             c.media.paths.length < 2 ||
             !flag(c.asset, "emerges", () => EMERGES.test(c.asset.description))
           )
@@ -6383,12 +6670,20 @@ export async function buildImagePlan(
           !target && loop !== "loop" && media.paths.length > 1
             ? lastFrameQuote(asset.description)
             : null;
-        const said = target || quote ? speechText(narration).split(" ") : [];
+        // …and a person's one-off action the voice names ("ném", "vung", "giơ") plays on that word (2/12/2026, s4/1: the
+        // bride threw the bouquet at the cut and stood with her arm out while "Bó hoa cưới được ném ra" was still read).
+        const actionWord =
+          !target && !quote && loop === "once" && media.paths.length > 1 && isCharacter(asset)
+            ? actionVerbSaid(asset.description, narration)
+            : null;
+        const said = target || quote || actionWord ? speechText(narration).split(" ") : [];
         const k = target
           ? said.indexOf(speechText(target))
           : quote
             ? quoteSaidIndex(said, quote)
-            : -1;
+            : actionWord
+              ? said.indexOf(speechText(actionWord))
+              : -1;
         const revealAt =
           k >= 0 ? saidAt(said.slice(k, k + 2).join(" "), start) : null;
         const playFrom =
@@ -6397,7 +6692,9 @@ export async function buildImagePlan(
                 start + 300,
                 revealAt - recipe.sprite.frameMs * media.paths.length,
               )
-            : revealAt;
+            : revealAt !== null && actionWord
+              ? Math.max(start + 300, revealAt - recipe.sprite.frameMs * 2)
+              : revealAt;
         if (
           revealAt !== null &&
           playFrom !== null &&
@@ -6435,7 +6732,9 @@ export async function buildImagePlan(
             "TIM_REVEAL_ANCHORED",
             quote
               ? `Khung cuối (chữ "${quote.slice(0, 40)}") hiện đúng lúc lời đọc "${said.slice(k, k + 2).join(" ")}", không lộ trước: ${asset.description.slice(0, 50)}`
-              : `Giữ khung đầu tới khi lời nói "${said.slice(k, k + 2).join(" ")}": ${asset.description.slice(0, 50)}`,
+              : actionWord
+                ? `Động tác "${actionWord}" chạy đúng lúc lời đọc nói tới nó: ${asset.description.slice(0, 50)}`
+                : `Giữ khung đầu tới khi lời nói "${said.slice(k, k + 2).join(" ")}": ${asset.description.slice(0, 50)}`,
           );
         } else {
           pushLayer(
@@ -6985,6 +7284,9 @@ export async function buildImagePlan(
         // (Laid out by numbers — Claude's box or a house rule's — the person keeps their size: what's pinned to them,
         // a blush on the face, stays on them.)
         if (shotBoxes.get(asset.id) ?? screenBox(asset)) return;
+        // (Nor a locked one — measured on the scene thumbnail, or boxed by an edit: 2/12/2026, s1/1's hand under the
+        // hook words was shrunk 4% after it had been laid exactly where the thumbnail draws it.)
+        if (pinnedLayer(scene.index, shot.order, asset)) return;
         const p = halfExtents(layer.base, media, canvas);
         const bottom = layer.base.y + p.hh;
         let limit = -Infinity;
@@ -7178,6 +7480,9 @@ export async function buildImagePlan(
         const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
         const first = layer?.clips[0]?.clip;
         if (!first || !isCharacter(asset)) return;
+        // Measured on the scene thumbnail: the thumbnail draws it past that edge (2/12/2026, s5/3: the fan's bun cut by
+        // the top edge as in the thumbnail stopped the handover as "GEO_FACE_CLIPPED").
+        if (drawingOf(scene.index, shot.order, asset)) return;
         // A figure walking in starts beyond the edge by design.
         if (walkers.has(i)) {
           for (const { clip } of layer!.clips) clip.walking = true;
@@ -7243,7 +7548,8 @@ export async function buildImagePlan(
               person: isCharacter(asset) && !isGroup(asset),
               x: layer!.base.x,
               editFlip: flipByEdit.get(`${scene.index}/${shot.order}/${asset.id}`),
-              mirrored: placing.mirrored.has(asset.id),
+              mirrored: drawingOf(scene.index, shot.order, asset)?.flipped ?? placing.mirrored.has(asset.id),
+              measured: Boolean(drawingOf(scene.index, shot.order, asset)),
               thumbnailFacing: placing.facing.get(asset.id),
               // The legs' lean; when it is unclear (a three-quarter pose), the lean, then the way the tagging AI saw it.
               measure: async () => (await legsFacingOf(media)) || (await facingOf(media, 0.55)) || fromTag,
@@ -7279,7 +7585,8 @@ export async function buildImagePlan(
       {
         const off: string[] = [];
         cutouts.forEach(({ asset, media }, i) => {
-          if (media.text || !placing.fromThumbnail.has(asset.id)) return;
+          // (A layer measured on the thumbnail is checked to the drawing's numbers at the shot's end: LAY_OFF_DRAWING.)
+          if (media.text || !placing.fromThumbnail.has(asset.id) || drawingOf(scene.index, shot.order, asset)) return;
           const target = placing.boxes.get(asset.id);
           const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
           if (!target || !layer) return;
@@ -7289,9 +7596,27 @@ export async function buildImagePlan(
           const size = Math.max(e.hw / Math.max(0.01, target.width), e.hh / Math.max(0.01, target.height));
           if (Math.max(dx, dy) > THUMBNAIL_OFF_SHARE || size < 1 - THUMBNAIL_SIZE_SHARE || size > 1 + THUMBNAIL_SIZE_SHARE)
             off.push(
-              `${asset.description.slice(0, 40)} (lệch ${Math.round(Math.max(dx, dy) * 100)}% khung, cỡ ×${size.toFixed(2)})`,
+              `${asset.description.slice(0, 40)} (lệch ${Math.round(Math.max(dx, dy) * 100)}% khung, cỡ ×${size.toFixed(2)}${
+                placing.unmeasured.has(`${scene.index}/${shot.order}/${asset.id}`)
+                  ? ` — chưa đo được trên ảnh mẫu: ${placing.unmeasured.get(`${scene.index}/${shot.order}/${asset.id}`)}`
+                  : ""
+              })`,
             );
         });
+        // Pictures of this thumbnail shot that could not be measured on it: laid by the AI's eye, not the drawing's numbers.
+        const notMeasured = cutouts.flatMap(({ asset, media }) => {
+          const why = media.text ? undefined : placing.unmeasured.get(`${scene.index}/${shot.order}/${asset.id}`);
+          return why ? [`${asset.description.slice(0, 40)}: ${why}`] : [];
+        });
+        if (notMeasured.length)
+          diag({
+            ruleId: "LAY_NOT_MEASURED",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Lớp chưa đo được trên ảnh cảnh mẫu (đặt theo mắt AI, không theo số đo): ${notMeasured.join("; ")} — vẽ lại ảnh lớp cho giống trong ảnh mẫu (hoặc ảnh mẫu cho giống ảnh lớp) ở bước 2.`,
+            owner: "asset",
+          });
         if (off.length)
           diag({
             ruleId: "LAY_OFF_THUMBNAIL",
@@ -7387,6 +7712,47 @@ export async function buildImagePlan(
         boxNow,
         labelHostOf: (id) => labelHosts.get(id),
       });
+      // RULE (12/12/2026, V1 s4/6, the user: "chân không có bóng nhìn như dán vào bg"): a whole figure standing with its
+      // feet in the frame gets a soft contact shadow on the floor under its feet — a dark ellipse ~60% of its width, just
+      // under the person's layer, moving with the camera like it. Not a bust (cut by the frame), a person behind a desk, a
+      // figure walking in or out, or one whose feet are off the frame.
+      {
+        const shadow = await contactShadow();
+        for (const [i, { asset, media }] of cutouts.entries()) {
+          if (media.text || !isCharacter(asset) || media.cutBottom) continue;
+          const layerId = `s${scene.index}-${shot.order}-c${i + 1}`;
+          const layer = shotLayers.get(layerId);
+          if (!layer || layer.clips.length === 0 || layer.clips.some(({ clip }) => clip.walking)) continue;
+          if (placing.rests.get(asset.id)?.behind) continue;
+          const tag = tagOf(asset);
+          if (tag ? tag.framing !== "full" : isBustAsset(asset)) continue;
+          const e = halfExtents(layer.base, media, canvas);
+          const feet = layer.base.y + e.hh;
+          if (feet > SHADOW_FEET_MAX || feet < -0.6 || e.hh < SHADOW_MIN_HH) continue;
+          const wantHw = Math.min(0.5, e.hw * SHADOW_WIDTH);
+          const unit = halfExtents({ ...IDENTITY_TRANSFORM, scale: 1 }, shadow, canvas);
+          const scale = wantHw / unit.hw;
+          const own = halfExtents({ ...IDENTITY_TRANSFORM, scale }, shadow, canvas);
+          // Its middle a little above the lowest drawn row: the soles sit in it.
+          const base = { ...IDENTITY_TRANSFORM, x: layer.base.x, y: feet - own.hh * 0.3, scale };
+          const from = Math.min(...layer.clips.map((c) => c.from));
+          const to = Math.max(...layer.clips.map((c) => c.to));
+          const first = layer.clips.find((c) => c.first)?.clip ?? layer.clips[0]!.clip;
+          visual.push({
+            id: `${layerId}-shadow`,
+            mediaId: mediaFor(shadow.path, shadow, false),
+            role: "cutout",
+            layer: first.layer - 0.3,
+            fit: "contain",
+            startMs: cursor + from,
+            durationMs: to - from,
+            // (It comes on with its person: the same fade, no pop of its own.)
+            ...animateLayer(knots, base, from, to, layer.intro && !layer.capcutIntro && layer.intro.kind !== "walk" ? layer.intro : undefined),
+            origin: { sceneIndex: scene.index, shotOrder: shot.order },
+          });
+          fixedHere("VIS_CONTACT_SHADOW", `Bóng đổ dưới chân người đứng: ${asset.description.slice(0, 40)}`);
+        }
+      }
       // The person sitting behind a desk of the backdrop is cut ON the desk's edge: its FAR edge when the sprite has no desk
       // of its own (the strip was erased), its NEAR edge when it draws one. Checked against what the AI read off the picture
       // (V4 s12/1, s15/3, s17/1, 27/11/2026: the torso ran over the desk top to the frame's bottom). A presenter with no such
@@ -7587,6 +7953,21 @@ export async function buildImagePlan(
             owner: "asset",
           });
       }
+      // RULE (12/12/2026, V1 s3/2): a cut-out picture whose background is a drawn checkerboard (fake transparency) lays a
+      // grey-and-white block over the scene — a fault of the picture, reported for step 2 (draw it again on one flat
+      // colour, or take the background out with the image tools).
+      for (const { asset, media } of cutouts) {
+        if (media.text || asset.layer !== "cutout" || !media.paths[0]) continue;
+        if (!(await checkerboardBackground(media.paths[0], media.width, media.height).catch(() => false))) continue;
+        diag({
+          ruleId: "AST_FAKE_TRANSPARENCY",
+          severity: "error",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: `Ảnh "${asset.description.slice(0, 50)}" có nền bàn cờ vẽ giả (không trong suốt thật) — hiện thành một khối ô xám trên cảnh. Tạo lại trên nền một màu trơn, hoặc dùng "Xoá nền" trong công cụ ảnh.`,
+          owner: "asset",
+        });
+      }
       // A hand or arm cut at the wrist/sleeve must keep its cut on the frame's edge through the whole shot: a cut
       // edge in the open reads as a hand floating in the air (V4 s22/2, s23/1, 27/11/2026 — not seen by the AI review).
       cutouts.forEach(({ asset, media }, i) => {
@@ -7615,15 +7996,21 @@ export async function buildImagePlan(
             if (cut[side] && gap[side] > 0.03) floating.add(side);
         }
         if (floating.size === 0) return;
+        // A pinned layer (measured on the scene thumbnail, or an edit's box) is where the drawing put it: a floating
+        // cut there is the picture's fault (the hand drawn shorter than in the thumbnail) — step 2 redraws it; it
+        // is not an edit error blocking handover (2/12/2026: s2/2, s3/1, s5/1).
+        const pinned = pinnedLayer(scene.index, shot.order, asset);
         diag({
           ruleId: "LAY_STUB_FLOATING",
-          severity: "error",
+          severity: pinned ? "warning" : "error",
           sceneIndex: scene.index,
           shotOrder: shot.order,
           layerIds: [first.id],
           atMs: first.startMs,
-          message: `Tay/cánh tay cụt lơ lửng: mép cắt (${[...floating].join(", ")}) không chạm mép khung — ${asset.description.slice(0, 50)}`,
-          owner: "builder",
+          message: pinned
+            ? `Tay/cánh tay cụt lơ lửng: mép cắt (${[...floating].join(", ")}) không chạm mép khung ở chỗ ảnh cảnh mẫu đặt — vẽ lại ảnh tay cho cổ tay/ống tay ra tới mép như ảnh mẫu: ${asset.description.slice(0, 50)}`
+            : `Tay/cánh tay cụt lơ lửng: mép cắt (${[...floating].join(", ")}) không chạm mép khung — ${asset.description.slice(0, 50)}`,
+          owner: pinned ? "asset" : "builder",
         });
       });
       // A face cropped in half by a close-up (cut at a side edge): a medium shot with a gentle push-in reads better.
@@ -7795,7 +8182,23 @@ export async function buildImagePlan(
 
       // Where each picture of the shot finally stands (after every pass above), for the check of what a review or a person
       // boxed: the drawing's own box, camera at rest — not a clip's start transform, which a push-in and an entrance move.
-      for (const layer of shotLayers.values()) {
+      // (A layer measured on the scene thumbnail: its first frame's drawing — what was measured — for the check below.)
+      const measuredLaid = new Map<string, { laid: AssetBox; flipped: boolean }>();
+      for (const [key, layer] of shotLayers) {
+        const at = /-c(\d+)$/.exec(key);
+        const owner = at ? cutouts[Number(at[1]) - 1] : undefined;
+        const drawn = owner && !owner.media.text ? drawingOf(scene.index, shot.order, owner.asset) : undefined;
+        if (!owner || !drawn) continue;
+        const flipped = layer.clips[0]?.clip.flip?.horizontal === true;
+        const laid = drawingBoxIn(boxOfTransform(layer.base, layer.media, canvas), layer.media.drawings?.[drawn.frame], flipped);
+        measuredLaid.set(owner.asset.id, { laid, flipped });
+        const round3 = (v: number) => Math.round(v * 1000) / 1000;
+        const box: [number, number, number, number] = [round3(laid.left), round3(laid.top), round3(laid.width), round3(laid.height)];
+        for (const { clip } of layer.clips) if (clip.origin) clip.origin = { ...clip.origin, laid: box };
+      }
+      for (const [key, layer] of shotLayers.entries()) {
+        const at = /-c(\d+)$/.exec(key);
+        if (at && measuredLaid.has(cutouts[Number(at[1]) - 1]?.asset.id ?? "")) continue;
         const e = halfExtents(layer.base, layer.media, canvas);
         const grow = spriteBoxGrow(layer.media.subjectShare);
         // The frame sits on its bottom edge and grows about its centre line: shrink the same way to get the drawing's box.
@@ -7852,7 +8255,40 @@ export async function buildImagePlan(
           ),
         ];
         const aiRules = placing.ruleRefs.get(asset.id);
-        layoutTrace.push({ layerId, source: decidedBox(scene.index, shot.order, asset).source, moves, ...(aiRules ? { aiRules } : {}) });
+        const drawn = drawingOf(scene.index, shot.order, asset);
+        const laidNow = measuredLaid.get(asset.id);
+        const off = drawn && laidNow ? offDrawing(laidNow.laid, drawn.box) : undefined;
+        const r4 = (b: AssetBox): AssetBox => ({
+          left: Math.round(b.left * 10000) / 10000,
+          top: Math.round(b.top * 10000) / 10000,
+          width: Math.round(b.width * 10000) / 10000,
+          height: Math.round(b.height * 10000) / 10000,
+        });
+        layoutTrace.push({
+          layerId,
+          source: decidedBox(scene.index, shot.order, asset).source,
+          moves,
+          ...(aiRules ? { aiRules } : {}),
+          ...(drawn && laidNow
+            ? { drawing: { box: drawn.box, flipped: drawn.flipped, score: drawn.score }, laid: r4(laidNow.laid), laidFlipped: laidNow.flipped, offBy: Math.round(off! * 10000) / 10000 }
+            : {}),
+          ...(placing.unmeasured.has(`${scene.index}/${shot.order}/${asset.id}`)
+            ? { notMeasured: placing.unmeasured.get(`${scene.index}/${shot.order}/${asset.id}`)! }
+            : {}),
+        });
+        // CHECK (2/12/2026, "ghép cảnh ảnh phải chính xác như ảnh mẫu"): a layer measured on the scene thumbnail ends at its
+        // measurement (any edge within DRAWING_TOLERANCE of the frame) and mirrored as drawn. Off it, a builder rule moved a
+        // locked layer — an error that stops the handover (`quality-score.ts`), with the numbers and the rules that did it.
+        if (drawn && laidNow && (off! > DRAWING_TOLERANCE || laidNow.flipped !== drawn.flipped))
+          diag({
+            ruleId: "LAY_OFF_DRAWING",
+            severity: "error",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Lớp lệch bản vẽ (ảnh cảnh mẫu) ${Math.round(off! * 1000) / 10}%${laidNow.flipped !== drawn.flipped ? ", sai hướng lật" : ""}: ${asset.description.slice(0, 40)} — đo trên ảnh mẫu ${drawingBoxWords(drawn.box)}, bản dựng ${drawingBoxWords(laidNow.laid)}${moves.length ? `; luật đã dời: ${moves.join(" → ")}` : ""}.`,
+            owner: "builder",
+            autoFixed: false,
+          });
       }
       // (A regression run can ask for the whole ledger of every shot.)
       if (process.env.SUNBEE_LEDGER_DUMP === "1" && ledger.entries().length)

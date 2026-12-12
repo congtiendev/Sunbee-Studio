@@ -3,7 +3,9 @@
  * mirrored pictures in three places, each with its own order of what to believe; an edit's flip was read for seated
  * people only, a thumbnail's facing could be overridden by the pair rule. Here one decision per picture, by precedence:
  *
- *   1. an edit (`layer.flip` of the AI review or a person) — always wins;
+ *   0. the drawing: the picture measured on the scene thumbnail by its pixels (`measured`, 2/12/2026) — mirrored exactly
+ *      as it is drawn there, mirrored or not; nothing below, not even an edit, turns it (the build drops such edits);
+ *   1. an edit (`layer.flip` of the AI review or a person);
  *   2. the scene thumbnail, found by its pixels mirrored (`placing.mirrored`) — the surest reading there is;
  *   3. the scene thumbnail's facing (`placing.facing`, left/right): mirrored when the picture is measured facing the other way;
  *   4. the pair rule: of two people in one shot, one facing away from the other is mirrored.
@@ -26,6 +28,8 @@ export interface FacingInput {
   editFlip?: boolean;
   /** Found mirrored in the shot's scene thumbnail by its pixels. */
   mirrored: boolean;
+  /** Measured on the shot's scene thumbnail by its pixels (`mirrored` is then the whole answer: true or false). */
+  measured?: boolean;
   /** Which way the scene thumbnail shows it facing. */
   thumbnailFacing?: "left" | "right" | "camera";
   /** Which way the picture itself faces: its legs, then its lean, then the tagging AI's word (0: unclear). */
@@ -52,6 +56,14 @@ export async function decideFacing(inputs: FacingInput[]): Promise<FacingDecisio
   const out: FacingDecision[] = [];
   for (const input of inputs) {
     const base = { assetId: input.assetId, pictureFault: false };
+    if (input.measured) {
+      out.push(
+        input.mirrored
+          ? { ...base, flip: true, source: "thumbnail-pixels", rule: "LAY_FACING_FROM_THUMBNAIL", pictureFault: true }
+          : { ...base, flip: false, source: "thumbnail-pixels" },
+      );
+      continue;
+    }
     if (input.editFlip !== undefined) {
       out.push({ ...base, flip: input.editFlip, source: "edit" });
       continue;

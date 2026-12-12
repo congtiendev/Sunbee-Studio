@@ -66,6 +66,16 @@ export interface PlanShotsOutput {
   }[];
 }
 
+/**
+ * A planned shot, plus `holdReaction` (2/12/2026): the scene's last shot that HOLDS the reaction after a punchline/shock —
+ * played after the words, not counted in the shots the voice carries, kept by the builder (`shared/hold-reaction.ts`).
+ */
+const PLANNED_SHOT_SCHEMA = {
+  ...SCENE_SHOT_SCHEMA,
+  properties: { ...SCENE_SHOT_SCHEMA.properties, holdReaction: { type: "boolean" } },
+  required: [...SCENE_SHOT_SCHEMA.required, "holdReaction"],
+} as const;
+
 const SCHEMA = {
   type: "object",
   properties: {
@@ -75,7 +85,7 @@ const SCHEMA = {
         type: "object",
         properties: {
           index: { type: "integer" },
-          shots: { type: "array", items: SCENE_SHOT_SCHEMA },
+          shots: { type: "array", items: PLANNED_SHOT_SCHEMA },
           requiredAssets: { type: "array", items: REQUIRED_ASSET_ITEM_SCHEMA },
         },
         required: ["index", "shots", "requiredAssets"],
@@ -99,6 +109,7 @@ const DEFAULT_SYSTEM_PROMPT =
   '- DÙNG LẠI ĐỂ ĐỠ LƯỢT TẠO ẢNH: "BẢNG DÙNG CHUNG" (nếu có) ghi nơi nào/góc nào/sprite nào dùng chung cho cảnh nào. MỖI GÓC MÁY LÀ MỘT ẢNH NỀN RIÊNG: mô tả nền = mô tả nơi (nguyên văn, chỉ phần cố định) + TRẠNG THÁI của shot (đồ vật đang ở đâu, người vẽ sẵn hay không — đúng với các lớp ghép đè và với shot trước/sau) + ", góc máy: <góc>" (nguyên văn tên góc trong bảng). "ẢNH ĐÃ CÓ" là ảnh đã lên ở cảnh khác: cùng nơi, cùng góc, cùng trạng thái thì chép NGUYÊN VĂN mô tả để dùng chung một ảnh; khác trạng thái thì không chép trạng thái cũ. KHÔNG lạm dụng: không dùng một ảnh cho hai shot liền nhau; một góc của một nơi không quá 3–4 cảnh liền; một sprite tối đa ~4 lần cả video; cảnh mở đầu, cao trào, câu chốt có hình riêng.\n' +
   '- `source`: nền/bối cảnh chung chung → "stock" CHỈ khi phong cách hình là ảnh thật/tả thực, còn lại "generate"; mọi cutout nhân vật/vật phẩm → "generate"; ảnh thật theo quy tắc ẢNH THẬT.\n' +
   '- MỌI ảnh có `shot` và `placement` theo đúng góc máy của shot đó; âm thanh/video: layer "none", shot = 0. Dùng ĐÚNG tên nhân vật/vật phẩm như danh sách đã cho. Các cảnh được cho là LIỀN NHAU (và nối với cảnh ngay trước nếu có): lên shot cho nối mạch.\n' +
+  "- NHỊP GIỮ PHẢN ỨNG: sau câu chốt/câu đùa/cú sốc, shot CUỐI cảnh có thể là phản ứng GIỮ 2–2,5 giây không lời (mặt ngơ ngác, sững người) — đánh dấu `holdReaction: true` và ghi `purpose` \"Phản ứng — giữ …\". Shot này phát SAU lời đọc nên KHÔNG tính vào số shot lời đọc gánh được (được thêm đúng MỘT shot như vậy mỗi cảnh), và nên có một âm phản ứng trong `sounds` (meme đúng sắc thái với video hài, âm nhỏ của việc đang thấy với thể loại khác). Mọi shot khác `holdReaction: false`.\n" +
   "- Đọc visualDescription như TRÌNH TỰ NHỊP PHIM: mỗi nhịp (nhất là nhịp TÁC NHÂN đứng trước phản ứng) thành ít nhất một shot, giữ đúng thứ tự, không gộp hay bỏ nhịp. Nếu mô tả nhảy từ trạng thái này sang trạng thái khác mà thiếu tác nhân và cú nối, TỰ THÊM shot tác nhân theo luật DỰNG LIÊN TỤC NHƯ PHIM (ví dụ cảnh người ngủ rồi cầm điện thoại: thêm shot điện thoại rung, sáng thông báo ở giữa).\n" +
   '- TỰ KIỂM TRA trước khi trả lời: (1) mỗi shot đã đi qua các câu hỏi VẼ SẴN hay TÁCH RỜI theo thứ tự, không ghép chỗ đường ghép có thể lộ; (2) sprite luôn layer "cutout", không vẽ bối cảnh vào khung; (3) các nhịp "Nhịp k/n" của một hành động dùng CÙNG một mô tả nền, và nền đúng trạng thái của sprite ở mọi khung; (4) hai ảnh nền khác góc không trùng mô tả; (5) tay trái/phải đúng giải phẫu, đồ dùng cá nhân đúng hoạt động và nhất quán giữa các shot liền nhau; (6) chuỗi shot đủ tác nhân → phản ứng, mỗi cú cắt có động cơ, shot nào cũng gọi tên được chức năng; (7) mô tả không vô lý (hướng cầm, tư thế khớp động từ, hành động chính hiện trong ảnh).\n' +
   "- Trả về đủ mọi cảnh được cho, đúng `index`, theo cùng thứ tự; viết bằng cùng ngôn ngữ với cảnh.\n" +

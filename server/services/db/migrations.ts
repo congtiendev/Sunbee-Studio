@@ -1257,7 +1257,9 @@ const MIGRATIONS: Migration[] = [
     up: (db) => {
       // The width every card of a Threads video has, in per cent of the 9:16 picture (the cards' own places are in
       // cards_json). 90 is what the sample video does.
-      db.exec(`ALTER TABLE threads_videos ADD COLUMN card_width REAL NOT NULL DEFAULT 90;`);
+      db.exec(
+        `ALTER TABLE threads_videos ADD COLUMN card_width REAL NOT NULL DEFAULT 90;`,
+      );
     },
   },
   {
@@ -1345,6 +1347,260 @@ const MIGRATIONS: Migration[] = [
       // A voice's mood variants (30/11/2026): {mood: another voice profile id} — a line planned "excited" is read by the
       // voice cloned from an excited sample (VieNeu takes its way of reading from the sample).
       db.exec(`ALTER TABLE voice_profiles ADD COLUMN mood_voices_json TEXT;`);
+    },
+  },
+  {
+    id: 69,
+    name: "project_setting_document",
+    up: (db) => {
+      // A project's setting (01/12/2026): a document of things typical of where its videos happen ("Đặc trưng Việt
+      // Nam"); shot planning picks a few for each place instead of a second skill or the whole list in every prompt.
+      db.exec(`ALTER TABLE projects ADD COLUMN setting_document_id TEXT;`);
+    },
+  },
+  {
+    id: 70,
+    name: "video_setting_document",
+    up: (db) => {
+      // The setting belongs to the video, chosen with its genre (the user, 01/12/2026: "bối cảnh phải chọn ở bước tạo kịch
+      // bản và dựng cảnh"): the script and the scene breakdown read it, not only shot planning. The project's column
+      // (69) now keeps the last setting used there, offered first for the next new video.
+      db.exec(`ALTER TABLE videos ADD COLUMN setting_document_id TEXT;`);
+    },
+  },
+  {
+    id: 71,
+    name: "video_packaging",
+    up: (db) => {
+      // "Đóng gói" (01/12/2026): the latest titles + thumbnail briefs of a video (`script.package`), with the script
+      // version they were made from. One row per video: a re-run replaces it.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS video_packaging (
+          video_id TEXT PRIMARY KEY,
+          version_id TEXT NOT NULL,
+          result_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    id: 72,
+    name: "retention_reports",
+    up: (db) => {
+      // "Giữ chân người xem" (01/12/2026): each audience-retention CSV exported from YouTube Studio for a video, parsed
+      // into points, with the diagnosis made from it, so a report can be opened again.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS retention_reports (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          duration_sec REAL NOT NULL,
+          points_json TEXT NOT NULL,
+          report_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS retention_reports_video ON retention_reports (video_id, created_at);
+      `);
+    },
+  },
+  {
+    id: 73,
+    name: "threads_post_video_score",
+    up: (db) => {
+      // "Can this post become a video?" (01/12/2026): the score the list sorts by (NULL = to work out again: the post's
+      // words, numbers or comments changed) and the AI's rating of the post with its comments (tier 2).
+      db.exec(`
+        ALTER TABLE threads_posts ADD COLUMN video_score INTEGER;
+        ALTER TABLE threads_posts ADD COLUMN video_rating_json TEXT;
+      `);
+    },
+  },
+  {
+    id: 74,
+    name: "threads_video_card_width_84",
+    up: (db) => {
+      // TikTok's safe area (2/12/2026, the user: "set the default to 84%"): TikTok cuts about a tenth of the width off
+      // each side on tall phones, so a 90% card lost its corners. Videos still at the old default (90) move to 84; a
+      // width set by hand to anything else stays.
+      db.exec(
+        `UPDATE threads_videos SET card_width = 84 WHERE card_width = 90;`,
+      );
+    },
+  },
+  {
+    id: 75,
+    name: "threads_post_video_score_rescore",
+    up: (db) => {
+      // A short line in a foreign language now counts as foreign (2/12/2026: an English post was kept as Vietnamese):
+      // every post's score is worked out again (lazily), so the next load's filter sees them right.
+      db.exec(`UPDATE threads_posts SET video_score = NULL;`);
+    },
+  },
+  {
+    id: 76,
+    name: "capcut_templates",
+    up: (db) => {
+      // "Mẫu CapCut" (3/12/2026): CapCut templates rebuilt from their link as CapCut PC projects. Files (template.json,
+      // preview, cover) live in data/capcut-templates/<id>/; a row per template a user added.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS capcut_templates (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          template_id TEXT NOT NULL,
+          link TEXT NOT NULL,
+          info_json TEXT NOT NULL,
+          media_json TEXT NOT NULL,
+          project_json TEXT,
+          check_json TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS capcut_templates_user ON capcut_templates (user_id, created_at);
+      `);
+    },
+  },
+  {
+    id: 77,
+    name: "capcut_templates_draft",
+    up: (db) => {
+      // "Lưu bản nháp" (3/12/2026): the pictures picked for a template's slots, kept until the project is made.
+      db.exec(`ALTER TABLE capcut_templates ADD COLUMN draft_json TEXT;`);
+    },
+  },
+  {
+    id: 78,
+    name: "capcut_template_versions",
+    up: (db) => {
+      // Versions of a template's draft (4/12/2026): every "Lưu bản nháp" keeps the slots' picks + the voice, to restore.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS capcut_template_versions (
+          id TEXT PRIMARY KEY,
+          template_id TEXT NOT NULL REFERENCES capcut_templates(id) ON DELETE CASCADE,
+          number INTEGER NOT NULL,
+          work_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS capcut_template_versions_template ON capcut_template_versions (template_id, number);
+      `);
+    },
+  },
+  {
+    id: 79,
+    name: "capcut_templates_name",
+    up: (db) => {
+      // The user's own name for a template (4/12/2026): shown in place of CapCut's title, the CapCut project's name.
+      db.exec(`ALTER TABLE capcut_templates ADD COLUMN name TEXT;`);
+    },
+  },
+  {
+    id: 80,
+    name: "capcut_auto_builds",
+    up: (db) => {
+      // "Tạo template" (8/12/2026): 2 photos + a song laid in a learned style — the CapCut project made and its export.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS capcut_auto_builds (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          style TEXT NOT NULL,
+          folder_name TEXT NOT NULL,
+          request_json TEXT NOT NULL,
+          info_json TEXT NOT NULL,
+          video_path TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS capcut_auto_builds_user ON capcut_auto_builds (user_id, created_at);
+      `);
+    },
+  },
+  {
+    id: 81,
+    name: "videos_code_style",
+    up: (db) => {
+      // A code video's drawing style (plan 2026-12-08-code-video-c): one of `shared/code-styles.ts`; null = the default.
+      db.exec(`ALTER TABLE videos ADD COLUMN code_style TEXT;`);
+    },
+  },
+  {
+    id: 82,
+    name: "code_worlds",
+    up: (db) => {
+      // A code video's worlds (plan 2026-12-08-code-video-d): each place painted once per drawing style, and the
+      // figures module its characters are drawn with.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS code_worlds (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          key TEXT NOT NULL,
+          code_style TEXT NOT NULL,
+          json TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE (video_id, key, code_style)
+        );
+        CREATE TABLE IF NOT EXISTS code_figures (
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          code_style TEXT NOT NULL,
+          source TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, code_style)
+        );
+      `);
+    },
+  },
+  {
+    id: 83,
+    name: "code_scene_plans",
+    up: (db) => {
+      // A code video's film plan per scene (plan 2026-12-08-code-video-e): the AI's plan and the hash of what it was
+      // planned from (narration words, the world's painting, the rules), so a change makes it stale.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS code_scene_plans (
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          scene_index INTEGER NOT NULL,
+          plan_json TEXT NOT NULL,
+          input_hash TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, scene_index)
+        );
+      `);
+    },
+  },
+  {
+    id: 84,
+    name: "code_storyboards",
+    up: (db) => {
+      // A code video's storyboard per scene (plan 2026-12-10-code-video-storyboard): its shots, the hash of what they
+      // were made from and when the user approved them. A world remembers the storyboards it was painted for.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS code_storyboards (
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          scene_index INTEGER NOT NULL,
+          board_json TEXT NOT NULL,
+          input_hash TEXT NOT NULL,
+          approved_at TEXT,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, scene_index)
+        );
+        ALTER TABLE code_worlds ADD COLUMN boards_json TEXT;
+      `);
+    },
+  },
+  {
+    id: 85,
+    name: "code_storyboard_sketches",
+    up: (db) => {
+      // A storyboard's sketches (the user, 12/12/2026): each shot drawn in SVG, kept with the key of the board it drew.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS code_storyboard_sketches (
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          scene_index INTEGER NOT NULL,
+          board_key TEXT NOT NULL,
+          sketches_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (video_id, scene_index)
+        );
+      `);
     },
   },
 ];

@@ -11,6 +11,7 @@ interface ProjectRow {
   owner_email: string | null;
   category_count: number;
   video_count: number;
+  setting_document_id: string | null;
 }
 
 function rowToProject(row: ProjectRow): Project {
@@ -23,12 +24,13 @@ function rowToProject(row: ProjectRow): Project {
     ownerEmail: row.owner_email ?? undefined,
     categoryCount: row.category_count,
     videoCount: row.video_count,
+    ...(row.setting_document_id ? { settingDocumentId: row.setting_document_id } : {}),
   };
 }
 
 /** Live projects with counts of their live categories and videos. */
 const SELECT_PROJECTS = `
-  SELECT p.id, p.name, p.created_at, p.updated_at, p.user_id, u.email AS owner_email,
+  SELECT p.id, p.name, p.created_at, p.updated_at, p.user_id, p.setting_document_id, u.email AS owner_email,
     (SELECT COUNT(*) FROM categories c
        WHERE c.project_id = p.id AND c.deleted_at IS NULL) AS category_count,
     (SELECT COUNT(*) FROM videos v
@@ -115,6 +117,16 @@ export function renameProject(
       )
       .run(name, new Date().toISOString(), id, userId);
   }
+}
+
+/**
+ * Remembers the setting of the project's last new or changed video (null: none), offered first for its next new
+ * video. The caller has checked the video and the document. Doesn't touch `updated_at`: a choice, not an edit.
+ */
+export function setProjectSetting(id: string, documentId: string | null): void {
+  getDb()
+    .prepare(`UPDATE projects SET setting_document_id = ? WHERE id = ?`)
+    .run(documentId, id);
 }
 
 export function softDeleteProject(

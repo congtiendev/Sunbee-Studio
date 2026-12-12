@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  THREADS_CARD_WIDTH_DEFAULT,
   THREADS_DEFAULT_SETTINGS,
   mediaOfCard,
   type ThreadsBuiltVideo,
@@ -111,10 +112,18 @@ export function createVideo(
   const now = new Date().toISOString();
   getDb()
     .prepare(
-      `INSERT INTO threads_videos (id, user_id, post_id, mode, status, length_seconds, cards_json, created_at, updated_at)
-       VALUES (?, ?, ?, 'screenshot', 'draft', ?, '[]', ?, ?)`,
+      `INSERT INTO threads_videos (id, user_id, post_id, mode, status, length_seconds, cards_json, card_width, created_at, updated_at)
+       VALUES (?, ?, ?, 'screenshot', 'draft', ?, '[]', ?, ?, ?)`,
     )
-    .run(id, userId, postId, lengthSeconds, now, now);
+    .run(
+      id,
+      userId,
+      postId,
+      lengthSeconds,
+      THREADS_CARD_WIDTH_DEFAULT,
+      now,
+      now,
+    );
   return getVideo(userId, id)!;
 }
 
@@ -243,4 +252,16 @@ export function deleteVideosOfPost(userId: string, postId: string): string[] {
       ? [parseJson<ThreadsVideoResult>(r.result_json)!.fileId]
       : []),
   ]);
+}
+
+/** Videos whose work was going on when the server stopped (a run after capture, or the AI's style choice). */
+export function videosToResume(): { userId: string; id: string }[] {
+  return (
+    getDb()
+      .prepare(
+        `SELECT user_id, id FROM threads_videos
+         WHERE settings_json LIKE '%"afterCapture"%' OR settings_json LIKE '%"autoStyle":{"status":"running"%'`,
+      )
+      .all() as { user_id: string; id: string }[]
+  ).map((r) => ({ userId: r.user_id, id: r.id }));
 }

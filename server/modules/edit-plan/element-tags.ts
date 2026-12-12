@@ -88,6 +88,38 @@ export function tagKeys(characters: string[], prompt: string) {
 
 export const tagCacheFile = () => join(dataDir(), "cache", "element-tags", ITEMS_FILE);
 
+/** The character names the builder tags with (`build-timeline.ts`): the roster's and every scene's, lowercased, once each. */
+export function tagCharacterNames(version: Pick<ScriptAnalysisRecord, "characterRoster" | "scenes">): string[] {
+  return [
+    ...new Set(
+      [...(version.characterRoster ?? []).map((c) => c.name), ...version.scenes.flatMap((s) => (s.characters ?? []).map((c) => c.name))]
+        .map((name) => name.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/**
+ * The tags the builder already has for these scenes' elements, read from its cache only (no AI call): step 2's picture
+ * check reads the same "readable" and role the builder lays layers by. Missing where no build has tagged them yet.
+ */
+export async function storedElementTags(userId: string, scenes: Scene[], characters: string[]): Promise<Map<string, ElementTag>> {
+  const out = new Map<string, ElementTag>();
+  const keys = tagKeys(characters, promptOf(taskContextFor(userId), tagElementsTask, "system"));
+  let items: Record<string, Omit<ElementTagOut, "id">> = {};
+  try {
+    items = JSON.parse(await readFile(tagCacheFile(), "utf8")) as typeof items;
+  } catch {
+    return out;
+  }
+  for (const scene of scenes)
+    for (const e of tagInputsOf(scene).elements) {
+      const tag = items[keys.element(e, scene.narration ?? "")];
+      if (tag) out.set(e.id, { ...tag, sound: meaningOf(tag.sound) });
+    }
+  return out;
+}
+
 /**
  * What every picture, text and shot of the scenes IS — read by AI from what they say, not from
  * keyword lists — for laying them out, moving them and giving them a sound: by asset id (stickers

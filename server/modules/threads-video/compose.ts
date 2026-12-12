@@ -7,6 +7,8 @@ import {
   THREADS_VIDEO_HEIGHT,
   THREADS_VIDEO_WIDTH,
   type ThreadsVideoSettings,
+  THREADS_FAST,
+  TIKTOK_SAFE,
 } from "../../../shared/threads-video.js";
 import { type BuildPlan, type PlanStage } from "./build-plan.js";
 
@@ -28,12 +30,17 @@ export function closingFont(): string | null {
   return existsSync(segoe) ? segoe : null;
 }
 
-/** The credit badge's size and place, in pixels of the 1080×1920 picture: close to the bottom-right corner. */
+/**
+ * The credit badge's size and place, in pixels of the 1080×1920 picture: in the bottom-right corner, out of the way
+ * (2/12/2026, the user: "cre just sits in the corner, nobody needs to look at it") — only far enough in from the side
+ * that a tall phone's zoom (`TIKTOK_SAFE.zoomRight`) does not cut it off.
+ */
 export const BADGE_FONT_SIZE = 32;
 export const BADGE_PAD_X = 16;
 export const BADGE_HEIGHT = 52;
 export const BADGE_RADIUS = 14;
-export const BADGE_MARGIN_X = 26;
+export const BADGE_MARGIN_X =
+  Math.round(THREADS_VIDEO_WIDTH * (1 - TIKTOK_SAFE.zoomRight)) + 16;
 export const BADGE_MARGIN_Y = 34;
 
 /** Runs ffmpeg with some arguments; its error output, or null when it failed. */
@@ -106,13 +113,16 @@ export async function renderStage(
 ): Promise<void> {
   const parts: string[] = [];
   let from = "c0";
-  parts.push(`[0:v]crop=iw:${stage.cropHeight}:0:0[${from}]`);
+  // The part shown: from `cropTop` (a stacked box of a "fast" thread starts at its own answer) down to `cropHeight`.
+  const cropTop = stage.cropTop ?? 0;
+  const shown = Math.max(2, stage.cropHeight - cropTop);
+  parts.push(`[0:v]crop=iw:${shown}:0:${cropTop}[${from}]`);
   stage.blurs.forEach((b, j) => {
     const pad = Math.round(b.height * 0.12);
     const x = Math.max(0, b.x - pad);
     const y = Math.max(0, b.y - pad);
     const w = Math.max(2, Math.min(b.width + 2 * pad, stage.imageWidth - x));
-    const h = Math.max(2, Math.min(b.height + 2 * pad, stage.cropHeight - y));
+    const h = Math.max(2, Math.min(b.height + 2 * pad, shown - y));
     // A light blur — the name cannot be read, but it does not smear the card — in a rounded place of its own.
     const sigma = Math.max(5, Math.round(Math.min(h, 90) * 0.2));
     const r = Math.max(2, Math.round(Math.min(h * 0.3, w / 2)));
@@ -124,10 +134,7 @@ export async function renderStage(
     );
     from = next;
   });
-  const height = Math.max(
-    2,
-    Math.round((stage.cropHeight * width) / stage.imageWidth),
-  );
+  const height = Math.max(2, Math.round((shown * width) / stage.imageWidth));
   const r = Math.min(radius, Math.floor(Math.min(width, height) / 2));
   parts.push(
     `[${from}]scale=${width}:${height},format=rgba,${roundedAlpha(width, height, r)}[out]`,
@@ -323,7 +330,8 @@ export async function composition(
     // The picture is put together in RGB: the clip goes in once as BT.709 (`FROM_YUV`) and out once (`TO_YUV`) —
     // ffmpeg's own conversions use BT.601 and shifted the colours, the video looked colour-graded (30/11).
     graph.push(
-      `[${bg}:v]scale=${W}:${H}:force_original_aspect_ratio=increase:${FROM_YUV},format=rgba,crop=${W}:${H}${blur},colorchannelmixer=rr=${1 - BACKDROP_DIM}:gg=${1 - BACKDROP_DIM}:bb=${1 - BACKDROP_DIM},fps=${THREADS_VIDEO_FPS},setsar=1[v0]`,
+      // "fast" keeps the backdrop as it is (sample 2: a bright game run behind white cards).
+      `[${bg}:v]scale=${W}:${H}:force_original_aspect_ratio=increase:${FROM_YUV},format=rgba,crop=${W}:${H}${blur}${plan.style === "fast" ? "" : `,colorchannelmixer=rr=${1 - BACKDROP_DIM}:gg=${1 - BACKDROP_DIM}:bb=${1 - BACKDROP_DIM}`},fps=${THREADS_VIDEO_FPS},setsar=1[v0]`,
     );
   } else {
     const bg = input(
@@ -372,8 +380,10 @@ export async function composition(
     for (const [k, stage] of c.stages.entries()) {
       const seconds = Math.max(0.1, stage.end - stage.start);
       // A card comes in rising a little and fading in, and fades out as it leaves (it used to pop on and off: 30/11).
-      const first = k === 0;
-      const lastStage = k === c.stages.length - 1;
+      // "fast" cuts them in and out (sample 2).
+      const fades = plan.style !== "fast";
+      const first = k === 0 && fades;
+      const lastStage = k === c.stages.length - 1 && fades;
       const id = input(
         "-loop",
         "1",
@@ -385,7 +395,7 @@ export async function composition(
         rendered.get(stage)!,
       );
       const label = `s${++s}`;
-      const fades = [
+      const fadeFilters = [
         first ? `fade=t=in:st=0:d=${CARD_IN_SECONDS}:alpha=1` : "",
         lastStage && seconds > CARD_IN_SECONDS + CARD_OUT_SECONDS
           ? `fade=t=out:st=${(seconds - CARD_OUT_SECONDS).toFixed(3)}:d=${CARD_OUT_SECONDS}:alpha=1`
@@ -395,12 +405,13 @@ export async function composition(
         .map((f) => `,${f}`)
         .join("");
       graph.push(
-        `[${id}:v]format=rgba${fades},setpts=PTS-STARTPTS+${stage.start.toFixed(3)}/TB[${label}]`,
+        `[${id}:v]format=rgba${fadeFilters},setpts=PTS-STARTPTS+${stage.start.toFixed(3)}/TB[${label}]`,
       );
-      // Rising into place: CARD_RISE_PX lower at the start, eased out over CARD_IN_SECONDS.
+      // Rising into place: CARD_RISE_PX lower at the start, eased out over CARD_IN_SECONDS. A stacked box sits lower.
+      const boxY = c.box.y + (stage.offsetY ?? 0);
       const y = first
-        ? `'${c.box.y}+${CARD_RISE_PX}*pow(max(0,1-(t-${stage.start.toFixed(3)})/${CARD_IN_SECONDS}),2)'`
-        : c.box.y;
+        ? `'${boxY}+${CARD_RISE_PX}*pow(max(0,1-(t-${stage.start.toFixed(3)})/${CARD_IN_SECONDS}),2)'`
+        : boxY;
       overlay(label, c.box.x, y);
     }
   }
@@ -435,7 +446,8 @@ export async function composition(
     // in a corner, to its right.
     const { left, top, width, height, alignBottom, corner } = meme.area;
     graph.push(
-      `[${id}:v]fps=${THREADS_VIDEO_FPS},scale=${width}:${height}:force_original_aspect_ratio=decrease,format=rgba,fade=t=in:st=0:d=0.3:alpha=1,setpts=PTS-STARTPTS+${meme.start.toFixed(3)}/TB[${label}]`,
+      // "fast" cuts a meme in (sample 2); the story style fades it in.
+      `[${id}:v]fps=${THREADS_VIDEO_FPS},scale=${width}:${height}:force_original_aspect_ratio=decrease,format=rgba${plan.style === "fast" ? "" : ",fade=t=in:st=0:d=0.3:alpha=1"},setpts=PTS-STARTPTS+${meme.start.toFixed(3)}/TB[${label}]`,
     );
     overlay(
       label,
@@ -555,8 +567,9 @@ export async function composition(
   if (files.music) {
     // Every track sits at one level under the voice, however loud it was made (a quiet one at −24 LUFS was all but
     // silent with the fixed gain it had: 29/11/2026, measured −40 to −51 dB between the cards).
-    const musicGain =
-      10 ** ((MUSIC_BED_LUFS - (await loudnessOf(files.music))) / 20);
+    // "fast" has a louder bed with a beat under the voice (sample 2: the gaps only ~3 dB under the speech).
+    const bed = plan.style === "fast" ? THREADS_FAST.musicLufs : MUSIC_BED_LUFS;
+    const musicGain = 10 ** ((bed - (await loudnessOf(files.music))) / 20);
     const id = input("-stream_loop", "-1", "-i", files.music);
     graph.push(
       `[${id}:a]aresample=44100,aformat=channel_layouts=stereo,volume=${(musicGain * (settings.musicVolume / 100)).toFixed(4)},afade=t=in:st=0:d=1,atrim=duration=${total.toFixed(3)},afade=t=out:st=${Math.max(0, total - 1.5).toFixed(3)}:d=1.5[music]`,

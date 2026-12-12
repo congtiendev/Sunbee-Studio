@@ -32,21 +32,34 @@ const TRAIL_LENGTH = 26;
  */
 const HELPERS = ["Indexer", "Validator", "Parser", "Profiler", "Sampler", "Auditor", "Linker", "Cacher", "Tracer"];
 /** What a helper can be seen doing on a thing of the view, and the word its tag shows meanwhile. */
-type HelperMove = "scan" | "click" | "select" | "type" | "hover";
+type HelperMove = "scan" | "click" | "select" | "type" | "hover" | "zigzag" | "lasso" | "double" | "drag" | "flick";
 const MOVE_WORD: Record<HelperMove, string> = {
   scan: "scanning",
   click: "checking",
   select: "selecting",
   type: "annotating",
   hover: "inspecting",
+  zigzag: "reading",
+  lasso: "circling",
+  double: "opening",
+  drag: "dragging",
+  flick: "comparing",
 };
 const MOVE_MS: Record<HelperMove, number> = {
-  scan: 1700,
-  click: 1300,
-  select: 1600,
-  type: 1900,
-  hover: 1300,
+  scan: 1500,
+  click: 1100,
+  select: 1500,
+  type: 1700,
+  hover: 1100,
+  zigzag: 2100,
+  lasso: 1600,
+  double: 1100,
+  drag: 1500,
+  flick: 1700,
 };
+const HELPER_MOVES: HelperMove[] = ["scan", "click", "select", "type", "hover", "zigzag", "lasso", "double", "drag", "flick", "scan", "click"];
+/** A working agent's own small moves while its job runs, one after the other (see `busyMove`). */
+const BUSY_CYCLE_S = 2.6;
 /** The things of a view a helper may work on (anything with content: text, pictures, controls, rows). */
 const SPOTS =
   "button, a, img, video, canvas, input, textarea, li, p, h1, h2, h3, h4, td, figure, [role=row], [role=listitem], [data-slot=card]";
@@ -164,10 +177,10 @@ export function LiveCursors({
         const spot = glance?.point ?? targetOf(view, agent, base, stamp);
         // While its job waits (nothing to glance at), it works the spot: every few seconds a short pass along it, as
         // if reading or checking, then back — never off to another agent's work.
-        const idle = !glance && !agent.walk && agent.holds === undefined;
-        const phase = (stamp / 1000 + agent.member * 1.7) % 4.6;
-        const pass = idle && phase < 1.3 ? Math.sin((phase / 1.3) * Math.PI) * 70 : 0;
-        const point = spot ? { x: Math.min(base.width - 10, spot.x + pass), y: spot.y } : null;
+        const busy = !glance && agent.holds === undefined ? busyMove(stamp, agent.member, !agent.walk) : null;
+        const point = spot
+          ? { x: Math.min(base.width - 10, Math.max(10, spot.x + (busy?.dx ?? 0))), y: Math.max(10, spot.y + (busy?.dy ?? 0)) }
+          : null;
         const now = placed.current.get(agent.id);
         const holding = agent.holds !== undefined && view.querySelector(agent.holds) !== null;
         const wobble = holding ? 0 : Math.sin(stamp / 420 + agent.member) * 2.5;
@@ -195,7 +208,7 @@ export function LiveCursors({
         now.name = agent.name;
         now.member = agent.member;
         now.shape = agent.shape;
-        now.press = glance?.press ?? 0;
+        now.press = glance?.press ?? busy?.press ?? 0;
       }
       // Helpers: an activity with fewer cursors than its crew gets some more, each with a job of its own in its own strip
       // of the view (left to right), going from thing to thing there — scanning a line, checking a control, selecting a
@@ -230,8 +243,7 @@ export function LiveCursors({
           });
           const pool = inZone.length ? inZone : spots.current.list.filter((el) => !busy.has(el));
           const el = pool[Math.floor(Math.random() * pool.length)] ?? null;
-          const moves: HelperMove[] = ["scan", "click", "select", "type", "hover", "scan", "click"];
-          const move = moves[Math.floor(Math.random() * moves.length)]!;
+          const move = HELPER_MOVES[Math.floor(Math.random() * HELPER_MOVES.length)]!;
           const mate = placed.current.get(id);
           h = {
             el,
@@ -280,6 +292,54 @@ export function LiveCursors({
             goal = { x: box.x + 12 + Math.min(180, box.w - 24) * work, y: box.y + Math.min(20, box.h / 2) };
             shape = "ibeam";
             break;
+          case "zigzag": {
+            // Reads three lines: left to right, a quick hop back and down, again.
+            const lines = 3;
+            const at = Math.min(lines - 1e-6, work * lines);
+            const line = Math.floor(at);
+            const along = at - line;
+            const reading = Math.min(1, along / 0.8);
+            const lineH = Math.min(22, Math.max(10, box.h / (lines + 1)));
+            goal = {
+              x: box.x + 8 + (Math.min(box.w, 320) - 16) * (along < 0.8 ? ease(reading) : 1 - (along - 0.8) / 0.2),
+              y: box.y + 10 + lineH * (line + (along >= 0.8 ? (along - 0.8) / 0.2 : 0)),
+            };
+            shape = "ibeam";
+            break;
+          }
+          case "lasso": {
+            const a = work * Math.PI * 2.2 - Math.PI / 2;
+            const rx = Math.min(box.w / 2, 120) + 8;
+            const ry = Math.min(box.h / 2, 60) + 8;
+            const cx = box.x + Math.min(box.w / 2, 120);
+            const cy = box.y + Math.min(box.h / 2, 60);
+            goal = work > 0 ? { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry } : { x: cx, y: box.y };
+            break;
+          }
+          case "double":
+            goal = { x: box.x + Math.min(48, box.w / 2), y: box.y + Math.min(22, box.h / 2) };
+            press = (p > 0.5 && p < 0.56) || (p > 0.62 && p < 0.68) ? 1 : 0;
+            break;
+          case "drag": {
+            // Picks it up, carries it a little to the side and puts it back where it was.
+            const start = { x: box.x + Math.min(30, box.w / 3), y: box.y + Math.min(18, box.h / 2) };
+            const out = work < 0.5 ? ease(work * 2) : 1 - ease((work - 0.5) * 2);
+            goal = { x: start.x + 70 * out, y: start.y + 24 * out };
+            press = work > 0 && work < 1 ? 1 : 0;
+            break;
+          }
+          case "flick": {
+            // Looks at three places of it in turn, quick hops between them.
+            const spots3 = [
+              { x: box.x + box.w * 0.15, y: box.y + Math.min(box.h * 0.3, 30) },
+              { x: box.x + box.w * 0.8, y: box.y + Math.min(box.h * 0.5, 60) },
+              { x: box.x + box.w * 0.45, y: box.y + Math.min(box.h * 0.8, 90) },
+            ];
+            const k = Math.min(2, Math.floor(work * 3));
+            goal = spots3[k]!;
+            press = work > 0 && (work * 3) % 1 > 0.7 && (work * 3) % 1 < 0.78 ? 1 : 0;
+            break;
+          }
           default:
             goal = {
               x: box.x + box.w / 2 + Math.sin(stamp / 500 + j) * 10,
@@ -416,12 +476,42 @@ export function LiveCursors({
 }
 
 /** How long a glance rests on its thing before the click, and how long it lasts in all (ms). */
-const GLANCE_CLICK_MS = 950;
-const GLANCE_MIN_MS = 1700;
-const GLANCE_SPAN_MS = 1500;
+const GLANCE_CLICK_MS = 750;
+const GLANCE_MIN_MS = 1300;
+const GLANCE_SPAN_MS = 1200;
 /** The quiet between two glances (ms). */
-const QUIET_MIN_MS = 2200;
-const QUIET_SPAN_MS = 3200;
+const QUIET_MIN_MS = 1300;
+const QUIET_SPAN_MS = 2200;
+
+/**
+ * What a working agent does on its own spot between glances, so it never stands dead: one small move every
+ * `BUSY_CYCLE_S` — a sweep along the line, a little circle, a click, reading two lines, a nudge — its own order from its
+ * colour, so a team never moves in step. `wide`: it may sweep across (an agent walking a list keeps to small moves).
+ */
+function busyMove(stamp: number, member: number, wide: boolean): { dx: number; dy: number; press: number } {
+  const t = stamp / 1000 + member * 1.7;
+  const cycle = Math.floor(t / BUSY_CYCLE_S);
+  const p = (t % BUSY_CYCLE_S) / BUSY_CYCLE_S;
+  const kind = (cycle * 7 + member * 3) % 5;
+  const bell = Math.sin(Math.min(1, p / 0.6) * Math.PI);
+  switch (kind) {
+    case 0:
+      return { dx: (wide ? 80 : 26) * bell, dy: 0, press: 0 };
+    case 1: {
+      const a = Math.min(1, p / 0.7) * Math.PI * 2;
+      return { dx: Math.sin(a) * 14, dy: (1 - Math.cos(a)) * 9, press: 0 };
+    }
+    case 2:
+      return { dx: 4, dy: 3, press: p > 0.35 && p < 0.42 ? 1 : 0 };
+    case 3: {
+      const line = p < 0.5 ? 0 : 1;
+      const along = (p % 0.5) / 0.5;
+      return { dx: (wide ? 60 : 22) * Math.sin(along * Math.PI * 0.5), dy: line * 16, press: 0 };
+    }
+    default:
+      return { dx: Math.sin(t * 9) * 3, dy: Math.cos(t * 7) * 2, press: 0 };
+  }
+}
 /** How long the click squeezes the cursor (ms). */
 const CLICK_MS = 190;
 

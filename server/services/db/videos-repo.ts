@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { isFrameRatio } from "../../../shared/frame-ratio.js";
 import type { FrameRatio, ScriptChoices, Video, VideoSummary } from "../../../shared/types.js";
+import { codeStyleOf } from "../../../shared/code-styles.js";
 import { DEFAULT_VIDEO_FORMAT, isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { getDb } from "./client.js";
 
@@ -19,7 +20,9 @@ interface VideoRow {
   steps_json: string | null;
   edit_skill_id: string | null;
   video_format: string | null;
+  code_style: string | null;
   video_genre: string | null;
+  setting_document_id: string | null;
   real_backgrounds: number | null;
   real_background_percent: number | null;
   real_items: number | null;
@@ -91,7 +94,9 @@ function rowToVideo(row: VideoRow): VideoSummary {
     completedSteps: parseCompletedSteps(row.steps_json),
     editSkillId: row.edit_skill_id ?? undefined,
     videoFormat: isVideoFormat(row.video_format) ? row.video_format : DEFAULT_VIDEO_FORMAT,
+    codeStyle: row.video_format === "code" ? codeStyleOf(row.code_style).id : null,
     videoGenre: isVideoGenre(row.video_genre) ? row.video_genre : undefined,
+    ...(row.setting_document_id ? { settingDocumentId: row.setting_document_id } : {}),
     ...(row.real_backgrounds ? { realBackgrounds: true } : {}),
     realBackgroundPercent: row.real_background_percent ?? 50,
     ...(row.real_items ? { realItems: true } : {}),
@@ -112,7 +117,7 @@ function rowToVideo(row: VideoRow): VideoSummary {
 const SELECT_VIDEOS = `
   SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.user_id, v.frame_ratio,
     v.script_version_id, v.target_duration_sec, v.voice_profile_id, v.graphics_skill_id, v.steps_json, v.edit_skill_id,
-    v.video_format, v.video_genre, v.real_backgrounds, v.real_background_percent, v.real_items, v.real_item_percent,
+    v.video_format, v.code_style, v.video_genre, v.setting_document_id, v.real_backgrounds, v.real_background_percent, v.real_items, v.real_item_percent,
     v.review_auto_fix, v.swarm_scenes_json, v.script_choices_json, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
   FROM videos v
   JOIN categories c ON c.id = v.category_id AND c.deleted_at IS NULL
@@ -190,7 +195,7 @@ export function createVideo(
   userId: string,
   categoryId: string,
   name: string,
-  options: { videoFormat?: VideoFormat; videoGenre?: VideoGenre } = {},
+  options: { videoFormat?: VideoFormat; codeStyle?: string; videoGenre?: VideoGenre; settingDocumentId?: string } = {},
 ): Video {
   const now = new Date().toISOString();
   const record = {
@@ -200,13 +205,16 @@ export function createVideo(
     createdAt: now,
     updatedAt: now,
     videoFormat: options.videoFormat ?? DEFAULT_VIDEO_FORMAT,
+    // Only a code video has a drawing style.
+    codeStyle: options.videoFormat === "code" ? codeStyleOf(options.codeStyle).id : null,
     ...(options.videoGenre ? { videoGenre: options.videoGenre } : {}),
+    ...(options.settingDocumentId ? { settingDocumentId: options.settingDocumentId } : {}),
   };
 
   getDb()
     .prepare(
-      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at, video_format, video_genre)
-       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt, @videoFormat, @videoGenre)`,
+      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at, video_format, code_style, video_genre, setting_document_id)
+       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt, @videoFormat, @codeStyle, @videoGenre, @settingDocumentId)`,
     )
     .run({
       id: record.id,
@@ -216,7 +224,9 @@ export function createVideo(
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       videoFormat: record.videoFormat,
+      codeStyle: record.codeStyle,
       videoGenre: options.videoGenre ?? null,
+      settingDocumentId: options.settingDocumentId ?? null,
     });
 
   return { ...record, userId };
@@ -269,6 +279,9 @@ export interface VideoPipelinePatch {
   completedSteps?: string[];
   editSkillId?: string | null;
   videoGenre?: VideoGenre | null;
+  /** A code video's drawing style (the caller checked it with `codeStyleProblem`). */
+  codeStyle?: string;
+  settingDocumentId?: string | null;
   realBackgrounds?: boolean;
   realBackgroundPercent?: number;
   realItems?: boolean;
@@ -287,6 +300,8 @@ export function updateVideoPipeline(id: string, patch: VideoPipelinePatch): void
   if (patch.graphicsSkillId !== undefined) columns.push(["graphics_skill_id", patch.graphicsSkillId]);
   if (patch.editSkillId !== undefined) columns.push(["edit_skill_id", patch.editSkillId]);
   if (patch.videoGenre !== undefined) columns.push(["video_genre", patch.videoGenre]);
+  if (patch.codeStyle !== undefined) columns.push(["code_style", patch.codeStyle]);
+  if (patch.settingDocumentId !== undefined) columns.push(["setting_document_id", patch.settingDocumentId]);
   if (patch.realBackgrounds !== undefined) columns.push(["real_backgrounds", patch.realBackgrounds ? 1 : 0]);
   if (patch.realBackgroundPercent !== undefined) columns.push(["real_background_percent", patch.realBackgroundPercent]);
   if (patch.realItems !== undefined) columns.push(["real_items", patch.realItems ? 1 : 0]);

@@ -9,7 +9,8 @@ import {
 /**
  * The videos a person exported from CapCut for a video of the studio: CapCut names an export after its project
  * ("V17_canh1-10_<video name>.mp4", `versionedDraftName`), and Sunbee copies them into the project's `videos/` folder.
- * The AI's look at an exported video (`export-review.ts`) takes one of these.
+ * The AI's look at an exported video (`export-review.ts`) takes one of these. Sunbee's own renderer names its MP4s the
+ * same way with "_code" before ".mp4" (`code-export.ts`), so they are listed, played and looked at beside CapCut's.
  */
 
 export interface ExportFile {
@@ -35,7 +36,7 @@ export function exportSlug(timelineName: string): string {
 /** The version number when `fileName` is an export of the video with this slug; null when it isn't. */
 export function exportVersion(fileName: string, slug: string): number | null {
   const m = new RegExp(
-    `^V(\\d+)(?:_canh\\d+-\\d+)?_${escapeRegex(slug)}\\.mp4$`,
+    `^V(\\d+)(?:_canh\\d+-\\d+)?_${escapeRegex(slug)}(?:_code)?\\.mp4$`,
     "i",
   ).exec(fileName);
   return m ? Number(m[1]) : null;
@@ -47,7 +48,7 @@ export function exportRange(
   slug: string,
 ): { fromScene: number; toScene: number } | null {
   const m = new RegExp(
-    `^V\\d+_canh(\\d+)-(\\d+)_${escapeRegex(slug)}\\.mp4$`,
+    `^V\\d+_canh(\\d+)-(\\d+)_${escapeRegex(slug)}(?:_code)?\\.mp4$`,
     "i",
   ).exec(fileName);
   return m ? { fromScene: Number(m[1]), toScene: Number(m[2]) } : null;

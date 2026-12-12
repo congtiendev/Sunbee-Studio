@@ -27,6 +27,11 @@ export const LABEL_BOTTOM_SHARE = 0.78;
 /** Where a whole figure stands on a backdrop with no floor (paper): just above the subtitles. Base units. */
 export const PLAIN_FLOOR_BASE = 0.76;
 
+/** The safe area for words and things to read (video-craft §2): 6% in from the left, right and top edges, 7% from the bottom. */
+export const SAFE_SIDE_SHARE = 0.06;
+export const SAFE_TOP_SHARE = 0.06;
+export const SAFE_BOTTOM_SHARE = 0.07;
+
 /** The safe area's half-width for pictures placed by rules: 6% in from the left/right edges. Base units. */
 export const SAFE_X_BASE = 0.88;
 

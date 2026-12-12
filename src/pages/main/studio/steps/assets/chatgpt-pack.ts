@@ -49,6 +49,11 @@ export interface PackGroup {
   thumbnail?: boolean;
   /** A picture of a shot that has a thumbnail: its code — the picture is drawn to match it. */
   thumbnailKey?: string;
+  /**
+   * What that thumbnail, once picked, shows of this picture, measured ("Đo từ ảnh cảnh mẫu: cắt ngang hông; đầu cao ~22%
+   * khung; …" — `asset.readThumbnail`): a mandatory line of its entry.
+   */
+  orderSheet?: string;
 }
 
 export interface PackInput {
@@ -305,6 +310,7 @@ ${attachments.filter(Boolean).join("\n")}
 
 ## Cách làm
 
+0. **XEM HẾT ẢNH THAM CHIẾU TRƯỚC KHI VẼ** (bắt buộc, chỉ làm một lần ở lượt đầu): mở và nhìn TỪNG ảnh đính kèm (\`mau-phong-cach-*\`, \`nhan-vat-*\`, \`bo-*\`, \`anh-mau-*\` — mọi ảnh trong cuộc trò chuyện), rồi trả lời trước, CHƯA vẽ gì: mỗi ảnh một dòng gồm tên file và 1 câu tả điều nhìn thấy trong ảnh (nét vẽ và màu; với nhân vật: áo, tóc, kính; với nơi chốn: đồ đạc chính). Không mở được ảnh nào thì nói rõ tên ảnh đó và DỪNG, không vẽ khi chưa xem được. Từ đó, trước MỖI ảnh, ghi một dòng “Theo: <các file/mã tham chiếu dùng cho ảnh này>” rồi mở lại đúng các ảnh đó trước khi vẽ — mọi ảnh có nhân vật dùng ảnh \`nhan-vat-*\` của họ, mọi ảnh dùng ảnh \`mau-phong-cach-*\`, ảnh ghi “Vẽ theo ảnh cảnh mẫu pK” hay “Tham chiếu bắt buộc” thì dùng đúng ảnh đó.
 1. Làm lần lượt TỪNG CẢNH theo thứ tự trong danh sách. Mỗi lượt tạo ĐỦ tất cả ảnh của MỘT cảnh, theo thứ tự mã trong cảnh đó.
 2. Ghi MÃ ngay trước mỗi ảnh (ví dụ: **p1**) để tôi biết ảnh nào là ảnh nào.
 3. Ảnh ghi “dùng lại” đã được tạo ở cảnh trước — KHÔNG tạo lại.
@@ -326,10 +332,11 @@ ${attachments.filter(Boolean).join("\n")}
    - Đồ vật NẰM trên một mặt phẳng (điện thoại trên tủ/bàn/chăn): vẽ NẰM SÁT mặt phẳng đó, trục dài chạy dọc theo mặt phẳng, thu ngắn theo phối cảnh của góc nhìn (nhìn xiên từ trên xuống thì thấy dẹt và ngắn lại, cạnh gần máy to hơn) — KHÔNG dựng đứng, không nghiêng chống lên, không vẽ như đang nhìn thẳng mặt dẹt của nó. Sprite có khung đầu là đồ vật nằm thì các khung đó phải nằm đúng như vậy.
    - Ảnh có dòng “Tham chiếu bắt buộc: pX” (hoặc file \`bo-*\`) là một GÓC KHÁC của cùng nơi chốn/bộ đồ vật đã vẽ: mở lại ảnh đó làm mẫu, giữ Y HỆT đồ vật, số lượng, cách bày, màu, hoa văn và kích thước thật — chỉ đổi vị trí và khoảng cách máy quay, không thiết kế lại.
    - Tay trong ảnh nhìn từ góc người cầm (góc nhìn của nhân vật, qua vai): tay PHẢI đi vào từ mép dưới-phải khung, tay TRÁI từ mép dưới-trái.
+   - PNG bàn tay cầm đồ vật (điện thoại, thẻ, giấy): cổ tay/ống tay cắt NGANG ĐÚNG mép dưới của ảnh (không chừa khoảng trống dưới cổ tay), vật cầm nằm trong 3/4 phía trên của ảnh — không vẽ vật kéo dài xuống tới cổ tay.
    - NỀN CỦA PNG CHỦ THỂ: xuất được PNG trong suốt thật thì xuất luôn. Nếu không, vẽ chủ thể trên phông PHẲNG MỘT MÀU xanh lá #00FF00 (chủ thể có màu xanh lá thì dùng tím magenta #FF00FF), phủ kín mọi góc và khoảng giữa các khung, rồi GIAO NGUYÊN ảnh đó — KHÔNG tự tách nền, KHÔNG chạy code xử lý ảnh; app sẽ tách phông khi nhập. Không dùng nền trắng, nền caro hay nền chuyển sắc.
 8. Không tự thêm chữ, logo hay watermark nếu yêu cầu không ghi.
 9. Giữ thống nhất phong cách và ngoại hình nhân vật giữa mọi ảnh: áo, kính, tóc, phụ kiện của mỗi nhân vật CHỈ theo “Fixed looks” trong prompt và ảnh “nhan-vat-*” (nếu có) — không theo người trong ảnh mẫu phong cách. Trước khi vẽ một nhân vật đã xuất hiện ở ảnh trước, nhìn lại ảnh đó: cùng áo, cùng kính, cùng tóc; bàn tay của nhân vật mặc đúng tay áo của họ. Nét vẽ theo ĐÚNG ảnh mẫu và skill, trước mỗi ảnh nhìn lại ảnh mẫu: không tự thêm bóng bẩy, vệt sáng, phản chiếu, hiệu ứng 3D hay chất liệu nhựa/kim loại nếu ảnh mẫu không có — ảnh ra bóng như đồ chơi nhựa hoặc 3D thì vẽ lại cho phẳng như ảnh mẫu.
-${hasThumbnails ? `10. **ẢNH CẢNH MẪU** (mục ghi “Loại ảnh: ẢNH CẢNH MẪU”, đứng đầu shot): vẽ NÓ TRƯỚC mọi ảnh khác của shot — một khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} cho thấy cả shot như người xem sẽ thấy: nền, mọi người và vật ở đúng chỗ, đúng cỡ so với nhau, đúng hướng nhìn, chữ tiêu đề/nhãn ở đúng chỗ, chừa trống 1/3 dưới khung cho phụ đề. Mỗi sprite sheet trong đó chỉ vẽ MỘT tư thế. Ảnh này chỉ để tham chiếu, vẫn giao nó như mọi ảnh (đúng mã). Sau đó mọi ảnh ghi “Vẽ theo ảnh cảnh mẫu pK” thì mở lại ảnh pK và vẽ ĐÚNG nhân vật, hướng quay, tư thế, kiểu dáng, màu và cỡ so với nhau như trong đó: nền = vẽ lại đúng cảnh đó nhưng bỏ người và vật tách rời; sprite = đúng nhân vật đó, động tác đi qua tư thế trong ảnh mẫu; PNG chủ thể = đúng vật đó.
+${hasThumbnails ? `10. **ẢNH CẢNH MẪU** (mục ghi “Loại ảnh: ẢNH CẢNH MẪU”, đứng đầu shot): vẽ NÓ TRƯỚC mọi ảnh khác của shot — một khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} cho thấy cả shot như người xem sẽ thấy: nền, mọi người và vật ở đúng chỗ, đúng cỡ so với nhau, đúng hướng nhìn, chữ tiêu đề/nhãn ở đúng chỗ, chừa trống 1/3 dưới khung cho phụ đề. Mỗi sprite sheet trong đó chỉ vẽ MỘT tư thế. Màn hình, thẻ, giấy, chữ cần đọc nằm TRỌN phía trên dải phụ đề; bàn tay/cánh tay đi vào từ mép khung với cổ tay/ống tay cắt ĐÚNG mép khung. Ảnh này chỉ để tham chiếu, vẫn giao nó như mọi ảnh (đúng mã). Sau đó mọi ảnh ghi “Vẽ theo ảnh cảnh mẫu pK” thì mở lại ảnh pK và vẽ ĐÚNG nhân vật, hướng quay, tư thế, nét mặt, cách cắt khung (toàn thân/ngang hông/ngang ngực…), cỡ đầu, kiểu dáng, màu và cỡ so với nhau như trong đó (dòng “BẮT BUỘC đúng như ảnh cảnh mẫu” là số đo của chính ảnh đó): nền = vẽ lại đúng cảnh đó nhưng bỏ người và vật tách rời; sprite = đúng nhân vật đó, động tác đi qua tư thế trong ảnh mẫu; PNG chủ thể = đúng vật đó.
 11` : "10"}. Làm xong MỘT CẢNH thì dừng lại; khi tôi nhắn “tiếp” thì làm cảnh kế tiếp. Nếu tôi nhắn “duyệt” thì làm LUÔN MỘT LẦN tất cả các cảnh còn lại, không dừng lại hỏi giữa các cảnh nữa.
 
 ## Sau khi xong toàn bộ ảnh
@@ -460,7 +467,7 @@ export function promptsMarkdown(input: PackInput): string {
     const prompt = relocked(group);
     const bullets = [
       group.thumbnail
-        ? `- Loại ảnh: ẢNH CẢNH MẪU — khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} của cả shot, vẽ TRƯỚC mọi ảnh khác của shot; chỉ để tham chiếu (mỗi sprite sheet chỉ một tư thế, chừa 1/3 dưới cho phụ đề)`
+        ? `- Loại ảnh: ẢNH CẢNH MẪU — khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} của cả shot, vẽ TRƯỚC mọi ảnh khác của shot; chỉ để tham chiếu (mỗi sprite sheet chỉ một tư thế, chừa 1/3 dưới cho phụ đề: màn hình, thẻ, giấy, chữ cần đọc nằm TRỌN phía trên dải đó; mọi bàn tay/cánh tay đi vào từ mép khung, cổ tay/ống tay cắt ĐÚNG mép khung, không lơ lửng)`
         : group.layer === "cutout"
         ? isSpriteSheet(group)
           ? "- Loại ảnh: SPRITE SHEET — PNG nền trong suốt, lưới nhiều khung liên tiếp"
@@ -477,6 +484,8 @@ export function promptsMarkdown(input: PackInput): string {
               : "đúng vật đó trong ảnh mẫu: kiểu dáng, màu, hướng, tỉ lệ"
             : "vẽ lại đúng cảnh của ảnh mẫu (góc máy, bàn ghế, đồ đạc, màu), chỉ bỏ người và các vật được vẽ thành ảnh riêng"
         }.`,
+      group.orderSheet &&
+        `- BẮT BUỘC đúng như ảnh cảnh mẫu — ${group.orderSheet}. Giữ ĐÚNG cách cắt, cỡ đầu, tư thế, nét mặt và hướng này (không cắt chặt hơn, không đổi tay, không đổi mắt/miệng).`,
       group.backdropKey &&
         `- Ghép lên nền: ${group.backdropKey} — làm SAU khi ${group.backdropKey} đã có ảnh, và đính kèm ảnh ${group.backdropKey} vào lượt này làm mẫu: vẽ chủ thể cùng góc máy, phối cảnh, hướng và màu ánh sáng, nét viền và cỡ so với đồ đạc trong ảnh đó; chỗ chạm của chủ thể nằm đúng đáy ảnh; KHÔNG vẽ lại nền.`,
       ...(setRefs.get(group) ?? []).map(

@@ -70,6 +70,8 @@ const result = {
   videoId,
   builtMs: Date.now() - started,
   durationMs: plan.timeline.durationMs,
+  // Each scene's length (a held reaction or a pace rule shows here).
+  sceneMs: Object.fromEntries(plan.scenes.map((s) => [s.sceneIndex, s.durationMs])),
   goldenScore: golden.find((d) => d.ruleId === "QA_GOLDEN_SCORE")?.message ?? "(chưa có khung chuẩn)",
   goldenDrift: golden.filter((d) => d.ruleId === "QA_GOLDEN_DRIFT").map((d) => `s${d.sceneIndex}/${d.shotOrder}: ${d.message}`),
   aiMisses: plan.diagnostics.filter((d) => /SUNBEE_AI_OFFLINE|AI tắt/.test(d.message)).length,
@@ -79,6 +81,10 @@ const result = {
   ledger: plan.diagnostics
     .filter((d) => d.ruleId === "QA_RULE_CONFLICT" || d.ruleId === "QA_RULE_LEDGER")
     .map((d) => `${d.ruleId === "QA_RULE_CONFLICT" ? "VA" : "  "} s${d.sceneIndex}/${d.shotOrder}: ${d.message}`),
+  // The layers of thumbnail shots: measured on the scene thumbnail (drawing vs laid, off by) or why they could not be.
+  drawing: (plan.layoutTrace ?? [])
+    .filter((t) => t.drawing || t.notMeasured)
+    .map((t) => ({ layer: t.layerId, ...(t.drawing ? { drawing: t.drawing, laid: t.laid, laidFlipped: t.laidFlipped, offBy: t.offBy } : { notMeasured: t.notMeasured }) })),
   shots: Object.fromEntries([...shots].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))),
 };
 writeFileSync(join(outDir, `${label}.json`), JSON.stringify(result, null, 1));
@@ -124,6 +130,8 @@ if (against) {
     const count = (r: typeof result, id: string) => r.byRule[id] ?? 0;
     if (count(result, "QA_RULE_CONFLICT") > count(before, "QA_RULE_CONFLICT"))
       refused.push(`shot có luật đè nhau tăng: ${count(before, "QA_RULE_CONFLICT")} → ${count(result, "QA_RULE_CONFLICT")}`);
+    // A layer measured on its scene thumbnail and laid off it (2/12/2026): never let through.
+    if (count(result, "LAY_OFF_DRAWING") > 0) refused.push(`${count(result, "LAY_OFF_DRAWING")} lớp lệch bản vẽ (ảnh cảnh mẫu): LAY_OFF_DRAWING`);
     if (count(result, "QA_RULE_UNDECLARED") > 0) refused.push(`${count(result, "QA_RULE_UNDECLARED")} shot có luật đè nhau chưa khai thứ tự`);
     if (refused.length) {
       console.error(`\n✗ hồi quy kém đi so với ${against}:\n  ${refused.join("\n  ")}`);

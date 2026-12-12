@@ -63,6 +63,14 @@ export interface ResolveContext {
   labelHostOf?: (textAssetId: string) => string | undefined;
 }
 
+/** A person's face: the middle share of the box's width (each side of its centre), the top share of a close/bust box, of a whole figure's. */
+const FACE_ACROSS = 0.6;
+const FACE_DOWN_CLOSE = 0.45;
+const FACE_DOWN_WHOLE = 0.2;
+/** Words moved off a face keep this much (±1 units) from it, and shrink no further than this. */
+const FACE_GAP = 0.04;
+const FACE_MIN_SHRINK = 0.6;
+
 export function resolveShot(ctx: ResolveContext): void {
   const {
     scene,
@@ -278,6 +286,92 @@ export function resolveShot(ctx: ResolveContext): void {
             freed.push(`"${t.clip.text.replace(/\s+/g, " ").slice(0, 40)}"`);
           }
           if (freed.length) fixedHere("TXT_OFF_PICTURE", `Chữ trên thẻ giấy không nằm đè lên hình: ${freed.join(", ")}`);
+        }
+      }
+      // RULE (12/12/2026, V1 s2/1, s2/2, s3/1, s3/3, s5/1, the user: "chữ bị đè lên mặt"): words never lie on a person's
+      // face. The face is read off the person's box (a bust or close-up: the top 45% of it, a whole figure: the top 20%;
+      // the middle 60% across). Words on it move together, as one group, to the side of the frame with more room, shrunk
+      // to fit (not under 60%); words placed by an edit or the scene thumbnail are reported instead (step 2).
+      {
+        const faces = cutouts.flatMap(({ asset, media }, i) => {
+          if (media.text || !isCharacter(asset) || isLimbDescription(asset.description)) return [];
+          const layer = shotLayers.get(`s${scene.index}-${shot.order}-c${i + 1}`);
+          if (!layer) return [];
+          const e = halfExtents(layer.base, media, canvas);
+          const top = Math.max(-1, layer.base.y - e.hh);
+          const bottom = Math.min(1, layer.base.y + e.hh);
+          const close = bottom >= 0.95 && bottom - top >= 1.2;
+          return [
+            {
+              left: layer.base.x - e.hw * FACE_ACROSS,
+              right: layer.base.x + e.hw * FACE_ACROSS,
+              top,
+              bottom: top + (bottom - top) * (close ? FACE_DOWN_CLOSE : FACE_DOWN_WHOLE),
+            },
+          ];
+        });
+        const sized = [...shotTexts.entries()].flatMap(([key, t]) => {
+          if (t.base.rotation) return [];
+          const scale = t.base.scale || 1;
+          const lines = t.clip.text.split(String.fromCharCode(10));
+          const hh = lines.length * t.clip.style.size * 1.1 * scale * 0.5;
+          const width = Math.max(...lines.map((line) => textWidth(line) * faceWidthOf(t.clip.style.font)));
+          const hw = Math.min(t.clip.maxWidth, (width * t.clip.style.size * canvas.height) / canvas.width) * scale;
+          return [{ key, t, hw, hh }];
+        });
+        const onFace = sized.filter(({ t, hw, hh }) =>
+          faces.some((f) => t.base.x + hw > f.left && t.base.x - hw < f.right && t.base.y + hh > f.top && t.base.y - hh < f.bottom),
+        );
+        if (faces.length && onFace.length) {
+          const assetOf = (key: string) => (/^c(\d+)$/.test(key) ? cutouts[Number(key.slice(1)) - 1]?.asset : undefined);
+          const locked = onFace.filter(({ key }) => {
+            const a = assetOf(key);
+            return a ? pinnedLayer(scene.index, shot.order, a) : false;
+          });
+          const words = onFace.map(({ t }) => `"${t.clip.text.replace(/\s+/g, " ").slice(0, 30)}"`).join(", ");
+          if (locked.length) {
+            diag({
+              ruleId: "TXT_ON_FACE",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Chữ ${words} nằm đè lên mặt người, mà chỗ của chữ đã được ghim (theo ảnh cảnh mẫu/lần sửa): vẽ lại ảnh cảnh mẫu với chữ ở phía trống, hoặc đặt lại khung chữ.`,
+              owner: "scene-prompt",
+            });
+          } else {
+            const groupLeft = Math.min(...onFace.map(({ t, hw }) => t.base.x - hw));
+            const groupRight = Math.max(...onFace.map(({ t, hw }) => t.base.x + hw));
+            const faceLeft = Math.min(...faces.map((f) => f.left)) - FACE_GAP;
+            const faceRight = Math.max(...faces.map((f) => f.right)) + FACE_GAP;
+            const rooms = [
+              { from: -SAFE_X, to: faceLeft },
+              { from: faceRight, to: SAFE_X },
+            ].filter((r) => r.to > r.from);
+            const room = rooms.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
+            const width = groupRight - groupLeft;
+            const k = room ? Math.min(1, (room.to - room.from) / Math.max(0.01, width)) : 0;
+            if (!room || k < FACE_MIN_SHRINK) {
+              diag({
+                ruleId: "TXT_ON_FACE",
+                severity: "warning",
+                sceneIndex: scene.index,
+                shotOrder: shot.order,
+                message: `Chữ ${words} nằm đè lên mặt người và hai bên không đủ chỗ: lên shot lại (người nhỏ hơn hoặc chữ ở shot khác).`,
+                owner: "scene-prompt",
+              });
+            } else {
+              const centre = (groupLeft + groupRight) / 2;
+              const target = (room.from + room.to) / 2;
+              for (const { t } of onFace) {
+                t.base = { ...t.base, x: target + (t.base.x - centre) * k, scale: (t.base.scale || 1) * k };
+                const moved = animateLayer(knots, t.base, t.from, t.to, t.intro);
+                t.clip.transform = moved.transform;
+                if (moved.keyframes) t.clip.keyframes = moved.keyframes;
+                else delete t.clip.keyframes;
+              }
+              fixedHere("TXT_OFF_FACE", `Chữ không đè lên mặt người: ${words} sang phía trống${k < 1 ? ` (thu ×${k.toFixed(2)})` : ""}`);
+            }
+          }
         }
       }
       // RULE (V4 28/11/2026, user: "item bị dính nhau" — the locked page and the medical page laid over each other above the

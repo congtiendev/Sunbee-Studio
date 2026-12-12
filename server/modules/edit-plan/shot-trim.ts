@@ -8,7 +8,10 @@
  *     that is at least `minMs` long. Over that, the shot that is nearly the one before it goes first — the same people
  *     one size closer or wider (V4 scene 2: the family wide, then the family medium — the cut "như bị vấp") — else the
  *     last one (the silent beat after the words).
- * The first shot always stays. Pure, so it can be tested.
+ * The first shot always stays. A scene's held reaction (`hold`, `shared/hold-reaction.ts`: the last shot, a reaction held
+ * after a punchline or a shock) that the voice has no room for plays AFTER the words: it is not dropped for that
+ * (2/12/2026, "Nếu - Thì" s4/3 — the joke's held reaction was dropped as "the silent shot at the scene's end").
+ * Pure, so it can be tested.
  */
 
 export interface TrimShot {
@@ -18,10 +21,14 @@ export interface TrimShot {
   /** The plan's words for what's in it. */
   subject: string;
   shotSize: string;
+  /** The scene's held reaction (played after the words). */
+  hold?: boolean;
 }
 
 export interface Trimmed {
   keep: number[];
+  /** The held reaction kept after the words (its order). */
+  held?: number;
   dropped: { order: number; why: string }[];
 }
 
@@ -58,6 +65,13 @@ export function shotsToKeep(shots: TrimShot[], voiceSpanMs: number | null, minMs
     if (earlier && kept.length > 0) dropped.push({ order: shot.order, why: `lặp lại đúng hình của shot ${earlier.order}` });
     else kept.push(shot);
   }
+  // The held reaction the voice has no room for goes after the words: out of the count, back at the end. (One the voice
+  // carries stays where it is, inside the words — nothing changes for it.)
+  const last = kept[kept.length - 1];
+  const hold =
+    last?.hold === true && kept.length > 1 && voiceSpanMs !== null && !shotsToKeep(kept.map((k) => ({ ...k, hold: false })), voiceSpanMs, minMs, pauseEndsMs).keep.includes(last.order)
+      ? kept.pop()
+      : undefined;
   if (voiceSpanMs !== null) {
     const byLength = Math.max(1, Math.floor(voiceSpanMs / minMs));
     const room = pauseEndsMs ? Math.min(byLength, roomForShots(voiceSpanMs, pauseEndsMs, minMs)) : byLength;
@@ -77,5 +91,10 @@ export function shotsToKeep(shots: TrimShot[], voiceSpanMs: number | null, minMs
       });
     }
   }
-  return { keep: kept.map((s) => s.order), dropped: dropped.sort((a, b) => a.order - b.order) };
+  if (hold) kept.push(hold);
+  return {
+    keep: kept.map((s) => s.order),
+    ...(hold ? { held: hold.order } : {}),
+    dropped: dropped.sort((a, b) => a.order - b.order),
+  };
 }

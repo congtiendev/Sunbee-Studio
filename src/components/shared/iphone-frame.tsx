@@ -39,15 +39,28 @@ export function IPhoneFrame({
   children,
   className,
   time = "9:41",
+  size = "w-72",
+  width,
+  ...rest
 }: {
   children: ReactNode;
   className?: string;
   /** The clock in the status bar. */
   time?: string;
-}) {
+  /** The phone's width (a Tailwind width class); 288 px by default (Threads → Video). */
+  size?: string;
+  /** The phone's width in px, when it is measured (wins over `size`). */
+  width?: number;
+} & Record<`data-${string}`, string>) {
   return (
-    <div className={cn("mx-auto w-fit px-3 pb-6", className)}>
-      <div className="relative aspect-[389/800] w-72 [filter:drop-shadow(0_34px_28px_rgba(0,0,0,0.32))_drop-shadow(0_8px_10px_rgba(0,0,0,0.25))]">
+    <div className={cn("mx-auto w-fit px-3 pb-6", className)} {...rest}>
+      <div
+        className={cn(
+          "relative aspect-[389/800] [filter:drop-shadow(0_34px_28px_rgba(0,0,0,0.32))_drop-shadow(0_8px_10px_rgba(0,0,0,0.25))]",
+          width === undefined && size,
+        )}
+        style={width === undefined ? undefined : { width }}
+      >
         {/* What the phone shows, cut to its screen */}
         <div className="absolute inset-0" style={CUT}>
           <div className="absolute overflow-hidden bg-[#000]" style={SCREEN}>

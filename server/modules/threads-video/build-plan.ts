@@ -11,6 +11,12 @@ import {
   partsOfCard,
   speakable,
   tailOf,
+  timingFor,
+  THREADS_FAST,
+  THREADS_LAST_SOUND_MAX_SECONDS,
+  memeGapOf,
+  memesOneAtATime,
+  type ThreadsEditStyle,
   type ThreadsVideoCard,
   type ThreadsVideoSettings,
 } from "../../../shared/threads-video.js";
@@ -58,13 +64,17 @@ export interface PlanBlur {
 
 export interface PlanStage {
   image: string;
+  /** The part of the picture shown: from `cropTop` (0 when absent) down to `cropHeight`, in pixels of the picture. */
+  cropTop?: number;
   cropHeight: number;
   /** Pixel width of the card's picture. */
   imageWidth: number;
-  /** What is blurred in it: the posters' names (and pictures) that show at this height. */
+  /** What is blurred in it, in pixels of the shown part (from `cropTop`): the posters' names that show in it. */
   blurs: PlanBlur[];
   start: number;
   end: number;
+  /** "fast": a box of its own under the card's top, this many pixels of the video lower (0 when absent). */
+  offsetY?: number;
 }
 
 export interface PlanCard {
@@ -110,6 +120,8 @@ export interface PlanMeme {
 /** A card's sound plays at least this long, and on this far into the next card before it has faded out. */
 const SOUND_MIN_SECONDS = 1;
 const SOUND_OVERLAP_SECONDS = 0.15;
+/** The longest the last card's sound plays on (a longer one is cut there). */
+const LAST_SOUND_MAX_SECONDS = THREADS_LAST_SOUND_MAX_SECONDS;
 
 export interface PlanSound {
   path: string;
@@ -129,6 +141,8 @@ export interface BuildPlan {
   duration: number;
   /** The post's author credited in the bottom-right corner ("@name", until the closing screen); absent = no badge. */
   author?: string;
+  /** How it is cut: "fast" has no card fades, no dim backdrop, a louder music bed (skill threads-video-editing §8). */
+  style: ThreadsEditStyle;
 }
 
 export interface PlanInput {
@@ -136,7 +150,12 @@ export interface PlanInput {
   cardWidthPercent: number;
   settings: Pick<
     ThreadsVideoSettings,
-    "outro" | "memeEverySeconds" | "blurNames" | "cardRadius" | "centerVertical"
+    | "outro"
+    | "memeEverySeconds"
+    | "blurNames"
+    | "cardRadius"
+    | "centerVertical"
+    | "editStyle"
   >;
   /** The path of each card's picture, by file id. */
   imageOf: (fileId: string) => string;
@@ -149,7 +168,10 @@ export interface PlanInput {
   /** The meme of each card picked by feeling (by card id); when given, only those cards get one. */
   memeFor?: ReadonlyMap<string, MemeSource>;
   /** A sound effect on a card's moment, played as its words end (the punchline lands, then the sound). */
-  cardSounds?: ReadonlyMap<string, { path: string; volume: number }>;
+  cardSounds?: ReadonlyMap<
+    string,
+    { path: string; volume: number; /** Its own length. */ seconds?: number }
+  >;
   /** The pop of a card coming on (`volume`) and of a thread's next answer showing (`partVolume`); none when absent. */
   cardSound?: { path: string; volume: number; partVolume: number };
   /** The post's author to credit in a corner badge (only when the video's "authorBadge" is on). */
@@ -157,16 +179,19 @@ export interface PlanInput {
 }
 
 export function planBuild(input: PlanInput): BuildPlan {
+  const style: ThreadsEditStyle = input.settings.editStyle ?? "story";
+  const fast = style === "fast";
+  const timing = timingFor(style);
   const out: PlanCard[] = [];
-  let cursor = LEAD_SECONDS;
+  let cursor = timing.lead;
   for (const card of input.cards) {
     const texts = partsOfCard(card);
     const start = cursor;
     let t = start;
     const parts: PlanPart[] = texts.map((text, k) => {
       const v = input.voice(card, k);
-      const seconds = v.audio ? v.seconds : SILENT_PART_SECONDS;
-      if (k > 0) t += PART_GAP_SECONDS;
+      const seconds = v.audio ? v.seconds : timing.silentPart;
+      if (k > 0) t += timing.partGap;
       const part = {
         text,
         speech: speakable(text),
@@ -177,8 +202,8 @@ export function planBuild(input: PlanInput): BuildPlan {
       t += seconds;
       return part;
     });
-    const end = t + tailOf(card);
-    cursor = end + CARD_GAP_SECONDS;
+    const end = t + tailOf(card, style);
+    cursor = end + timing.gap;
 
     // The card is one picture that is not cut in two: while a part is read it shows down to where that part ends.
     const cuts =
@@ -228,7 +253,54 @@ export function planBuild(input: PlanInput): BuildPlan {
     const width = Math.round(
       (input.cardWidthPercent / 100) * THREADS_VIDEO_WIDTH,
     );
-    const place = cardPosition(card);
+    const place = cardPosition(card, style);
+    let top = Math.round(
+      (input.settings.centerVertical
+        ? // The whole card (as it is when fully shown) in the middle, so it does not jump as an answer is uncovered.
+          Math.max(0, (1 - cardHeightShare(card, input.cardWidthPercent)) / 2)
+        : place.y) * THREADS_VIDEO_HEIGHT,
+    );
+    // "fast": each part of a thread is a box of its own (the comment, each answer), stacked under one another with a
+    // little room, the next one coming in when the voice reaches it (sample 2 cut and joined the answers it kept).
+    if (fast && cuts.length > 0) {
+      const scale = width / card.width;
+      const bounds = parts.map((_, k) => ({
+        from: k === 0 ? 0 : Math.round(cuts[k - 1]!),
+        to: k < parts.length - 1 ? Math.round(cuts[k]!) : finalHeight,
+      }));
+      let offset = 0;
+      const offsets = bounds.map((b) => {
+        const at = offset;
+        offset += Math.round((b.to - b.from) * scale) + THREADS_FAST.stackGapPx;
+        return at;
+      });
+      const stackHeight = offset - THREADS_FAST.stackGapPx;
+      // Taller than the frame allows: the stack moves up (never above the top margin).
+      const lowest = Math.round(
+        THREADS_FAST.stackBottom * THREADS_VIDEO_HEIGHT,
+      );
+      if (top + stackHeight > lowest)
+        top = Math.max(
+          Math.round(0.03 * THREADS_VIDEO_HEIGHT),
+          lowest - stackHeight,
+        );
+      stages.splice(
+        0,
+        stages.length,
+        ...bounds.map((b, k) => ({
+          image: input.imageOf(card.fileId),
+          cropTop: b.from,
+          cropHeight: b.to,
+          imageWidth: card.width,
+          blurs: blursAt(b.to)
+            .filter((m) => m.y >= b.from - 4)
+            .map((m) => ({ ...m, y: Math.max(0, m.y - b.from) })),
+          start: k === 0 ? start : parts[k]!.start,
+          end,
+          offsetY: offsets[k]!,
+        })),
+      );
+    }
     out.push({
       card,
       start,
@@ -237,26 +309,18 @@ export function planBuild(input: PlanInput): BuildPlan {
       stages,
       box: {
         x: Math.round(place.x * THREADS_VIDEO_WIDTH - width / 2),
-        y: Math.round(
-          (input.settings.centerVertical
-            ? // The whole card (as it is when fully shown) in the middle, so it does not jump as an answer is uncovered.
-              Math.max(
-                0,
-                (1 - cardHeightShare(card, input.cardWidthPercent)) / 2,
-              )
-            : place.y) * THREADS_VIDEO_HEIGHT,
-        ),
+        y: top,
         width,
       },
     });
   }
-  const mainEnd = out.length ? out[out.length - 1]!.end + 0.3 : LEAD_SECONDS;
+  let mainEnd = out.length ? out[out.length - 1]!.end + 0.3 : timing.lead;
 
   // Memes: about one every `memeEverySeconds`, on a card long enough to show one, a little after the card comes in.
   const memes: PlanMeme[] = [];
   if (input.memes.length > 0 || input.memeFor) {
     let last = -Infinity;
-    for (const c of out) {
+    for (const [i, c] of out.entries()) {
       const picked = input.memeFor?.get(c.card.id);
       const next = picked ?? input.memes[memes.length % input.memes.length];
       if (!next) continue;
@@ -264,12 +328,17 @@ export function planBuild(input: PlanInput): BuildPlan {
         c.start,
         c.end,
         next.video ? (next.clipSeconds ?? 0) : null,
+        // "fast": right as the punchline (the card's last words) ends; the first card's while it is read.
+        fast
+          ? { wordsEnd: c.end - tailOf(c.card, style), first: i === 0 }
+          : undefined,
       );
       if (!slot) continue;
       const at = slot.start;
       // Picked by feeling: the card that calls for it gets it (two never run into each other). Otherwise one every N seconds.
       if (input.memeFor) {
-        if (!picked || (at - last < 3 && !picked.chosen)) continue;
+        if (!picked || (at - last < memeGapOf(style) && !picked.chosen))
+          continue;
       } else if (
         at - last < input.settings.memeEverySeconds &&
         memes.length > 0
@@ -279,10 +348,14 @@ export function planBuild(input: PlanInput): BuildPlan {
       const seconds = slot.seconds;
       // Off the card (as tall as it gets), so it never covers the words being read.
       const full = c.stages[c.stages.length - 1]!;
-      const cardHeight = (full.cropHeight / full.imageWidth) * c.box.width;
+      const cardHeight =
+        (full.offsetY ?? 0) +
+        ((full.cropHeight - (full.cropTop ?? 0)) / full.imageWidth) *
+          c.box.width;
       const area = memeArea(
         c.box.y / THREADS_VIDEO_HEIGHT,
         (c.box.y + cardHeight) / THREADS_VIDEO_HEIGHT,
+        style,
       );
       memes.push({
         area: {
@@ -304,6 +377,30 @@ export function planBuild(input: PlanInput): BuildPlan {
       last = at;
     }
   }
+  // Memes come in while their card is read and stay past the punchline: each is gone before the next comes in.
+  memes.splice(0, memes.length, ...memesOneAtATime(memes));
+  // "fast": the last punchline's meme runs past the last card's words; the video lasts until it is gone.
+  for (const m of memes) mainEnd = Math.max(mainEnd, m.start + m.seconds);
+  // The card sounds: each until the next card comes in (a 5–10 s sound ran over two or three cards: 30/11/2026). The
+  // last card's sound is heard out (2/12/2026: "the video was cut before the last sound ended"), at most
+  // `LAST_SOUND_MAX_SECONDS`, and the video lasts until it is.
+  const cardSounds = out.flatMap((c, i) => {
+    const sound = input.cardSounds?.get(c.card.id);
+    if (!sound) return [];
+    const start = Math.max(c.start, c.end - tailOf(c.card, style));
+    const next = out[i + 1]?.start;
+    const seconds =
+      next !== undefined
+        ? Math.max(SOUND_MIN_SECONDS, next + SOUND_OVERLAP_SECONDS - start)
+        : Math.max(
+            SOUND_MIN_SECONDS,
+            mainEnd - start,
+            Math.min(sound.seconds ?? 0, LAST_SOUND_MAX_SECONDS),
+          );
+    if (next === undefined) mainEnd = Math.max(mainEnd, start + seconds + 0.2);
+    const { seconds: _, ...rest } = sound;
+    return [{ ...rest, start, seconds }];
+  });
   return {
     cards: out,
     memes,
@@ -319,26 +416,11 @@ export function planBuild(input: PlanInput): BuildPlan {
             })),
           )
         : []),
-      ...out.flatMap((c, i) => {
-        const sound = input.cardSounds?.get(c.card.id);
-        if (!sound) return [];
-        const start = Math.max(c.start, c.end - tailOf(c.card));
-        // Until the next card comes in (a 5–10 s sound ran over two or three cards: 30/11/2026).
-        const until = out[i + 1]?.start ?? mainEnd;
-        return [
-          {
-            ...sound,
-            start,
-            seconds: Math.max(
-              SOUND_MIN_SECONDS,
-              until + SOUND_OVERLAP_SECONDS - start,
-            ),
-          },
-        ];
-      }),
+      ...cardSounds,
     ],
     mainEnd,
     duration: mainEnd + (input.settings.outro ? OUTRO_SECONDS : 0),
     ...(input.author ? { author: input.author } : {}),
+    style,
   };
 }

@@ -19,7 +19,6 @@ import VideoRow from "@/pages/main/projects/video-row";
 import type { Category, Project, VideoSummary } from "@shared/types";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-
 const ALL = "all";
 
 interface ProjectData {

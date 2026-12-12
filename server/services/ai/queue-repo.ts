@@ -66,8 +66,12 @@ export function tierOf(model: string): ModelTier {
   return /opus/i.test(model) ? "opus" : "sonnet";
 }
 
-/** A claimed request nobody answered within this long goes back to the queue (Claude Desktop closed, chat stopped). */
-export const CLAIM_TIMEOUT_MS = 15 * 60_000;
+/**
+ * A claimed request nobody answered within this long goes back to the queue (Claude Desktop closed, chat stopped). Long
+ * enough for the longest answer: a world painted and tried on the painter took a worker 20–25 min, and at 15 min it went
+ * back and a second worker painted it again.
+ */
+export const CLAIM_TIMEOUT_MS = 45 * 60_000;
 
 function toRow(raw: RawRow): QueueRow {
   return {
@@ -109,14 +113,20 @@ function releaseStale(userId: string): void {
 }
 
 /** The oldest waiting request of this user (of one model tier, when given), marked as claimed. */
-export function claimNext(userId: string, tier?: ModelTier): QueueRow | undefined {
+/** Takes the oldest waiting request (of one tier, and of some kinds by their schema name, when given). */
+export function claimNext(userId: string, tier?: ModelTier, kinds?: readonly string[]): QueueRow | undefined {
   releaseStale(userId);
   const db = getDb();
   return db.transaction(() => {
     const waiting = db
       .prepare("SELECT * FROM ai_queue WHERE user_id = ? AND status = 'pending' ORDER BY created_at")
       .all(userId) as RawRow[];
-    const raw = tier ? waiting.find((row) => tierOf((JSON.parse(row.request_json) as QueueRequest).model) === tier) : waiting[0];
+    const raw = waiting.find((row) => {
+      const request = JSON.parse(row.request_json) as QueueRequest & { schemaName?: string };
+      if (tier && tierOf(request.model) !== tier) return false;
+      // A worker that answers only some kinds (one session for the Threads module, 1/12/2026).
+      return !kinds?.length || kinds.includes(request.schemaName ?? "");
+    });
     if (!raw) return undefined;
     db.prepare("UPDATE ai_queue SET status = 'claimed', claimed_at = ? WHERE id = ?").run(new Date().toISOString(), raw.id);
     return toRow({ ...raw, status: "claimed" });
@@ -153,6 +163,8 @@ export interface QueueCounts {
   pending: number;
   claimed: number;
   doneToday: number;
+  /** How long the oldest request no worker has taken has waited, in seconds (0: none waits). Long: no worker is running. */
+  oldestWaitingSeconds: number;
 }
 
 export function queueCounts(userId: string): QueueCounts {
@@ -170,7 +182,11 @@ export function queueCounts(userId: string): QueueCounts {
       n: number;
     }
   ).n;
-  return { pending: count("pending"), pendingByTier, claimed: count("claimed"), doneToday };
+  const oldest = (
+    db.prepare("SELECT MIN(created_at) AS t FROM ai_queue WHERE user_id = ? AND status = 'pending'").get(userId) as { t: string | null }
+  ).t;
+  const oldestWaitingSeconds = oldest ? Math.max(0, Math.round((Date.now() - Date.parse(oldest)) / 1000)) : 0;
+  return { pending: count("pending"), pendingByTier, claimed: count("claimed"), doneToday, oldestWaitingSeconds };
 }
 
 /** The server restarted: nobody is waiting for the open requests any more. Old finished rows are dropped after a week. */

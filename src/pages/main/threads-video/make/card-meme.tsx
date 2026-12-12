@@ -26,6 +26,7 @@ export function CardMeme({
   choice,
   picking,
   onChoose,
+  onAi,
 }: {
   /** What plays on this card now (the AI's or the user's), if anything. */
   pick: ThreadsMemePick | undefined;
@@ -35,43 +36,75 @@ export function CardMeme({
   picking: boolean;
   /** A file id, null for no meme, undefined to let the AI decide again. */
   onChoose: (fileId: string | null | undefined) => void;
+  /** "AI chọn meme": the AI finds a meme and a sound for this card and puts them on it. */
+  onAi?: () => Promise<void>;
 }) {
   const t = useTranslations("threadsVideo.make.cards.meme");
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const askAi = async () => {
+    if (!onAi || asking) return;
+    setAsking(true);
+    setAiError(null);
+    try {
+      await onAi();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAsking(false);
+    }
+  };
   const who =
     choice === undefined ? t("byAi") : choice === null ? t("off") : t("byYou");
+  // One row (7/12/2026, the user: "this many buttons is not good"): a click on it opens the picker (change, back to the
+  // AI, take off); beside it only the two quick ones — the AI picks for this card, or the meme goes.
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-3 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] p-2">
-        <span className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-md bg-[#111]">
-          {picking ? (
-            <Spinner className="size-4" />
-          ) : pick ? (
-            <MemeThumb fileId={pick.fileId} video={pick.video} />
-          ) : (
-            <span className="text-[10px] text-[#6E6E6E]">—</span>
-          )}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate text-[13px] text-[#E5E5E5]">
-            {picking ? t("picking") : (pick?.name ?? t("none"))}
+      <div className="flex items-center gap-1 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] p-2 transition-colors hover:border-[#4A4A4A]">
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          title={t("change")}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-start outline-none"
+        >
+          <span className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-md bg-[#111]">
+            {picking ? (
+              <Spinner className="size-4" />
+            ) : pick ? (
+              <MemeThumb fileId={pick.fileId} video={pick.video} live />
+            ) : (
+              <span className="text-[18px] text-[#6E6E6E]">+</span>
+            )}
           </span>
-          <span className="text-[10.5px] text-[#8A8A8A]">{who}</span>
-        </span>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        <SmallButton onClick={() => setOpen(true)}>{t("change")}</SmallButton>
-        {choice !== null && pick && (
-          <SmallButton onClick={() => onChoose(null)}>
-            {t("remove")}
-          </SmallButton>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[13px] text-[#E5E5E5]">
+              {picking ? t("picking") : (pick?.name ?? t("none"))}
+            </span>
+            <span className="text-[10.5px] text-[#8A8A8A]">{who}</span>
+          </span>
+        </button>
+        {onAi && (
+          <IconAction
+            title={asking ? t("aiPicking") : t("aiPickHint")}
+            disabled={asking}
+            onClick={() => void askAi()}
+            accent
+          >
+            {asking ? <Spinner className="size-3.5" /> : "✨"}
+          </IconAction>
         )}
-        {choice !== undefined && (
-          <SmallButton onClick={() => onChoose(undefined)}>
-            {t("backToAi")}
-          </SmallButton>
+        {pick && choice !== null && (
+          <IconAction title={t("removeHint")} onClick={() => onChoose(null)}>
+            ✕
+          </IconAction>
         )}
       </div>
+      {aiError && (
+        <p className="rounded-md bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-500 dark:text-red-400">
+          {aiError}
+        </p>
+      )}
       {open && (
         <MemeDialog
           value={pick?.fileId}
@@ -80,32 +113,92 @@ export function CardMeme({
             onChoose(fileId);
             setOpen(false);
           }}
+          onRemove={
+            pick && choice !== null
+              ? () => {
+                  onChoose(null);
+                  setOpen(false);
+                }
+              : undefined
+          }
+          onAuto={
+            choice !== undefined
+              ? () => {
+                  onChoose(undefined);
+                  setOpen(false);
+                }
+              : undefined
+          }
+          onAi={
+            onAi &&
+            (async () => {
+              await onAi();
+              setOpen(false);
+            })
+          }
         />
       )}
     </div>
   );
 }
 
-function SmallButton({
+/** A square icon button beside the meme's row. */
+function IconAction({
+  title,
   onClick,
+  disabled,
+  accent = false,
   children,
 }: {
+  title: string;
   onClick: () => void;
+  disabled?: boolean;
+  /** The AI's action: blue. */
+  accent?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
+      title={title}
+      aria-label={title}
+      disabled={disabled}
       onClick={onClick}
-      className="cursor-pointer rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#C8C8C8] transition-colors outline-none hover:bg-white/[0.12] hover:text-white focus-visible:ring-2 focus-visible:ring-[#4BA3FF]"
+      className={cn(
+        "grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#4BA3FF] disabled:cursor-wait disabled:opacity-60",
+        accent
+          ? "bg-[#2D8CEB]/15 text-[#4BA3FF] hover:bg-[#2D8CEB]/30"
+          : "text-[#8A8A8A] hover:bg-white/[0.08] hover:text-white",
+      )}
     >
       {children}
     </button>
   );
 }
 
-function MemeThumb({ fileId, video }: { fileId: string; video: boolean }) {
+/**
+ * A meme's look. A clip plays only when `live` (the open card's one meme); in the picker's grid it is a still: a
+ * <video> per tile held the browser's few connections to the server and the phone's backdrop played black (2/12/2026).
+ */
+function MemeThumb({
+  fileId,
+  video,
+  live = false,
+}: {
+  fileId: string;
+  video: boolean;
+  live?: boolean;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
+  if (video && !live)
+    return (
+      <img
+        src={`/api/files/${fileId}/poster`}
+        alt=""
+        loading="lazy"
+        className="size-full object-contain"
+      />
+    );
   return video ? (
     <video
       ref={ref}
@@ -132,6 +225,7 @@ export function MemeDialog({
   onPick,
   onRemove,
   onAuto,
+  onAi,
 }: {
   value: string | undefined;
   onClose: () => void;
@@ -140,10 +234,26 @@ export function MemeDialog({
   onRemove?: () => void;
   /** Hands the card back to the AI (shown when given). */
   onAuto?: () => void;
+  /** "AI chọn meme": the AI finds a meme and a sound for this card and puts them on it (shown when given). */
+  onAi?: () => Promise<void>;
 }) {
   const t = useTranslations("threadsVideo.make.cards.meme");
   const [memes, setMemes] = useState<LibraryAsset[] | null>(null);
   const [query, setQuery] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const askAi = async () => {
+    if (!onAi || asking) return;
+    setAsking(true);
+    setAiError(null);
+    try {
+      await onAi();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAsking(false);
+    }
+  };
   useEffect(() => {
     let active = true;
     apiClient.assets.library.list({ folder: "meme" }).then(
@@ -186,15 +296,34 @@ export function MemeDialog({
             placeholder={t("search")}
             className="h-9 min-w-0 flex-1 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] px-3 text-sm text-[#E5E5E5] outline-none placeholder:text-[#6E6E6E] focus:border-[#4BA3FF]"
           />
+          {onAi && (
+            <button
+              type="button"
+              disabled={asking}
+              title={t("aiPickHint")}
+              onClick={() => void askAi()}
+              className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#2D8CEB] px-3 text-xs font-medium text-white transition-colors hover:bg-[#4BA3FF] disabled:cursor-wait disabled:opacity-70"
+            >
+              {asking ? <Spinner className="size-3.5" /> : "✨"}
+              {asking ? t("aiPicking") : t("aiPick")}
+            </button>
+          )}
           {onAuto && (
-            <DialogAction onClick={onAuto}>{t("backToAi")}</DialogAction>
+            <DialogAction onClick={onAuto} title={t("backToAiHint")}>
+              {t("backToAi")}
+            </DialogAction>
           )}
           {onRemove && (
-            <DialogAction danger onClick={onRemove}>
+            <DialogAction danger onClick={onRemove} title={t("removeHint")}>
               {t("remove")}
             </DialogAction>
           )}
         </div>
+        {aiError && (
+          <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-500 dark:text-red-400">
+            {aiError}
+          </p>
+        )}
         <div className="-me-2 custom-scrollbar min-h-0 flex-1 overflow-y-auto pe-2">
           {memes === null ? (
             <div className="grid place-items-center py-16">
@@ -243,15 +372,19 @@ export function MemeDialog({
 function DialogAction({
   danger = false,
   onClick,
+  title,
   children,
 }: {
   danger?: boolean;
   onClick: () => void;
+  /** What the button does, shown on hover. */
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
+      title={title}
       onClick={onClick}
       className={cn(
         "h-9 shrink-0 cursor-pointer rounded-lg px-3 text-xs font-medium transition-colors",
@@ -308,6 +441,9 @@ export function SoundDialog({
     const el = new Audio(apiClient.assets.systemSounds.audioUrl(id));
     audio.current = el;
     el.onended = () => setListening(null);
+    el.onpause = () => {
+      if (audio.current === el) setListening(null);
+    };
     setListening(id);
     void el.play().catch(() => setListening(null));
   };

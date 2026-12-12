@@ -27,6 +27,8 @@ interface Layer {
 
 /** Hanging off the top or a side by more than this share of the frame (a deliberate edge cut bleeds ~1%). */
 const OFF_FRAME = 0.06;
+/** …and by this much it is an error (the picture is mostly not seen). */
+const OFF_FRAME_ERROR = 0.25;
 /** The same picture on the same backdrop growing or shrinking more than this at a cut, the camera unchanged. */
 const SIZE_JUMP = 1.3;
 /** A layer cut off at the bottom edge that is shorter than this share of the frame: the subtitles cover its top. */
@@ -54,6 +56,10 @@ const HELD_MS = 900; // (1200 → 900 on 28/11/2026: "sprite chỉ dừng chuy�
 const HELD_FIGURE_HEIGHT = 0.4;
 const HELD_SCALE_PP = 0.012;
 const HELD_YX_PP = 0.006;
+/** A shot this long where nothing changes drawing and nothing moves more than these (scale share / ±1 units) is still. */
+const STILL_SHOT_MS = 2500;
+const STILL_SHOT_SCALE = 0.01;
+const STILL_SHOT_SHIFT = 0.01;
 /** Words may not bleed at all: a letter cut by the edge reads wrong (a picture's deliberate bleed is OFF_FRAME). */
 const TEXT_OFF_FRAME = 0.005;
 
@@ -64,6 +70,8 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
   for (const clip of timeline.visual) {
     // Decoration over the whole picture (the swarm of cursors) flies through the edges on purpose.
     if (clip.layer >= DECOR_LAYER) continue;
+    // (A person's contact shadow lies under their feet by design: not a picture of the shot.)
+    if (clip.id.endsWith("-shadow")) continue;
     const key = `${clip.layer}:${clip.id.replace(/-\d+$/, "")}`;
     const known = layers.get(key);
     if (known) {
@@ -143,7 +151,9 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
     if (out) {
       diag({
         ruleId: "GEO_OFF_FRAME",
-        severity: "warning",
+        // RULE (12/12/2026, V1 s3/2: a server rack and waves laid 72%–189% outside the frame went out as warnings): a
+        // picture mostly outside the frame is a broken shot, not a style choice — it blocks handover.
+        severity: out.over >= OFF_FRAME_ERROR ? "error" : "warning",
         ...where(l),
         message: `Một lớp tràn ra ngoài khung ${pct(out.over)} (mép ${out.side}) — vị trí/cỡ của nó trong kế hoạch shot sai, hoặc máy đẩy vào mang nó ra ngoài: lên shot lại cảnh này.`,
         owner: "scene-prompt",
@@ -260,6 +270,43 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
       });
       break;
     }
+  }
+
+  // RULE (12/12/2026, the user: "bg có cảnh vật thì phải chuyển động không được để nó tĩnh"; V1 s4/1, a laptop shot of
+  // 6 s with nothing moving): a shot held this long with no drawing changing (no sprite playing) and no layer or
+  // backdrop moving is a photo, not a film. The fix is a moving thing in the picture (a fan, the screen, the hand on
+  // the mouse) planned at the prompt step (image-assets §3).
+  const shotKeys = [...new Set(all.map((l) => l.shot))];
+  for (const shot of shotKeys) {
+    if (shot.includes("?")) continue;
+    const here = all.filter((l) => l.shot === shot);
+    const from = Math.min(...here.flatMap((l) => l.clips.map((c) => c.startMs)));
+    const to = Math.max(...here.flatMap((l) => l.clips.map((c) => c.startMs + c.durationMs)));
+    if (to - from < STILL_SHOT_MS) continue;
+    const moves = here.some((l) => {
+      if (l.mediaIds.size > 1) return true;
+      for (const key of ["scale", "x", "y"] as const) {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (const c of l.clips)
+          for (let t = 0; t <= c.durationMs; t += SAMPLE_MS * 3) {
+            const v = transformAt(c, t)[key];
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+          }
+        if (hi - lo >= (key === "scale" ? STILL_SHOT_SCALE : STILL_SHOT_SHIFT)) return true;
+      }
+      return false;
+    });
+    if (moves) continue;
+    const first = here.find((l) => l.clip.role === "background") ?? here[0]!;
+    diag({
+      ruleId: "MOT_STILL_SHOT",
+      severity: "warning",
+      ...where(first),
+      message: `Shot đứng yên ${((to - from) / 1000).toFixed(1)} s: không hình nào chuyển động, nền cũng không — như ảnh chụp. Ở bước 2 cho một thứ trong cảnh chuyển động (quạt quay, màn hình cuộn, tay lăn chuột, lá cây, khói…) thành sprite lặp riêng.`,
+      owner: "scene-prompt",
+    });
   }
 
   // A layer covering most of the frame while others are on screen hides them.

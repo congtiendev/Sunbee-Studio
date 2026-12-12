@@ -2,19 +2,15 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTranslations } from "@/i18n";
-import { DownloadIcon, LinkIcon, PlayIcon, TrashBinIcon } from "@/icons";
+import { LinkIcon, PlayIcon, TrashBinIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { threadsVideoMakeUrl } from "@/lib/paths";
 import { IconButton } from "@/pages/main/studio/steps/edit-plan/editor-ui";
 import { formatClock } from "@/pages/main/studio/steps/script/format-clock";
-import {
-  cleanCardText,
-  type ThreadsBuiltVideo,
-  videoDownloadName,
-  videoDownloadUrl,
-} from "@shared/threads-video";
+import { cleanCardText, type ThreadsBuiltVideo } from "@shared/threads-video";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import { DownloadButton } from "./download-button";
 import { BuiltVideoDialog } from "./built-video-dialog";
 import { Avatar } from "./post-card";
 
@@ -144,19 +140,12 @@ export function BuiltVideos({ onCount }: { onCount: (count: number) => void }) {
                         {t("rebuild")}
                       </Button>
                       <span className="flex items-center gap-0.5">
-                        <a
-                          href={videoDownloadUrl(
-                            item.result.fileId,
-                            item.text,
-                            item.videoId,
-                          )}
-                          download={videoDownloadName(item.text, item.videoId)}
-                          title={t("download")}
-                          aria-label={t("download")}
-                          className="inline-flex size-8 items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
-                        >
-                          <DownloadIcon className="size-4" />
-                        </a>
+                        <DownloadButton
+                          videoId={item.videoId}
+                          fileId={item.result.fileId}
+                          text={item.text}
+                          className="inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-gray-300 transition-colors hover:bg-white/10 hover:text-white"
+                        />
                         <a
                           href={item.postUrl}
                           target="_blank"

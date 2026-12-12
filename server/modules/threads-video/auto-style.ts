@@ -9,6 +9,10 @@ import {
 } from "../../../shared/threads-video.js";
 import { GENRE_DEFAULT_VOICE } from "../../../shared/video-format.js";
 import {
+  VOICE_GROUP_LABELS,
+  voiceGroupOf,
+} from "../../../shared/voice-groups.js";
+import {
   firstAvailableProvider,
   runTask,
   taskContextFor,
@@ -26,6 +30,22 @@ import { getVideo, updateVideo } from "./video-repo.js";
 const COMMENTS = 6;
 
 const running = new Set<string>();
+
+/** What the AI hears of a voice: how it sounds (its group, `voice-groups.ts`) and whether it is installed. */
+function aboutVoice(
+  voice: { name: string; presetId?: string; presetVoiceId?: string },
+  installed: boolean,
+): string | undefined {
+  const group = voiceGroupOf(voice);
+  const parts = [
+    ...((voice.presetVoiceId ?? voice.presetId) === "Adam bựa"
+      ? ["giọng hài, bựa"]
+      : []),
+    ...(group ? [VOICE_GROUP_LABELS[group]] : []),
+    ...(installed ? ["đã cài"] : []),
+  ];
+  return parts.length > 0 ? parts.join("; ") : undefined;
+}
 
 /**
  * Starts choosing the video's genre, voice and music from its post, in the background (it waits for the AI, which may
@@ -93,13 +113,13 @@ async function chooseStyle(userId: string, videoId: string): Promise<void> {
     ...profiles.map((p) => ({
       name: p.name,
       profileId: p.id,
-      about: p.presetId === "Adam bựa" ? "giọng hài, bựa (đã cài)" : "đã cài",
+      about: aboutVoice(p, true),
     })),
     ...VIENEU_PRESETS.filter((p) => p.editorsPick && !installed.has(p.id)).map(
       (p) => ({
         name: p.name,
         presetId: p.id,
-        about: p.id === "Adam bựa" ? "giọng hài, bựa" : undefined,
+        about: aboutVoice({ name: p.name, presetId: p.id }, false),
       }),
     ),
   ];
@@ -158,13 +178,24 @@ async function chooseStyle(userId: string, videoId: string): Promise<void> {
   const now = getVideo(userId, videoId);
   if (!now) return;
   const mine = new Set(now.settings.userSet ?? []);
-  const chosen = { videoGenre: answer.videoGenre, voiceProfileId, musicFileId };
+  const chosen = {
+    videoGenre: answer.videoGenre,
+    voiceProfileId,
+    musicFileId,
+    editStyle: answer.editStyle,
+  };
   const settings = { ...now.settings };
   for (const field of THREADS_STYLE_FIELDS) {
     if (mine.has(field)) continue;
     const value = chosen[field];
     if (field === "videoGenre") settings.videoGenre = answer.videoGenre;
-    else if (value) settings[field] = value;
+    else if (field === "editStyle") {
+      if (answer.editStyle) settings.editStyle = answer.editStyle;
+      // A "fast" compilation ends on its last card, with no outro (sample 2).
+      // …unless the user set the outro by hand (1/12/2026).
+      if (answer.editStyle === "fast" && !settings.outroByHand)
+        settings.outro = false;
+    } else if (value) settings[field] = value;
   }
   settings.autoStyle = {
     status: "done",

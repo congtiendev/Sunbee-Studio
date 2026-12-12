@@ -1,5 +1,10 @@
 import { descriptionKey, needsDrawnContent } from "./real-backgrounds.js";
-import { isRealPhoto, isRealPhotoItem, type RequiredAsset, type ScriptScene } from "./types.js";
+import {
+  isRealPhoto,
+  isRealPhotoItem,
+  type RequiredAsset,
+  type ScriptScene,
+} from "./types.js";
 
 /**
  * "Item ảnh thật": a per-video switch (with its own percentage) that makes some of the small ITEMS — the props that
@@ -20,19 +25,31 @@ const NOT_AN_OBJECT =
 
 /** A drawn small item ("Item: …") that could be a real object. */
 export function isDrawnItem(asset: RequiredAsset): boolean {
-  return asset.type === "image" && asset.layer === "cutout" && !asset.text && /^item\s*:/i.test((asset.drawnDescription ?? asset.description).trim());
+  return (
+    asset.type === "image" &&
+    asset.layer === "cutout" &&
+    !asset.text &&
+    /^item\s*:/i.test((asset.drawnDescription ?? asset.description).trim())
+  );
 }
 
 /** The description the item had as a drawing (kept in `drawnDescription` once it is a real photo). */
-const drawnOf = (asset: RequiredAsset) => asset.drawnDescription ?? asset.description;
+const drawnOf = (asset: RequiredAsset) =>
+  asset.drawnDescription ?? asset.description;
 
 /** Every small item of the scenes: drawn ones, and the ones already made real photos. */
 function isItemPicture(asset: RequiredAsset): boolean {
-  return isDrawnItem(asset) || (asset.drawnDescription !== undefined && isRealPhotoItem(asset));
+  return (
+    isDrawnItem(asset) ||
+    (asset.drawnDescription !== undefined && isRealPhotoItem(asset))
+  );
 }
 
 /** Whether the drawn item is a physical object a photograph can stand in for (not a symbol, an effect or text). */
-export function eligibleItem(asset: RequiredAsset, peopleNames: string[]): boolean {
+export function eligibleItem(
+  asset: RequiredAsset,
+  peopleNames: string[],
+): boolean {
   if (asset.sourceLock || !isItemPicture(asset)) return false;
   const text = drawnOf(asset);
   // A symbol or an effect, or one with words/a label/a screen drawn into it: a photograph can't have those.
@@ -52,7 +69,13 @@ export function objectNameOf(description: string): string {
 
 /** The object's name in two words ("Đĩa quýt (đĩa sứ…)" → "đĩa quýt"), to find it elsewhere in the video. */
 export function objectHead(description: string): string {
-  return objectNameOf(description).split("(")[0]!.trim().toLowerCase().split(/\s+/).slice(0, 2).join(" ");
+  return objectNameOf(description)
+    .split("(")[0]!
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .slice(0, 2)
+    .join(" ");
 }
 
 /**
@@ -63,7 +86,12 @@ export function objectHead(description: string): string {
  */
 export function recurringItemKeys(scenes: ScriptScene[]): Set<string> {
   const texts: { key: string; text: string }[] = [];
-  for (const scene of scenes) for (const asset of scene.requiredAssets) texts.push({ key: descriptionKey(drawnOf(asset)), text: drawnOf(asset).toLowerCase() });
+  for (const scene of scenes)
+    for (const asset of scene.requiredAssets)
+      texts.push({
+        key: descriptionKey(drawnOf(asset)),
+        text: drawnOf(asset).toLowerCase(),
+      });
   const out = new Set<string>();
   for (const scene of scenes) {
     for (const asset of scene.requiredAssets) {
@@ -73,7 +101,11 @@ export function recurringItemKeys(scenes: ScriptScene[]): Set<string> {
       if (head.length < 3) continue;
       // Whole words only: "đĩa quýt" is found in "… một đĩa quýt …", not inside another word.
       const at = (text: string) => {
-        for (let i = text.indexOf(head); i >= 0; i = text.indexOf(head, i + 1)) {
+        for (
+          let i = text.indexOf(head);
+          i >= 0;
+          i = text.indexOf(head, i + 1)
+        ) {
           const before = text[i - 1] ?? " ";
           const after = text[i + head.length] ?? " ";
           if (!/\p{L}/u.test(before) && !/\p{L}/u.test(after)) return true;
@@ -113,7 +145,13 @@ export interface RealItemsResult {
 }
 
 /** Which small items become real photos so their share lands on the target (rounded to a whole item). */
-export function chooseRealItems({ scenes, peopleNames, pickedAssetIds, current, share }: RealItemsInput): RealItemsResult {
+export function chooseRealItems({
+  scenes,
+  peopleNames,
+  pickedAssetIds,
+  current,
+  share,
+}: RealItemsInput): RealItemsResult {
   const total = new Set<string>();
   const recurring = recurringItemKeys(scenes);
   const eligible = new Map<string, { picked: boolean; realPicked: boolean }>();
@@ -134,13 +172,19 @@ export function chooseRealItems({ scenes, peopleNames, pickedAssetIds, current, 
   const target = Math.round(Math.min(1, Math.max(0, share)) * total.size);
   const chosen = new Set(current.filter((key) => eligible.has(key)));
   // Over the target (a lowered percentage): drop the ones without a found photo first, in a stable order.
-  const droppable = [...chosen].sort((a, b) => Number(eligible.get(a)!.realPicked) - Number(eligible.get(b)!.realPicked) || spread(b) - spread(a));
+  const droppable = [...chosen].sort(
+    (a, b) =>
+      Number(eligible.get(a)!.realPicked) -
+        Number(eligible.get(b)!.realPicked) || spread(b) - spread(a),
+  );
   for (const key of droppable) {
     if (chosen.size <= target) break;
     chosen.delete(key);
   }
   // Under it: add, spread over the video, never an item whose drawn picture is already made.
-  const candidates = [...eligible.entries()].filter(([key, entry]) => !chosen.has(key) && !entry.picked).sort((a, b) => spread(a[0]) - spread(b[0]));
+  const candidates = [...eligible.entries()]
+    .filter(([key, entry]) => !chosen.has(key) && !entry.picked)
+    .sort((a, b) => spread(a[0]) - spread(b[0]));
   for (const [key] of candidates) {
     if (chosen.size >= target) break;
     chosen.add(key);
@@ -149,7 +193,9 @@ export function chooseRealItems({ scenes, peopleNames, pickedAssetIds, current, 
     keys: [...chosen],
     realPictures: chosen.size,
     totalPictures: total.size,
-    skippedWithPictures: [...eligible.entries()].filter(([key, entry]) => entry.picked && !chosen.has(key)).length,
+    skippedWithPictures: [...eligible.entries()].filter(
+      ([key, entry]) => entry.picked && !chosen.has(key),
+    ).length,
   };
 }
 
@@ -161,7 +207,11 @@ export interface AppliedItems {
 }
 
 /** The scenes with the chosen items as real photos ("Ảnh thật (tách nền): <object>", the drawing kept in `drawnDescription`) and every other item drawn. */
-export function applyRealItems(scenes: ScriptScene[], keys: Iterable<string>, peopleNames: string[]): AppliedItems {
+export function applyRealItems(
+  scenes: ScriptScene[],
+  keys: Iterable<string>,
+  peopleNames: string[],
+): AppliedItems {
   const chosen = new Set(keys);
   const recurring = recurringItemKeys(scenes);
   let converted = 0;
@@ -171,7 +221,10 @@ export function applyRealItems(scenes: ScriptScene[], keys: Iterable<string>, pe
     const requiredAssets = scene.requiredAssets.map((asset) => {
       // A picture the user pinned as real or drawn by hand is never changed by the switch.
       if (!isItemPicture(asset) || asset.sourceLock) return asset;
-      const real = chosen.has(descriptionKey(drawnOf(asset))) && eligibleItem(asset, peopleNames) && !recurring.has(descriptionKey(drawnOf(asset)));
+      const real =
+        chosen.has(descriptionKey(drawnOf(asset))) &&
+        eligibleItem(asset, peopleNames) &&
+        !recurring.has(descriptionKey(drawnOf(asset)));
       if (!real) {
         if (asset.drawnDescription === undefined) return asset;
         changed = true;
@@ -181,7 +234,8 @@ export function applyRealItems(scenes: ScriptScene[], keys: Iterable<string>, pe
       }
       const drawn = drawnOf(asset);
       const description = `${REAL_ITEM_PREFIX}${objectNameOf(drawn)}`;
-      if (asset.description === description && asset.drawnDescription === drawn) return asset;
+      if (asset.description === description && asset.drawnDescription === drawn)
+        return asset;
       changed = true;
       if (asset.drawnDescription === undefined) converted += 1;
       return { ...asset, description, drawnDescription: drawn };
@@ -207,7 +261,10 @@ export function realItemGroups(scenes: ScriptScene[]): RealItemGroup[] {
   for (const scene of [...scenes].sort((a, b) => a.index - b.index)) {
     const inShotOrder = scene.requiredAssets
       .map((asset, i) => ({ asset, i }))
-      .sort((a, b) => (a.asset.shot ?? Infinity) - (b.asset.shot ?? Infinity) || a.i - b.i);
+      .sort(
+        (a, b) =>
+          (a.asset.shot ?? Infinity) - (b.asset.shot ?? Infinity) || a.i - b.i,
+      );
     for (const { asset } of inShotOrder) {
       if (!isRealPhoto(asset) || !isRealPhotoItem(asset)) continue;
       const key = descriptionKey(asset.description);
@@ -220,7 +277,9 @@ export function realItemGroups(scenes: ScriptScene[]): RealItemGroup[] {
         code: `i${groups.size + 1}`,
         key,
         description: asset.description,
-        object: asset.description.replace(/^ảnh thật\s*\(tách nền\)\s*:\s*/i, "").trim(),
+        object: asset.description
+          .replace(/^ảnh thật\s*\(tách nền\)\s*:\s*/i, "")
+          .trim(),
         slots: [{ sceneIndex: scene.index, assetId: asset.id }],
       });
     }
@@ -229,11 +288,15 @@ export function realItemGroups(scenes: ScriptScene[]): RealItemGroup[] {
 }
 
 /** How many of the small items (distinct) are real photos, and how many there are in all. */
-export function realItemShare(scenes: ScriptScene[]): { real: number; total: number } {
+export function realItemShare(scenes: ScriptScene[]): {
+  real: number;
+  total: number;
+} {
   const all = new Map<string, boolean>();
   for (const scene of scenes) {
     for (const asset of scene.requiredAssets) {
-      if (isItemPicture(asset)) all.set(descriptionKey(drawnOf(asset)), isRealPhotoItem(asset));
+      if (isItemPicture(asset))
+        all.set(descriptionKey(drawnOf(asset)), isRealPhotoItem(asset));
     }
   }
   return { real: [...all.values()].filter(Boolean).length, total: all.size };
@@ -244,10 +307,15 @@ export function realItemShare(scenes: ScriptScene[]): { real: number; total: num
 const LARGE_REAL_OBJECT =
   /(?<![\p{L}])(?:phương tiện|xe máy|xe gắn máy|xe tay ga|xe số|xe côn|mô tô|xe mô tô|xe đạp|xe đạp điện|xe điện|xe hơi|ô tô|xe ô tô|xe buýt|xe bus|xe khách|xe tải|xe bán tải|xe container|xe ben|xe taxi|taxi|xe ôm|xe cứu thương|xe cứu hỏa|xe cảnh sát|xe lăn|xe ba gác|xe cút kít|xe kéo|xe lu|xe cẩu|máy xúc|xe lửa|thuyền|ghe|ca nô|tàu thủy|tàu hỏa|tàu điện|tàu ngầm|máy bay|trực thăng|khinh khí cầu|drone|máy giặt|tủ lạnh|đàn piano|đàn organ)(?![\p{L}])/iu;
 /** A description that says the object is NOT drawn (an invisible saddle, "no motorbike…"): the sprite only poses as if on it. */
-const OBJECT_NOT_DRAWN = /không (?:vẽ|có) (?:xe|phương tiện|vật)|vô hình|no (?:vehicle|motorbike|bicycle|car)/i;
+const OBJECT_NOT_DRAWN =
+  /không (?:vẽ|có) (?:xe|phương tiện|vật)|vô hình|no (?:vehicle|motorbike|bicycle|car)/i;
 
 /** An AI-drawn cutout/sprite that draws a vehicle or a big object (it should be a real PNG item with the sprite laid over it). */
 export function drawsLargeObject(asset: RequiredAsset): boolean {
-  if (asset.type !== "image" || asset.layer !== "cutout" || isRealPhoto(asset)) return false;
-  return LARGE_REAL_OBJECT.test(asset.description) && !OBJECT_NOT_DRAWN.test(asset.description);
+  if (asset.type !== "image" || asset.layer !== "cutout" || isRealPhoto(asset))
+    return false;
+  return (
+    LARGE_REAL_OBJECT.test(asset.description) &&
+    !OBJECT_NOT_DRAWN.test(asset.description)
+  );
 }

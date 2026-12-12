@@ -30,6 +30,7 @@ export async function writeScriptFromIdea(
     skillId: req.styleTemplateId,
     videoId: req.videoId,
     genreType: "script",
+    writing: true,
   });
 
   const videoGenre = videoGenreWordsFor(caller, req.videoId);

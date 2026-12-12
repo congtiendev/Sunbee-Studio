@@ -34,7 +34,7 @@ import type {
   SceneShot,
   ScriptScene,
 } from "../../../shared/types.js";
-import type { VideoFormat } from "../../../shared/video-format.js";
+import { SCENE_TIMES, type VideoFormat } from "../../../shared/video-format.js";
 
 const REQUIRED_ASSET_TYPES = ["image", "video", "audio", "graphic"] as const;
 const REQUIRED_ASSET_SOURCES = ["generate", "stock", "provided"] as const;
@@ -238,6 +238,21 @@ export function normalizeShots(shots: SceneShot[] | undefined): SceneShot[] {
 }
 
 /**
+ * How a code video's scenes are cut: cinecode's story step (MIT © 2026 Zakaria Fatahi, `.claude/skills/cinecode/SKILL.md`
+ * §1 "The story": "Locations and times", "Write for what the rigs can do"), its lines quoted as written. Each place is
+ * painted once as a "world", so the breakdown names places the same way each time; framing and camera are the
+ * storyboard's (cinecode's shots), the composition the painter's (the drawing skill's step 1) — never this step's.
+ */
+export const CODE_SCENE_RULE =
+  'VIDEO VẼ BẰNG CODE — chia cảnh theo bước 1 "The story" của cinecode: mỗi cảnh là MỘT NƠI ở MỘT GIỜ trong ngày (cinecode: "Locations and times: kit + time of day per scene … what happens there").\n' +
+  '- `place`: nơi đó được vẽ một lần thành một "thế giới" và mọi cảnh ở đó quay trong cùng thế giới ấy. Một nơi quay lại thì ghi `place` bằng ĐÚNG những chữ đã ghi lần trước ("quán cà phê đầu hẻm" mọi lần, không lúc "quán cà phê" lúc "quán nước").\n' +
+  "- `time`: giờ trong ngày, một trong tám giờ của cinecode: dawn, morning, noon, afternoon, golden, sunset, twilight, night. Cảnh liền nhau ở cùng nơi giữ cùng giờ, trừ khi lời kể cho thời gian trôi.\n" +
+  "- Cắt sang cảnh mới khi đổi nơi hoặc đổi giờ, hoặc khi lời kể rẽ sang ý khác; không cắt cảnh chỉ để đổi góc máy — máy quay đi trong thế giới của cảnh.\n" +
+  '- Mỗi cảnh có một cú xoay thấy được bằng hình (cinecode: "Every scene needs a turn you can see with the sound off."). Kể bằng thứ diễn viên làm được (cinecode: "tell the story with positions, walks, looks, poses, gestures, expressions, timing and the camera"): ai đứng đâu, nhìn gì, đổi dáng ra sao, ai vào ai ra.\n' +
+  "- `characters`: ai có mặt trong cảnh và làm gì.\n" +
+  "- `visualDescription`: CHUYỆN XẢY RA trên hình, theo thứ tự — nơi đó có gì cần cho chuyện, ai ở đó, làm gì, cú xoay. KHÔNG ghi cỡ khung, góc máy, chuyển động máy hay bố cục (chiếm bao nhiêu khung, ở bên nào): cỡ khung và máy là việc của từng shot ở bước Storyboard (cinecode: shot có \"size, move, action and lines\"), bố cục là việc của họa sĩ ở bước 1 của skill vẽ.\n";
+
+/**
  * The scene-planning rules of a video format: how shots are broken down and what pictures they need.
  * "image" (stills: drawn scenes, cutouts, sprites) is today's pipeline; "clip" gets its own rules
  * (shots mapped to clips/b-roll) when that format is built.
@@ -246,6 +261,8 @@ export function formatRules(format: VideoFormat): string {
   switch (format) {
     case "image":
       return DIRECTOR_RULE + "\n" + ASSET_LAYER_RULE;
+    case "code":
+      return CODE_SCENE_RULE;
     case "clip":
       throw new Error("Dạng video từ clip chưa có luật dựng cảnh.");
   }
@@ -292,12 +309,16 @@ export const GENRE_WRITING_RULE =
  */
 export const OPENING_RULE =
   "- MỞ BẰNG MỘT TÌNH HUỐNG (cold open): câu đầu tiên KHÔNG phải lời chào, giới thiệu kênh, tuyên bố chủ đề hay định nghĩa. Kịch bản mở bằng một tình huống cụ thể dài 8–15 giây (3–6 câu ngắn) thả người xem vào GIỮA chuyện: ai, đang ở đâu, đang làm gì, chuyện gì vừa xảy ra — chính chủ đề của video ĐANG DIỄN RA trước mắt (chủ đề \"nếu X thì sao\" → một khoảnh khắc trong thế giới đã có X; chủ đề giải thích Y → một người đang vướng đúng Y). Câu đầu đã có hình và hành động (không mở bằng câu chung chung); có lời thoại hoặc chi tiết gợi hình; tình huống kết bằng một cú bẻ, câu chốt hoặc câu hỏi treo, ngay sau đó mới đến tiêu đề/câu hỏi chính rồi lời chào (nếu có). Tiêu đề/câu hỏi chính là một câu ĐỌC THÀNH LỜI ngay dưới ghi chú hình của nó (người xem nghe và đọc cùng lúc) — không chỉ nằm trong ghi chú [..] hay dòng in đậm, vì như thế thành một thẻ tiêu đề câm. Ghi chú hình [..] cho từng nhịp của tình huống (nơi chốn, nhân vật, vật mang chuyện, phản ứng). Tình huống là chuyện CỦA video, không lạc đề, không gây sốc rẻ tiền, không lấy trước câu đùa đắt nhất của phần thân; phần thân hoặc kết nên gọi lại nó (callback). Theo thể loại: hài — chuyện đời thường đẩy đến phi lý, chốt bằng một câu cười; kể chuyện — nhân vật chính ngay trước biến cố; tài liệu — một chi tiết hay khoảnh khắc có thật gây tò mò (không bịa); quảng cáo — nỗi đau của khách hàng đang xảy ra; vlog — khoảnh khắc thật đang dở. Skill có cách mở bài riêng (lời chào, định nghĩa, tuyên bố chủ đề, rào trước) thì GIỮ nguyên phần đó và đặt NGAY SAU tình huống mở đầu — skill không thay được tình huống mở đầu, trừ khi skill ghi rõ \"không mở bằng tình huống\". " +
-  "CHẤT LƯỢNG CỦA TÌNH HUỐNG — phải qua đủ năm phép thử, không đạt thì nghĩ tình huống khác (nghĩ ra ít nhất BA tình huống rồi chọn cái có cú lật bất ngờ nhất): " +
+  "CHẤT LƯỢNG CỦA TÌNH HUỐNG — phải qua đủ tám phép thử, không đạt thì nghĩ tình huống khác (nghĩ ra ít nhất BA tình huống rồi chọn cái có cú lật bất ngờ nhất): " +
   "(1) NGƯỜI XEM HIỂU CHỦ ĐỀ TRONG HAI CÂU ĐẦU mà không cần ai giải thích — cho THẤY cái đang công khai bằng thứ cụ thể đọc được (một dòng chữ, một con số, một nhãn trên màn hình hoặc tờ giấy mà người chưa biết gì về video cũng hiểu), không dùng chi tiết mơ hồ kiểu 'cập nhật gần nhất: 3 năm trước' (của cái gì?); " +
   "(2) NHÂN VẬT CÓ ĐIỀU MUỐN (được tin, xin việc, cầu hôn, vay tiền, gây ấn tượng) và chủ đề ngáng đường hoặc giúp đường — có mục tiêu thì mới có chuyện, chỉ ngồi bị soi thì không; " +
   "(3) LEO THANG ít nhất hai nhịp rồi LẬT: nhịp sau phi lý hơn nhịp trước, rồi câu chốt đi NGƯỢC điều người xem vừa đoán; " +
   "(4) TRÁNH CÂU CHỐT DỄ ĐOÁN NHẤT: nếu người xem đoán ra câu chốt từ câu đầu thì nhạt — 'ai đó mở hồ sơ rồi cả nhà im lặng và thương hại' là ví dụ nhạt (phản ứng mặc định); tự hỏi 'phản ứng hiển nhiên là gì?' rồi chọn phản ứng khác; " +
-  "(5) CỤ THỂ: tên, con số, vật, lời thoại thay cho tính từ ('ánh mắt thương cảm', 'không khí gượng gạo'); mỗi câu thoại có cái để cười hoặc để hiểu. " +
+  "(5) CỤ THỂ: tên, con số, vật, lời thoại thay cho tính từ ('ánh mắt thương cảm', 'không khí gượng gạo'); mỗi câu thoại có cái để cười hoặc để hiểu; " +
+  "(6) CÂU ĐỌC ĐẦU TIÊN LÀ CÁI MÓC, KHÔNG PHẢI CÂU DỰNG CẢNH: câu đầu đã chứa thứ lạ nhất của tình huống (con số, dòng chữ, câu thoại gây sốc); ai, ở đâu để ghi chú hình [..] lo hoặc gói trong một câu ngắn ngay sau — ví dụ nhạt: 'Bạn đi phỏng vấn xin việc. Ngồi được một lúc thì…' (hai câu kể trước khi có gì lạ). Có thể kể ngược: cái lạ trước, chuyện dẫn tới nó sau; " +
+  "(7) LUẬT CHƠI TỰ HIỂU: hành động làm lộ chủ đề (quét mã, mở ứng dụng, tra hồ sơ…) phải tự cho thấy nó là gì hoặc được nói rõ trong một câu — người xem không phải đoán vì sao nhân vật làm vậy; câu hỏi/tiêu đề chính đến trong khoảng 15 giây đầu, ngay sau cú lật; " +
+  "(8) MỖI CÂU MỘT VIỆC, CÂU CHỐT ĐỨNG RIÊNG: bỏ chi tiết chỉ kéo thời gian (ăn được một lúc, rút điện thoại ra, nhìn quanh); chữ gây cười tách thành câu riêng sau một nhịp nghỉ (dấu chấm hoặc '…'), không nhét vào cuối một câu kể dài; cú lật cuối là câu ngắn nhất của tình huống. " +
+  "KHAI THÁC TIỀN ĐỀ (ý tưởng giả định \"nếu X thì sao\", nhất là \"nếu X của mọi người đều công khai\"): trước khi viết, liệt kê ít nhất 15 hệ quả của tiền đề — ai sợ nhất, ai được lợi, cái gì bị lộ và với ai, nghề mới, quy tắc xã hội mới, cách lách, mặt tối, chuyện trong nhà/nơi làm việc/giới ăn chơi/người nổi tiếng (hư cấu, không tên người thật) — rồi chọn những cái ĐẮT nhất (người xem tò mò thật, chạm điều cấm kỵ, có xung đột). Mở đầu bằng một chuỗi nhanh 3–5 hệ quả đắt nhất ấy (mỗi cái một hai câu, có người, giờ, con số, leo thang) trong khoảng 15–30 giây đầu — người xem bấm vào vì tò mò đúng những chuyện đó; phần thân để một nhân vật đứng giữa và gây ra các hệ quả còn lại. Mỗi tình huống phải SUY RA ĐƯỢC từ luật của tiền đề (luật cho biết cái gì thì mới lộ cái đó); bỏ tình huống sáo rỗng (phản ứng ai cũng đoán trước, cảm giác chung chung không ai làm gì) và tình huống không gây hậu quả. " +
   "Tình huống mở đầu KHÔNG dùng bối cảnh của các đoạn thân (phần thân sẽ kể lại những nơi đó) — chọn nơi/việc khác để thân không lặp lại. " +
   "ĐOẠN DẪN NGẮN (đánh giá V37, 28/11/2026: gần một phút chào, nhắc đeo tai nghe, giải thích cách gọi, xin góp ý, rào đạo đức trước khi vào nội dung): sau tình huống mở đầu, lời chào + lưu ý + giới thiệu nội dung gộp lại tối đa ~12–16 giây lời đọc (khoảng 200–280 ký tự), mỗi ý một câu; không liệt kê hết các chương sẽ nói, không giải thích lại điều người xem đã hiểu, không thêm câu đùa ngoài lề không dẫn vào chủ đề.\n";
 
@@ -502,3 +523,28 @@ export const SCENE_BREAKDOWN_SCHEMA = (() => {
     },
   };
 })();
+
+/**
+ * The breakdown a video of `format` is asked for: a code video's scenes each name their place and time of day
+ * (`CODE_SCENE_RULE`: its world is painted once per place) and carry no framing — no `shotSize`/`cameraMovement`,
+ * those are the storyboard's; an image video's is `SCENE_BREAKDOWN_SCHEMA` as it was (the AI caches keep their keys).
+ */
+export function breakdownSchemaFor(format: VideoFormat | undefined): typeof SCENE_BREAKDOWN_SCHEMA {
+  if (format !== "code") return SCENE_BREAKDOWN_SCHEMA;
+  const items = SCENE_BREAKDOWN_SCHEMA.properties.scenes.items;
+  const { shotSize: _size, cameraMovement: _move, ...kept } = items.properties;
+  return {
+    ...SCENE_BREAKDOWN_SCHEMA,
+    properties: {
+      ...SCENE_BREAKDOWN_SCHEMA.properties,
+      scenes: {
+        ...SCENE_BREAKDOWN_SCHEMA.properties.scenes,
+        items: {
+          ...items,
+          properties: { ...kept, place: { type: "string" }, time: { type: "string", enum: SCENE_TIMES } },
+          required: [...items.required.filter((k) => k !== "shotSize" && k !== "cameraMovement"), "place", "time"],
+        },
+      },
+    },
+  } as unknown as typeof SCENE_BREAKDOWN_SCHEMA;
+}

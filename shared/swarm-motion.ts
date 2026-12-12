@@ -10,8 +10,42 @@ export const SWARM_CURSORS = 14;
 export const SWARM_KEY_STEP_MS = 80;
 
 /** The agents' names: each is named for the job it does, in English (user, 29/11/2026). */
-export const SWARM_NAMES = ["Narrator", "Timer", "Placer", "Curator", "Foley", "Composer", "Atmos", "Typesetter", "Animator", "Mixer", "Reviewer", "Exporter", "Indexer", "Validator", "Parser", "Tracer", "Sampler", "Auditor", "Linker", "Cacher"];
-export const SWARM_COLORS = ["#EF4444", "#F97316", "#EAB308", "#22C55E", "#06B6D4", "#3B82F6", "#8B5CF6", "#EC4899", "#14B8A6", "#A855F7", "#0EA5E9", "#F43F5E"];
+export const SWARM_NAMES = [
+  "Narrator",
+  "Timer",
+  "Placer",
+  "Curator",
+  "Foley",
+  "Composer",
+  "Atmos",
+  "Typesetter",
+  "Animator",
+  "Mixer",
+  "Reviewer",
+  "Exporter",
+  "Indexer",
+  "Validator",
+  "Parser",
+  "Tracer",
+  "Sampler",
+  "Auditor",
+  "Linker",
+  "Cacher",
+];
+export const SWARM_COLORS = [
+  "#EF4444",
+  "#F97316",
+  "#EAB308",
+  "#22C55E",
+  "#06B6D4",
+  "#3B82F6",
+  "#8B5CF6",
+  "#EC4899",
+  "#14B8A6",
+  "#A855F7",
+  "#0EA5E9",
+  "#F43F5E",
+];
 
 /** Knobs the test page turns (1 = what a build uses). */
 export interface SwarmTuning {
@@ -24,7 +58,8 @@ export interface SwarmTuning {
 }
 
 /** Height of the pointer on a canvas this tall. */
-export const swarmArrowPx = (canvasHeight: number, tuning: SwarmTuning = {}) => canvasHeight * 0.042 * (tuning.size ?? 1);
+export const swarmArrowPx = (canvasHeight: number, tuning: SwarmTuning = {}) =>
+  canvasHeight * 0.042 * (tuning.size ?? 1);
 
 /** A small seeded generator (FNV-1a → mulberry32): the same video and scene give the same swarm on every build. */
 export function seeded(seed: string): () => number {
@@ -58,7 +93,9 @@ export function swarmCursorLayout(name: string, arrowPx: number) {
   const u = arrowPx / 20;
   const fontPx = Math.round(arrowPx * 0.5);
   const tagH = Math.round(fontPx * 1.55);
-  const tagW = Math.round(name.normalize("NFC").length * fontPx * 0.6 + fontPx * 1.1);
+  const tagW = Math.round(
+    name.normalize("NFC").length * fontPx * 0.6 + fontPx * 1.1,
+  );
   const pad = Math.ceil(3 * u);
   const tagLeft = Math.round(pad + 10.5 * u);
   const tagTop = Math.round(pad + 15 * u);
@@ -69,7 +106,13 @@ export function swarmCursorLayout(name: string, arrowPx: number) {
     /** The pointer's tip in the picture. */
     hotX: pad,
     hotY: pad,
-    tag: { left: tagLeft, top: tagTop, width: tagW, height: tagH, radius: tagH * 0.32 },
+    tag: {
+      left: tagLeft,
+      top: tagTop,
+      width: tagW,
+      height: tagH,
+      radius: tagH * 0.32,
+    },
     stroke: 1.7 * u,
     width: tagLeft + tagW + pad,
     height: tagTop + tagH + pad,
@@ -78,7 +121,9 @@ export function swarmCursorLayout(name: string, arrowPx: number) {
 
 /** Dark text on light tags (the yellow one), white on the rest. */
 export function swarmTextColor(color: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) as [number, number, number];
+  const [r, g, b] = [1, 3, 5].map((i) =>
+    parseInt(color.slice(i, i + 2), 16),
+  ) as [number, number, number];
   return 0.299 * r + 0.587 * g + 0.114 * b > 165 ? "#1f2937" : "#ffffff";
 }
 
@@ -110,23 +155,41 @@ export function swarmFlights(
       name: order[i % order.length]!,
       color: SWARM_COLORS[i % SWARM_COLORS.length]!,
       points,
-      fadesOut: end.x > -40 && end.x < canvas.width + 40 && end.y > -40 && end.y < canvas.height + 40,
+      fadesOut:
+        end.x > -40 &&
+        end.x < canvas.width + 40 &&
+        end.y > -40 &&
+        end.y < canvas.height + 40,
     };
   });
 }
 
 /** Where one cursor's tip is at `ms` (linear between samples, as CapCut plays the keyframes) and how visible it is. */
-export function swarmFlightAt(flight: SwarmFlight, ms: number, durationMs: number): { x: number; y: number; opacity: number } {
+export function swarmFlightAt(
+  flight: SwarmFlight,
+  ms: number,
+  durationMs: number,
+): { x: number; y: number; opacity: number } {
   const { points } = flight;
   const at = Math.max(0, Math.min(durationMs, ms));
   const k = Math.min(points.length - 1, Math.floor(at / SWARM_KEY_STEP_MS));
   const a = points[k]!;
   const b = points[Math.min(points.length - 1, k + 1)]!;
   const bAt = Math.min(durationMs, (k + 1) * SWARM_KEY_STEP_MS);
-  const f = bAt > k * SWARM_KEY_STEP_MS ? (at - k * SWARM_KEY_STEP_MS) / (bAt - k * SWARM_KEY_STEP_MS) : 0;
+  const f =
+    bAt > k * SWARM_KEY_STEP_MS
+      ? (at - k * SWARM_KEY_STEP_MS) / (bAt - k * SWARM_KEY_STEP_MS)
+      : 0;
   const fadeFrom = durationMs - 160;
-  const opacity = flight.fadesOut && at > fadeFrom ? Math.max(0, 1 - (at - fadeFrom) / 160) : 1;
-  return { x: a.x + (b.x - a.x) * Math.min(1, f), y: a.y + (b.y - a.y) * Math.min(1, f), opacity };
+  const opacity =
+    flight.fadesOut && at > fadeFrom
+      ? Math.max(0, 1 - (at - fadeFrom) / 160)
+      : 1;
+  return {
+    x: a.x + (b.x - a.x) * Math.min(1, f),
+    y: a.y + (b.y - a.y) * Math.min(1, f),
+    opacity,
+  };
 }
 
 /** Where each pointer's tip is, in canvas pixels, every `SWARM_KEY_STEP_MS`. */
@@ -148,7 +211,9 @@ export function simulateSwarm(
   const exitAt = Math.max(0.5, D - 1.05);
   const agents = Array.from({ length: count }, (_, i) => {
     const left = i % 2 === 0;
-    const x = left ? -0.06 * W - between(0, 0.3) * W : W * 1.06 + between(0, 0.3) * W;
+    const x = left
+      ? -0.06 * W - between(0, 0.3) * W
+      : W * 1.06 + between(0, 0.3) * W;
     const y = H * between(0.12, 0.88);
     return {
       x,

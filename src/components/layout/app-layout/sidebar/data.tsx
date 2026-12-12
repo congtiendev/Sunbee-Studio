@@ -1,10 +1,8 @@
 import {
   BrainIcon,
   BrushIcon,
-  ChatIcon,
   DatabaseIcon,
   DocIcon,
-  FolderIcon,
   GearIcon,
   LayoutGridIcon,
   MicrophoneIcon,
@@ -31,17 +29,30 @@ export const navSections: NavSection[] = [
         path: paths.overview,
       },
       {
-        icon: <FolderIcon className="size-6" />,
+        // The film-and-scissors logo, used as a mask so it takes the menu's colour (active, hover, dark) like the icons.
+        icon: (
+          <span
+            aria-hidden
+            className="size-6 shrink-0 bg-current [mask-image:url(/images/brands/projects.png)] [mask-position:center] [mask-repeat:no-repeat] [mask-size:contain]"
+          />
+        ),
         key: "projects",
         path: paths.projects,
         // A project's detail page and the video studio live under Projects.
         activePaths: [paths.projectDetail, paths.studio],
       },
       {
-        icon: <ChatIcon className="size-6" />,
+        // Threads' own logo (a black tile: a thin ring keeps it visible on the dark sidebar).
+        icon: <img src="/images/brands/threads.png" alt="" className="size-6 rounded-md dark:ring-1 dark:ring-white/20" />,
         key: "threadsVideo",
         path: paths.threadsVideo,
         activePaths: [paths.threadsVideoMake],
+      },
+      {
+        // CapCut's own logo (Wikimedia Commons), so the module reads as CapCut at a glance.
+        icon: <img src="/images/brands/capcut.png" alt="" className="size-6 rounded-md" />,
+        key: "capcutTemplates",
+        path: paths.capcutTemplates,
       },
     ],
   },
@@ -59,24 +70,9 @@ export const navSections: NavSection[] = [
         path: paths.libraryDocuments,
       },
       {
-        icon: <SparkIcon className="size-6" />,
-        key: "skills",
-        path: paths.librarySkills,
-      },
-      {
-        icon: <BrainIcon className="size-6" />,
-        key: "training",
-        path: paths.libraryTraining,
-      },
-      {
         icon: <BrushIcon className="size-6" />,
         key: "imageTools",
         path: paths.libraryImageTools,
-      },
-      {
-        icon: <PlayIcon className="size-6" />,
-        key: "swarmTest",
-        path: paths.librarySwarmTest,
       },
       {
         icon: <MicrophoneIcon className="size-6" />,
@@ -87,6 +83,31 @@ export const navSections: NavSection[] = [
         icon: <SoundIcon className="size-6" />,
         key: "soundEffects",
         path: paths.librarySoundEffects,
+      },
+    ],
+  },
+  {
+    key: "ai",
+    items: [
+      {
+        icon: <SparkIcon className="size-6" />,
+        key: "skills",
+        path: paths.librarySkills,
+      },
+      {
+        icon: <BrainIcon className="size-6" />,
+        key: "training",
+        path: paths.libraryTraining,
+      },
+    ],
+  },
+  {
+    key: "demo",
+    items: [
+      {
+        icon: <PlayIcon className="size-6" />,
+        key: "swarmTest",
+        path: paths.librarySwarmTest,
       },
     ],
   },

@@ -250,6 +250,8 @@ export function describeShots(
   const placedBy = (clipId: string) => {
     const trace = plan.layoutTrace?.find((x) => clipId === x.layerId || clipId.startsWith(`${x.layerId}-`));
     if (!trace) return undefined;
+    if (trace.drawing)
+      return `đo bằng điểm ảnh trên ảnh cảnh mẫu, đặt đúng số đo (khoá: không đặt lại khung, không lật — chỗ sai là lỗi của ảnh, ghi để vẽ lại ở bước 2)`;
     return `${SOURCE_WORDS[trace.source]}${trace.aiRules?.length ? ` theo luật ${trace.aiRules.join(", ")}` : ""}${trace.moves.length ? `, rồi bộ dựng dời: ${trace.moves.join(" → ")}` : ""}`;
   };
   return shotsOf(plan).map((g) => {
@@ -1026,6 +1028,13 @@ export async function reviewedBuild(
         // A fault of the picture, the shots or the script is not covered by moving or mirroring: it goes back to its step
         // as a note (plan giai đoạn 5).
         if (f.owner && f.owner !== "edit" && f.fix.kind.startsWith("layer.")) f.fix = { ...f.fix, kind: "none" };
+        // A picture measured on its scene thumbnail is where the thumbnail draws it (2/12/2026, "ghép cảnh ảnh phải chính xác
+        // như ảnh mẫu"): the review does not box or mirror it by eye — what looks wrong there is the picture's or the
+        // thumbnail's, a note for step 2 (draw it again), never a move.
+        if ((f.fix.kind === "layer.box" || f.fix.kind === "layer.flip") && named && "mediaId" in named) {
+          const trace = plan.layoutTrace?.find((x) => named.id === x.layerId || named.id.startsWith(`${x.layerId}-`));
+          if (trace?.drawing) f.fix = { ...f.fix, kind: "none" };
+        }
         const op = await opOf(f, plan, assetIdOf);
         if (!op) {
           if (f.fix.kind !== "none")

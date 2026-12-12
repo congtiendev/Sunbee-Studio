@@ -11,7 +11,10 @@ import type {
   StyleTemplate,
 } from "../../../shared/types.js";
 import type { ContextInput } from "../../services/ai/context.js";
-import { listLinkedDocuments } from "../../services/db/documents-repo.js";
+import {
+  getDocument,
+  listLinkedDocuments,
+} from "../../services/db/documents-repo.js";
 import {
   getTemplateById,
   listTemplates,
@@ -140,7 +143,14 @@ export function loadScriptContext(
     skillId,
     videoId,
     genreType,
-  }: { skillId?: string; videoId?: string; genreType?: SkillType },
+    writing = false,
+  }: {
+    skillId?: string;
+    videoId?: string;
+    genreType?: SkillType;
+    /** Writing a script: the skill's sample scripts go along whole (`SCRIPT_SAMPLE_PREFIX`); other tasks never get them. */
+    writing?: boolean;
+  },
 ): ContextInput {
   const resolved = resolveSkillId(
     skillId,
@@ -163,13 +173,41 @@ export function loadScriptContext(
       }
     }
   };
-  if (skill) addDocuments(listLinkedDocuments("skill", skill.id));
+  const skillDocuments = skill ? listLinkedDocuments("skill", skill.id) : [];
+  // Sample scripts are the skill's voice: whole, for writing only — never shortened into the reference documents.
+  const samples = skillDocuments.filter(isScriptSample);
+  addDocuments(skillDocuments.filter((d) => !isScriptSample(d)));
   const projectId = videoId ? projectIdForVideo(videoId) : null;
   if (projectId) addDocuments(listLinkedDocuments("project", projectId));
+  const setting = videoId ? settingDocumentFor(caller, videoId) : null;
 
   return {
     skill,
     examples: skill ? getSkillExamples(caller, skill.id) : [],
-    documents,
+    // The setting goes whole in its own block, not again (shortened) as a reference document.
+    documents: setting ? documents.filter((d) => d.id !== setting.id) : documents,
+    ...(setting ? { setting } : {}),
+    ...(writing && samples.length > 0 ? { scriptSamples: samples } : {}),
   };
+}
+
+/**
+ * A skill document whose title starts with this is a whole script the skill was learned from (attach it in Library →
+ * Documents, linked to the skill): sent whole when a script is written with that skill, left out everywhere else.
+ */
+export const SCRIPT_SAMPLE_PREFIX = "Kịch bản mẫu:";
+
+function isScriptSample(doc: DocumentRecord): boolean {
+  return doc.title.trim().toLowerCase().startsWith(SCRIPT_SAMPLE_PREFIX.toLowerCase());
+}
+
+/** The video's setting document (things typical of where it happens), or null when it has none or it is gone. */
+export function settingDocumentFor(
+  caller: Caller,
+  videoId: string,
+): DocumentRecord | null {
+  const admin = caller.role === "admin";
+  const id = getVideo(caller.id, admin, videoId)?.settingDocumentId;
+  const document = id ? getDocument(caller.id, admin, id) : null;
+  return document?.textContent.trim() ? document : null;
 }

@@ -49,7 +49,7 @@ export interface ReviewVideoInput {
   meanings: { key: string; vi: string }[];
   /** What earlier rounds found and changed (so a fix isn't undone or asked again). */
   history: string[];
-  /** The editing skill's rules read whole (`capcut-editing`). */
+  /** The editing skill's rules read whole (`video-craft` + `capcut-editing` + `audio-mix` §8). */
   skillRules?: string;
   /** Errors already seen in these shots (by what the AI observed): each MUST get a finding with a fix. */
   mustFix?: { shot: string; problem: string }[];

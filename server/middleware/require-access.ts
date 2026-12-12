@@ -14,15 +14,16 @@ export function requireVideoAccess(
   res: Response,
   next: NextFunction,
 ) {
-  const fromBody = (req.body as { videoId?: unknown } | undefined)?.videoId;
-  const videoId = fromBody ?? req.query.videoId;
-  if (videoId === undefined || videoId === null || videoId === "") {
-    next();
-    return;
-  }
+  // Every id named is checked: a route may read the query's while the body names another video.
+  const named = [
+    (req.body as { videoId?: unknown } | undefined)?.videoId,
+    req.query.videoId,
+  ].filter((id) => id !== undefined && id !== null && id !== "");
+  const admin = req.user!.role === "admin";
   if (
-    typeof videoId !== "string" ||
-    !canAccessVideo(req.user!.id, req.user!.role === "admin", videoId)
+    named.some(
+      (id) => typeof id !== "string" || !canAccessVideo(req.user!.id, admin, id),
+    )
   ) {
     res.status(404).json({ error: "Không tìm thấy video." });
     return;

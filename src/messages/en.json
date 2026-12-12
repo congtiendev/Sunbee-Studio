@@ -24,6 +24,8 @@
     "groups": {
       "production": "Production",
       "library": "Library",
+      "ai": "AI",
+      "demo": "Demo",
       "system": "System"
     },
     "badges": {
@@ -149,7 +151,8 @@
       "swarmTest": "Cursor swarm test",
       "voices": "Voices",
       "soundEffects": "Sound Effects",
-      "threadsVideo": "Threads → Video"
+      "threadsVideo": "Threads → Video",
+      "capcutTemplates": "CapCut templates"
     }
   },
   "header": {
@@ -1187,6 +1190,12 @@
       "scriptHint": "Write or import",
       "assets": "Assets",
       "assetsHint": "Gather media",
+      "storyboard": "Storyboard",
+      "storyboardHint": "Shots, approve",
+      "world": "World",
+      "worldHint": "Paint each place",
+      "film": "Film",
+      "filmHint": "Camera, acting, render",
       "editPlan": "Edit Plan",
       "editPlanHint": "Arrange the timeline",
       "render": "Render & Export",
@@ -1218,7 +1227,8 @@
         "tabScenes": "Scenes",
         "tabResources": "Resources",
         "noResult": "Not analysed yet. Press Analyze for the AI to split the script into scenes, characters and resources — they show here.",
-        "importHint": "Paste or type the script straight into the middle panel (press Edit)."
+        "importHint": "Paste or type the script straight into the middle panel (press Edit).",
+        "tabPackage": "Packaging"
       },
       "version": {
         "draft": "draft",
@@ -1349,6 +1359,16 @@
         "transition": "Transition",
         "callToAction": "Call to action",
         "outro": "Outro"
+      },
+      "sceneTimes": {
+        "dawn": "Dawn",
+        "morning": "Morning",
+        "noon": "Noon",
+        "afternoon": "Afternoon",
+        "golden": "Golden hour",
+        "sunset": "Sunset",
+        "twilight": "Twilight",
+        "night": "Night"
       },
       "shotSizes": {
         "extremeCloseUp": "Extreme close-up",
@@ -1563,6 +1583,39 @@
         "rosterHint": "The AI is reading the whole script to fix the shared characters and objects.",
         "sceneHint": "The AI is splitting the script into scenes — each scene appears as it is written.",
         "savingHint": "Saving the scenes and finishing the characters."
+      },
+      "packaging": {
+        "hint": "Writes 10 titles from the whole script, picks the best 3 with a thumbnail brief each (up to 3 words, different words from the title but the same promise), and checks the opening line keeps the title's promise.",
+        "needsScript": "Write a script before packaging it.",
+        "run": "Package",
+        "again": "Package again",
+        "running": "Packaging…",
+        "waitSave": "Waiting for the script to save…",
+        "madeAt": "Made {time}",
+        "otherVersion": "· from another script version",
+        "hookOk": "The opening line keeps the title's promise",
+        "hookOff": "The opening line doesn't confirm the title's promise yet",
+        "hookFor": "Title: {title}",
+        "picked": "Best 3 titles",
+        "others": "{count} more titles",
+        "score": "{score}/10",
+        "scoreHint": "Wish to click × true to the video",
+        "chars": "{count} characters",
+        "charsLong": "{count} characters — over {aim}, the mobile feed cuts it",
+        "promise": "Promise",
+        "thumbnail": "Thumbnail",
+        "overlap": "Thumbnail words repeat the title: {words}",
+        "brief": {
+          "expression": "Expression",
+          "framing": "Framing",
+          "background": "Background",
+          "contrast": "Contrast"
+        },
+        "copy": "Copy",
+        "copyTitle": "Copy title",
+        "useAsName": "Use as video name",
+        "copied": "Copied",
+        "renamed": "Video renamed"
       }
     },
     "skills": {
@@ -1815,7 +1868,8 @@
           "wrongTitle": "Pictures that differ from their words",
           "applied": "Roster now follows the pictures",
           "noReferences": "No reference picture locked yet. A check picks each character's clearest picture as theirs.",
-          "close": "Close"
+          "close": "Close",
+          "thumbnailBadge": "Scene thumbnail"
         },
         "live": {
           "title": "The AI is checking the pictures",
@@ -1912,6 +1966,7 @@
         "live": {
           "logTitle": "Run log",
           "lastRun": "Last run",
+          "logShared": "Read the whole breakdown for shared pictures",
           "logPlanning": "Plan shots of scenes {from}–{to}",
           "logPlanned": "{shots} shots · {pictures} pictures to draw",
           "logWriting": "Write prompts {keys}",
@@ -2180,7 +2235,8 @@
         "all": "All",
         "image": "Images",
         "video": "Videos",
-        "audio": "Audio"
+        "audio": "Audio",
+        "label": "Type"
       },
       "editButton": "Edit",
       "deleteButton": "Delete",
@@ -2225,12 +2281,39 @@
       "folders": {
         "title": "Folders",
         "background": "Backgrounds",
+        "photo": "Background photos",
         "music": "Music",
         "meme": "Memes",
         "audio": "Audio",
         "other": "Other",
         "project": "Project"
+      },
+      "extract": {
+        "title": "Take background music from a video",
+        "placeholder": "Paste a YouTube or TikTok link",
+        "run": "Extract",
+        "upload": "Upload a video",
+        "working": "Extracting the music… (a link takes about 10–30 seconds)",
+        "note": "Only the music (MP3) is kept — the video is not stored. Use only music you have the right to use.",
+        "done": "Added “{name}” to Background music.",
+        "videoOnly": "Pick a video file."
+      },
+      "instagram": {
+        "button": "From Instagram",
+        "title": "Background photos from Instagram",
+        "description": "Paste an Instagram post link, tick the pictures you need and download them: they go into Background photos."
+      },
+      "groups": {
+        "all": "All",
+        "instagram": "Instagram",
+        "other": "Other",
+        "label": "Group",
+        "capcut": "CapCut",
+        "video": "From videos"
       }
+    },
+    "queueStall": {
+      "message": "{pending} AI requests have waited in the Claude queue for over {minutes} min with no worker taking them: the video is standing still. Run /sunbee-workers in a Claude Code session to go on."
     },
     "workspace": {
       "noVideoTitle": "Pick a video to work on",
@@ -2374,6 +2457,10 @@
         "skippedMedia": {
           "title": "{count} sounds/videos not picked yet (pick them in step 2)",
           "item": "Scene {scene}: {detail}"
+        },
+        "notRendered": {
+          "title": "The film stops before a scene not made yet",
+          "item": "Scene {scene}: {detail} — press “Make the film” at the Film step"
         }
       },
       "settings": {
@@ -2502,7 +2589,8 @@
         "mp4ReviewFailed": "Couldn't check the MP4: {error}",
         "mp4": "MP4: {file}",
         "mp4Missing": "No MP4 was made: {note}",
-        "done": "Created project “{name}” ({duration}). Quit CapCut completely and reopen it to see it. When exporting the video in CapCut, pick 1080p (it may default to 480p)."
+        "done": "Created project “{name}” ({duration}). Quit CapCut completely and reopen it to see it. When exporting the video in CapCut, pick 1080p (it may default to 480p).",
+        "codeDone": "Sunbee rendered the MP4 “{name}” ({duration}, {size}) in {seconds} s — {drawn} parts drawn, {kept} unchanged parts reused."
       },
       "table": {
         "scene": "Scene",
@@ -2958,6 +3046,18 @@
         "again": "Read again",
         "close": "Close"
       },
+      "film": {
+        "title": "Film standard {passed}/{total}",
+        "counts": "Build left {builder} faults · MP4 showed {viewer}",
+        "criteria": {
+          "alive": "Characters alive",
+          "frame": "Clean frame",
+          "text": "Words & timing",
+          "pace": "Shot pace",
+          "look": "Pictures match",
+          "sound": "Sound"
+        }
+      },
       "score": {
         "title": "Build score",
         "golden": "Golden frames matched {matching}/{total}",
@@ -2973,7 +3073,307 @@
       "handover": {
         "title": "This build should not be handed over yet",
         "anyway": "Export anyway"
+      },
+      "retention": {
+        "open": "Audience retention",
+        "title": "Audience retention",
+        "description": "Reads the audience-retention file exported from YouTube Studio and names ONE biggest problem and ONE change, with the step that fixes it.",
+        "howTo": "In YouTube Studio: Analytics → Engagement → Audience retention chart → Download (CSV). Upload that file here. If the file only has positions in %, the video's length comes from the latest build — or type it.",
+        "file": "CSV file",
+        "duration": "Video length (seconds or m:ss)",
+        "durationFromPlan": "From the build: {time}",
+        "durationPlaceholder": "e.g. 9:42",
+        "read": "Read and diagnose",
+        "noPlan": "The video hasn't been built: no scene marks on the chart, and type the length if the file only has %.",
+        "earlier": "Saved reports:",
+        "delete": "Delete report",
+        "empty": "No reports for this video yet.",
+        "problems": {
+          "hook": "Hook leak",
+          "cliff": "Cliff",
+          "slide": "Slide",
+          "packaging": "Packaging"
+        },
+        "diagnosis": {
+          "hook": "Hook leak: {loss}% of viewers gone in the first {sec} seconds (healthy is under 25%)",
+          "cliff": "Cliff at {time}: {drop}% of viewers lost in {secs} seconds — scene {scene}",
+          "cliffNoScene": "Cliff at {time}: {drop}% of viewers lost in {secs} seconds",
+          "slide": "Steady slide: the middle loses {rate}% of viewers a minute on average",
+          "packaging": "The opening holds and the middle is flat: the problem is the packaging (title/thumbnail)"
+        },
+        "change": {
+          "hook": "Fix the script's first lines: the first spoken sentence must confirm the title's promise at once; drop the greeting and the lead-in.",
+          "cliff": "Look at scene {scene} in step 1: this is where most viewers leave — cut the extra lines, don't answer the main question too early, don't leave a stretch with nothing new.",
+          "cliffNoScene": "Look at the part around {time}: this is where most viewers leave (build the video to see which scene it is).",
+          "slide": "Cut, don't rewrite: shorten the longest scenes of the middle (below), drop lines that repeat a point.",
+          "packaging": "The people who click stay — more people need to click. Redo the title and thumbnail in step 1 → Packaging tab."
+        },
+        "owner": {
+          "script": "Step 1 · Script",
+          "shots": "Step 2 · Shots",
+          "picture": "Step 2 · Pictures",
+          "edit": "Step 3 · Edit",
+          "packaging": "Step 1 · Packaging"
+        },
+        "sceneAt": "Scene {scene} · {time} · {secs} s",
+        "stats": {
+          "hook": "Lost in the first {sec} s",
+          "hookAim": "Healthy: under 25%",
+          "slide": "Slide over the middle ({from}–{to})",
+          "perMin": "{rate}%/min",
+          "slideAim": "Flat: 3%/min at most",
+          "length": "Video length"
+        },
+        "durationFrom": {
+          "csv": "From the CSV",
+          "user": "Typed",
+          "plan": "From the latest build"
+        },
+        "chart": {
+          "series": "Viewers left",
+          "hook": "Hook",
+          "legend": "Dashed lines: each scene's start (from the latest build). Red areas: cliffs.",
+          "noScenes": "Not built yet: no scene marks. Red areas: cliffs.",
+          "scaled": "The video's length differs from the build: scene marks were scaled to fit and may be a few seconds off."
+        },
+        "cliffs": "Steepest drops",
+        "noCliffs": "No drop is much steeper than the rest of the curve.",
+        "cliffDrop": "−{drop}% ({rate}%/s)",
+        "scene": "Scene {scene}",
+        "mild": "mild"
       }
+    },
+    "storyboard": {
+      "filters": {
+        "all": "All",
+        "waiting": "Waiting",
+        "none": "Not made",
+        "stale": "Stale",
+        "approved": "Approved"
+      },
+      "noScenes": "No scene here.",
+      "noPlace": "No place",
+      "shotsCount": "{count} shots",
+      "words": "Narration",
+      "shots": "Shots",
+      "prev": "Previous scene",
+      "next": "Next scene",
+      "from": "Opens on “{word}”",
+      "insert": "Insert (painted apart): {what}",
+      "noBoard": "No storyboard yet: press “Make storyboard” below.",
+      "intro": "The AI cuts each scene into shots on its narration. Approve each scene before the worlds are painted: a world is painted for its approved shots.",
+      "toScene": "Up to scene…",
+      "makeAll": "Make storyboards ({count, plural, =0 {all done} one {# scene} other {# scenes}})",
+      "approveAll": "Approve all ({count})",
+      "progress": "Cutting shots: {step} · {done}/{total}",
+      "failed": "Scene {scene} not made: {error}",
+      "empty": "No scenes yet: break the script into scenes at step 1 first.",
+      "scene": "Scene {index}",
+      "silent": "(no narration)",
+      "state": {
+        "none": "Not made",
+        "stale": "Stale — make again",
+        "waiting": "Waiting for approval",
+        "approved": "Approved"
+      },
+      "oldRules": "Made under older rules, setting or genre: still usable; make it again to follow the new ones.",
+      "approve": "Approve",
+      "remake": "Make again",
+      "sketch": "Draw sketches",
+      "sketchMissing": "Draw missing sketches ({count})",
+      "sketchAgain": "Draw sketches again",
+      "sketchHint": "Draws each shot as a thin-line sketch of real figures (the storyboard kept); the note beside goes to the sketcher",
+      "make": "Make storyboard",
+      "notePlaceholder": "A note for making it again (empty: make it again as it was)…",
+      "sizes": {
+        "establishing": "Establishing",
+        "wide": "Wide",
+        "full": "Full",
+        "medium": "Medium",
+        "close": "Close",
+        "extreme-close": "Extreme close"
+      },
+      "angles": {
+        "eye": "eye level",
+        "low": "low angle",
+        "high": "high angle"
+      },
+      "live": {
+        "writing": "AI cutting shots…"
+      },
+      "starting": "Starting places",
+      "sceneNote": "The scene's turn",
+      "painted": "World painted for this storyboard",
+      "length": "{seconds} s",
+      "times": {
+        "dawn": "Dawn",
+        "morning": "Morning",
+        "noon": "Noon",
+        "afternoon": "Afternoon",
+        "golden": "Golden hour",
+        "sunset": "Sunset",
+        "twilight": "Twilight",
+        "night": "Night"
+      },
+      "moves": {
+        "static": "static",
+        "push-in": "push-in",
+        "pull-out": "pull-out",
+        "pan": "pan",
+        "track": "track",
+        "tilt-up": "tilt up",
+        "tilt-down": "tilt down",
+        "handheld": "handheld"
+      }
+    },
+    "world": {
+      "live": {
+        "writing": "AI writing the drawing…",
+        "painting": "Painting…",
+        "looking": "The AI is looking at the drawing and fixing it…",
+        "queued": "Waiting its turn"
+      },
+      "paintAll": "Paint all ({count})",
+      "paintFigures": "Repaint the cast",
+      "checkAll": "Check pictures",
+      "checking": "Checking pictures…",
+      "progress": "Painting: {step} ({done}/{total})",
+      "empty": "No places yet: break the script into scenes first.",
+      "noPlace": "No place given",
+      "scenes": "Scenes {list}",
+      "noPicture": "Not painted yet",
+      "layers": "Layers the camera moves apart",
+      "wholePicture": "Whole picture",
+      "showLayer": "Show this layer in the big box",
+      "viewLarge": "Click to view large",
+      "layerOnPlate": "The layer on the plate (dimmed) to show where it sits.",
+      "repaint": "Paint again",
+      "paint": "Paint",
+      "notePlaceholder": "A note for this painting (optional)",
+      "checkOk": "The picture matches the scenes.",
+      "seen": "The AI sees: {seen}",
+      "status": {
+        "new": "Not painted",
+        "painting": "Painting",
+        "painted": "Painted",
+        "failed": "Failed",
+        "stale": "To paint again"
+      },
+      "skipped": "Not painted: {places} — none of their scenes has an approved storyboard (step 2).",
+      "castSheet": "Cast (every facing and pose)",
+      "review": {
+        "summary": "Looks: {rounds} — {fixed} faults fixed",
+        "round": "Round {round}:",
+        "done": "good",
+        "open": "faults left",
+        "paintError": "The fixed script didn't paint; the one before is kept: {error}"
+      },
+      "newBoards": "A storyboard was approved after this painting: paint it again if the new shots need it."
+    },
+    "film": {
+      "player": {
+        "play": "Play (space)",
+        "pause": "Pause (space)",
+        "seek": "Seek",
+        "prev": "Previous scene",
+        "next": "Next scene",
+        "mute": "Mute",
+        "unmute": "Unmute",
+        "full": "Full screen",
+        "exitFull": "Exit full screen"
+      },
+      "title": "Film",
+      "scenesTitle": "Scenes · {count}",
+      "playingNow": "Playing",
+      "findingCount": "{count, plural, one {# fault} other {# faults}}",
+      "findingsTitle": "Faults found · {count}",
+      "make": "Make the film",
+      "making": "Making the film…",
+      "toScene": "Up to scene",
+      "toSceneHint": "Make the film from scene 1 up to this scene only (empty: the whole video)",
+      "autoFix": "AI fixes",
+      "autoFixHint": "The AI watches the film and plans the faulty scenes again, up to 3 rounds.",
+      "autoFixOffTitle": "Turn AI fixes off?",
+      "autoFixOffBody": "The AI still watches the film and names faults, but no longer plans scenes again: you press \"Plan again\" per scene.",
+      "autoFixOffConfirm": "Turn off",
+      "phase": {
+        "voice": "Reading the narration scenes lack…",
+        "plan": "Planning the film…",
+        "planStep": "Planning the film — {step}…",
+        "waiting": "Waiting for another video's film to finish rendering…",
+        "align": "Timing every word…",
+        "render": "Rendering scenes ({done}/{total})…",
+        "stills": "Taking the scenes' stills…",
+        "preview": "Putting the voiced preview together…",
+        "check": "Checking the film in code…",
+        "review": "The AI is watching the film's stills…",
+        "sound": "Picking the sounds and mixing them into the preview…",
+        "export": "Exporting the film…"
+      },
+      "failedAt": "Scene {scene} failed: {error}",
+      "blocked": "The film stops before scene {scene}: it lacks {missing}.",
+      "blockedMakes": "Press \"Make the film\": the app reads the missing narration and plans what is missing.",
+      "missing": {
+        "voice": "a voice",
+        "storyboard": "an approved storyboard",
+        "plan": "a film plan",
+        "world": "a painted world"
+      },
+      "goScript": "Go to step 1",
+      "goStoryboard": "Go to step 2",
+      "goWorld": "Go to step 3",
+      "finishedScenes": "Scenes made so far (click to watch):",
+      "noFilm": "No film yet. Press \"Make the film\": the app reads missing narration, plans, renders, then checks.",
+      "builtAt": "Made {time} · {scenes} scenes · {length}",
+      "reviewLine": "Looked at the contact sheets {rounds} times{autoFix, select, true { (AI fixes)} other {}}: {count, plural, =0 {the last pass was clean} one {# fault left} other {# faults left}}.",
+      "scene": "Scene {index}",
+      "plan": {
+        "fresh": "Planned",
+        "stale": "Plan out of date",
+        "none": "Not planned"
+      },
+      "cached": "From the cache",
+      "rendered": "Rendered this time",
+      "notInFilm": "Not in the film yet",
+      "length": "{seconds} s · from {at}",
+      "owner": {
+        "world": "World (step 3)",
+        "film": "Film plan",
+        "storyboard": "Storyboard (step 2)",
+        "script": "Script (step 1)"
+      },
+      "byCode": "code",
+      "byAi": "AI",
+      "fix": "Fix: {fix}",
+      "noFindings": "No faults.",
+      "replan": "Plan again",
+      "replanSend": "Plan this scene again",
+      "replanPlaceholder": "A note for this planning (optional)",
+      "replanning": "Planning again…",
+      "replanHint": "Scene planned again: press \"Make the film\" to render and check it.",
+      "still": {
+        "start": "Start",
+        "early": "0.3 s",
+        "middle": "Middle",
+        "end": "End",
+        "seam-before": "Before cut",
+        "seam-after": "After cut"
+      },
+      "loading": "Loading…",
+      "soundError": "The preview has the voice only: its sounds could not be mixed ({error}). Press \"Make the film\" to try again.",
+      "aiError": "The AI could not look at the film ({error}): only the code's findings are shown. Press \"Make the film\" to have it look again.",
+      "planFailed": "Scene {scene}: the AI gave no plan ({error}). Press \"Make the film\" to plan it again.",
+      "replanFailed": "Scene {scene} was not planned again: {error}",
+      "exportMp4": "Export MP4",
+      "exportCapcut": "Export to CapCut",
+      "exportHint": "Export the film made (with its sound, music, subtitles and the hand edits pulled from CapCut)",
+      "exportedMp4": "MP4 of scenes {from}–{to} ({length}) exported at {time} · {lufs} LUFS, peak {peak} dB",
+      "exportedCapcut": "CapCut project “{folder}” written (scenes {from}–{to}, {length}) at {time}",
+      "download": "Download MP4",
+      "shotsTitle": "Each shot's middle frame",
+      "kept": "Kept on purpose: {note}",
+      "passesTitle": "Contact-sheet passes",
+      "passLine": "Pass {pass}: {count, plural, =0 {clean} one {# fault} other {# faults}}{replanned, select, true { — planned and filmed again} other {}}"
     }
   },
   "databaseAdmin": {
@@ -3142,22 +3542,28 @@
       "pickExisting": "Choose existing",
       "newProjectPlaceholder": "New project name",
       "newCategoryPlaceholder": "New category name",
-      "submit": "Create and open"
+      "submit": "Create and open",
+      "details": "Video details",
+      "look": "How it is built",
+      "namePlaceholder": "e.g. Lan's wedding day"
     }
   },
   "videoKind": {
     "format": "Built from",
     "formats": {
       "image": "Images",
+      "code": "Drawn in code",
       "clip": "Video clips"
     },
     "formatHints": {
       "image": "Illustrated scenes, cutouts and animated stills",
+      "code": "Places painted in a style; the camera follows the words",
       "clip": "Short video clips cut together"
     },
     "genre": "Genre",
     "genres": {
       "comedy": "Comedy",
+      "drama": "Film",
       "storytelling": "Storytelling",
       "documentary": "Documentary",
       "ad": "Advertising",
@@ -3165,11 +3571,15 @@
     },
     "comingSoon": "Coming soon",
     "pickGenre": "Choose a genre",
+    "setting": "Setting",
+    "settingNone": "None",
+    "settingHint": "A document of things typical of where the video happens (e.g. typical Vietnam, added in Library → Documents). Script writing, the scene breakdown and shot planning use the details that fit each place.",
     "noGenre": "No genre yet",
     "anyFormat": "Any format",
     "notGenreSkill": "Not tied to a genre",
     "byGenre": "by genre",
-    "genreHint": "Picks the genre's own skills for writing and editing. Can be changed later; the format can't."
+    "genreHint": "Picks the genre's own skills for writing and editing. Can be changed later; the format can't.",
+    "codeNotReady": "Not set up on this machine: run npx tsx scripts/setup-code-video.ts once"
   },
   "agentEditor": {
     "wsImport": "Import",
@@ -3291,7 +3701,15 @@
         "layer": "Characters and objects come from step 2; the builder places them. To change one, change it in step 2.",
         "voice": "To change the narration voice, use the Voice button above.",
         "ambience": "The builder picks the ambience for the scene's place."
-      }
+      },
+      "mp4Engine": "Export MP4 with",
+      "mp4EngineCapcutShort": "CapCut",
+      "mp4EngineCodeShort": "Sunbee",
+      "mp4EngineCapcut": "CapCut (every effect)",
+      "mp4EngineCode": "Sunbee (drawn by code, fast)",
+      "mp4EngineCapcutHint": "Write a CapCut draft and let CapCut export the MP4: every CapCut effect and transition.",
+      "mp4EngineCodeHint": "Sunbee draws the MP4 from the build itself, without opening CapCut; a changed scene is the only one drawn again. CapCut's own effects and transitions are not drawn yet.",
+      "exportMp4CodeHint": "Sunbee draws the MP4 from the build (CapCut is not opened). The CapCut draft can still be exported with Export."
     },
     "frameArranging": "Arranging scene {scene} · shot {shot}/{shots}",
     "frameDone": "✓ Scene {scene} · shot {shot}/{shots} complete",
@@ -3706,7 +4124,31 @@
       "updating": "Updating…",
       "openVideo": "Open the video on Threads",
       "commentImage": "Picture in a comment by {user}",
-      "playVideo": "Play the video"
+      "playVideo": "Play the video",
+      "sorts": {
+        "recent": "Newest",
+        "engagement": "Most engagement",
+        "likes": "Most hearts",
+        "comments": "Most comments",
+        "video": "Best for a video"
+      },
+      "minLikes": "At least",
+      "minLikesValue": "{n}K hearts",
+      "videoFit": {
+        "levels": {
+          "good": "Video: Good",
+          "ok": "Video: OK",
+          "hard": "Video: Hard"
+        },
+        "styles": {
+          "fast": "the Fast style",
+          "story": "the Story style"
+        },
+        "suggest": "Suits {style}, about {seconds} s",
+        "ai": "AI: fun {fun}/10, hook {hook}/10"
+      },
+      "videoOnly": "Only posts that make a video",
+      "loadShort": "Looked for {wanted} posts, got {added}: saw {seen}, {lowLikes} under the hearts bar, {notVideo} hard to make a video of, {known} already here{otherTag, plural, =0 {} other {, # under another topic}}. {stop, select, end {Threads showed no more posts.} limit {The run used up its time — load again to find more.} other {}}"
     },
     "auto": {
       "title": "Automatic refresh",
@@ -3903,7 +4345,10 @@
           "voice": "Reading the voice {done}/{total}…",
           "style": "The AI is choosing the genre, voice and music…",
           "memes": "The AI is picking memes and sounds…",
-          "ready": "Putting the video together…"
+          "ready": "Putting the video together…",
+          "words": "Getting the words ready for the voice…",
+          "compose": "Putting picture and sound together {n}%…",
+          "saving": "Saving the video…"
         },
         "memesPicking": "AI is picking memes…",
         "memesPicked": "{count, plural, one {# meme} other {# memes}}",
@@ -3975,11 +4420,16 @@
           "picking": "The AI is picking…",
           "none": "No meme",
           "change": "Change meme",
-          "remove": "Remove meme",
-          "backToAi": "Let the AI pick",
+          "remove": "No meme",
+          "backToAi": "Back to the AI's meme",
           "dialogTitle": "Pick a meme for this card",
           "dialogHint": "The library's memes made to lay over a video. Click one to put it on the open card.",
-          "search": "Search by name, situation, feeling…"
+          "search": "Search by name, situation, feeling…",
+          "aiPick": "AI finds a new meme",
+          "aiPicking": "The AI is picking a meme and sound…",
+          "aiPickHint": "The AI reads this card and finds the best meme with a sound, replacing the current one",
+          "backToAiHint": "Drop the meme you chose and use the one the AI picked for this card with the whole video",
+          "removeHint": "This card has no meme"
         },
         "editor": {
           "previous": "Previous card",
@@ -4007,15 +4457,16 @@
           "preparingVoice": "Preparing the voice, it plays when ready (click again to stop waiting)",
           "readVoice": "Read voice",
           "changeVoice": "click to change the voice",
-          "addSound": "click to add or change a sound effect"
+          "addSound": "click to add or change a sound effect",
+          "repickMemes": "The AI re-picks memes and sounds for the whole video (memes you chose stay)"
         },
         "sound": {
           "dialogTitle": "The card's sound effect",
           "dialogHint": "It sounds as the card's words end (with a silent meme, as the meme pops up). Press the round button to listen, the name to pick.",
           "search": "Search by name, situation…",
           "listen": "Listen",
-          "remove": "Remove sound",
-          "backToAi": "Let the AI pick"
+          "remove": "No sound",
+          "backToAi": "Back to the AI's sound"
         },
         "acts": {
           "pickPicture": "picking a picture",
@@ -4031,14 +4482,29 @@
             "slideUp": "Slide up",
             "zoomIn": "Gentle zoom",
             "shake": "Light shake"
-          }
+          },
+          "pickVoice": "taking the voice",
+          "dragVoice": "dragging the voice",
+          "adjustVoice": "trimming the voice",
+          "readWords": "reading the words",
+          "pickMeme": "picking a meme",
+          "dragMeme": "dragging a meme",
+          "dropMeme": "dropping the meme",
+          "pickSound": "picking a sound",
+          "dragSound": "dragging a sound",
+          "dropSound": "dropping the sound",
+          "saving": "saving the video",
+          "chooseStyle": "choosing genre, voice"
         },
         "voicePick": {
           "title": "Change this part's voice",
           "hint": "Part: \"{words}\". Press the round button to hear a voice read it, press a name to use that voice.",
           "auto": "Automatic (the app's choice)",
           "listen": "Listen"
-        }
+        },
+        "caption": "Caption",
+        "repickMemesShort": "Memes for the video",
+        "repickingMemes": "The AI is picking memes…"
       },
       "settings": {
         "voice": {
@@ -4059,6 +4525,8 @@
         },
         "memes": {
           "title": "Memes",
+          "wholeVideo": "AI picks memes for the whole video",
+          "offHint": "Off: the AI puts no memes on the cards by itself. A meme set by hand on a card (or with that card's \"AI pick\") stays. Switch it on to have the AI add memes to the whole video, whatever the genre.",
           "hint": "The AI reads every card and puts a meme only where the moment calls for it (a punchline, a strong feeling: shock, speechless, scorn, a big laugh…), not by the clock. By default it picks from the whole Meme folder; pick some to narrow it.",
           "none": "The library has no picture yet.",
           "open": "Upload pictures",
@@ -4115,11 +4583,19 @@
         },
         "auto": {
           "running": "The AI is reading the post to choose the genre, voice and music…",
-          "done": "The AI chose the genre, voice and music from the post: {reason} What you set by hand stays. Only comedy gets memes."
+          "done": "The AI chose the genre, voice and music from the post: {reason} What you set by hand stays. Comedy gets AI memes on its own; other genres with the \"AI picks memes for the whole video\" switch."
         },
         "genre": {
           "title": "Kind of video",
-          "hint": "Like the genre in the Video Studio. Only a funny video gets memes."
+          "hint": "Like the genre in the Video Studio. Comedy gets AI memes on its own; other genres with the \"AI picks memes for the whole video\" switch below."
+        },
+        "editStyle": {
+          "title": "Edit style",
+          "hint": "The AI picks one from the post; a choice made by hand stays.",
+          "story": "Story",
+          "storyHint": "Cards ease in with a pause between them over a slightly dimmed backdrop. Suits one long story.",
+          "fast": "Fast / compilation",
+          "fastHint": "Cards follow each other almost without a pause, cut straight in; answers stack as separate boxes; 1.2 s memes right after each punchline; backdrop as it is, louder music, no outro."
         }
       },
       "build": {
@@ -4142,7 +4618,8 @@
         },
         "note": "What was read aloud is kept: building again only reads what is new or changed. A one-minute video usually builds in about a minute.",
         "watch": "Watch video",
-        "runningAt": "Building {n}%"
+        "runningAt": "Building {n}%",
+        "save": "Save changes"
       },
       "result": {
         "title": "The finished video",
@@ -4160,6 +4637,17 @@
         "hint": "Creates a CapCut project from this video (backdrop, cards, memes, voice, sound effects and music on their own tracks) to finish by hand in CapCut.",
         "done": "Created the CapCut project {name} ({seconds} s) — open CapCut to see it (if CapCut is open, close and reopen it to see the new project).",
         "failed": "Couldn't export to CapCut: {error}"
+      },
+      "caption": {
+        "title": "Post caption",
+        "hint": "The AI writes a caption with hashtags from the post and the comments in the video. Edit it if you like, then Copy to paste when you post.",
+        "empty": "No caption yet.",
+        "writing": "The AI is writing the caption…",
+        "write": "Write a caption",
+        "again": "Write again",
+        "copy": "Copy",
+        "copied": "Copied",
+        "copyFailed": "Couldn't copy: select the text and press Ctrl+C."
       }
     },
     "player": {
@@ -4215,7 +4703,10 @@
       "sampleTextPlaceholder": "Type a sentence, then try it on any voice below…",
       "sampleTextDefault": "Xin chào, đây là giọng đọc thử được tạo bằng trí tuệ nhân tạo.",
       "installButton": "Add",
-      "installedBadge": "Added"
+      "installedBadge": "Added",
+      "hideButton": "Hide from the list",
+      "hiddenCount": "{count, plural, one {# voice hidden} other {# voices hidden}}",
+      "showHidden": "Show again"
     },
     "tabs": {
       "mine": "My voices"
@@ -4246,6 +4737,13 @@
         "tense": "Tense",
         "angry": "Annoyed"
       }
+    },
+    "groups": {
+      "deepMale": "Deep male, even",
+      "youngMale": "Young male",
+      "youngFemale": "Young female, quick",
+      "softFemale": "Soft female, slow",
+      "noComedy": "not for comedy"
     }
   },
   "soundEffects": {
@@ -4348,5 +4846,758 @@
     "clipboardBlocked": "The browser didn't allow reading the clipboard — press Ctrl+V instead.",
     "dropHere": "Drop the picture here",
     "dropNotImage": "That wasn't a picture or an image link."
+  },
+  "capcutTemplates": {
+    "title": "CapCut templates",
+    "intro": "Paste a CapCut template link: Sunbee takes the template's public edit, the sound from its preview video and the original clips from CapCut PC's cache (if you opened the template in CapCut's Templates tab), then makes a new CapCut project. For learning and remaking with your own pictures only, not for republishing someone else's template.",
+    "linkPlaceholder": "https://www.capcut.com/tv2/… or a template id",
+    "add": "Read template",
+    "adding": "Reading template…",
+    "empty": "No templates yet. Paste a template link above.",
+    "soundCache": "original",
+    "soundPreview": "from the preview video",
+    "soundNone": "none",
+    "recheck": "Find originals again",
+    "slotsTitle": "Pictures for the slots",
+    "slot": "Slot {number}",
+    "pickPicture": "Pick a picture",
+    "clearPicture": "Clear",
+    "build": "Make CapCut project",
+    "projectStandins": "{count, plural, =0 {every fixed file is an original or the preview's sound} one {# file is a stand-in (not identical yet)} other {# files are stand-ins (not identical yet)}}",
+    "check": "Export & compare",
+    "checkNoScore": "Exported, but couldn't compare it with the preview video.",
+    "delete": "Delete",
+    "deleteTitle": "Delete this template?",
+    "deleteDescription": "Removes the template from Sunbee (edit, preview video). CapCut projects made from it stay.",
+    "pickTitle": "Pick a picture or video for the slot",
+    "search": "Search pictures",
+    "noPictures": "The library has no pictures yet.",
+    "openLink": "Open template page",
+    "howStep1": "Paste a template link on the left",
+    "howStep2": "Pick pictures for the slots",
+    "howStep3": "Make the project, export, compare",
+    "chipSeconds": "{seconds} s",
+    "chipSlots": "{count, plural, =0 {no slots} one {# slot} other {# slots}}",
+    "tileClips": "Original clips",
+    "tileSound": "Sound",
+    "buildAgain": "Make the project again",
+    "projectTitle": "CapCut project",
+    "similarity": "Likeness",
+    "similarSame": "Identical to the preview",
+    "live": {
+      "job": {
+        "add": "Reading the template",
+        "build": "Making the CapCut project",
+        "check": "Exporting and comparing",
+        "render": "Rendering the CapCut version",
+        "update": "Updating the CapCut project",
+        "auto": "Making templates"
+      },
+      "untitled": "CapCut template",
+      "close": "Close",
+      "steps": {
+        "add": {
+          "resolve": "Read the link, find the template id",
+          "page": "Read the template's page",
+          "edit": "Download the edit (template.json)",
+          "preview": "Download the preview video",
+          "sound": "Take the sound from the video",
+          "package": "Download the whole template package (cptboost)",
+          "cache": "Find the original clips",
+          "save": "Save the template in Sunbee"
+        },
+        "build": {
+          "package": "Download the whole template package (if missing)",
+          "cache": "Look for original clips in CapCut's cache",
+          "slots": "Put pictures in the slots",
+          "clips": "Collect the fixed clips",
+          "sound": "Lay the sound",
+          "voice": "Read the lines and lay the voice",
+          "effects": "Link effects, blends, fonts",
+          "write": "Write the CapCut project",
+          "open": "Open it in CapCut"
+        },
+        "check": {
+          "export": "Export MP4 with CapCut",
+          "compare": "Compare frame by frame with the preview"
+        },
+        "render": {
+          "pull": "Take the edits made in CapCut",
+          "package": "Download the whole template package (if missing)",
+          "cache": "Look for original clips in CapCut's cache",
+          "slots": "Put pictures in the slots",
+          "clips": "Collect the fixed clips",
+          "sound": "Lay the sound",
+          "voice": "Read the lines and lay the voice",
+          "effects": "Link effects, blends, fonts",
+          "write": "Write the CapCut project",
+          "export": "Export MP4 with CapCut",
+          "compare": "Compare frame by frame with the preview"
+        },
+        "update": {
+          "pull": "Take the edits made in CapCut",
+          "package": "Download the whole template package (if missing)",
+          "cache": "Look for original clips in CapCut's cache",
+          "slots": "Put pictures in the slots",
+          "clips": "Collect the fixed clips",
+          "sound": "Lay the sound",
+          "voice": "Read the lines and lay the voice",
+          "effects": "Link effects, blends, fonts",
+          "write": "Write the CapCut project"
+        },
+        "auto": {
+          "beats": "Hear the song's beat",
+          "plan": "Lay the style on the beat",
+          "write": "Write the CapCut project",
+          "export": "Export MP4 with CapCut"
+        }
+      },
+      "finale": {
+        "add": "Template read",
+        "build": "Project ready",
+        "check": "Comparison done",
+        "render": "CapCut version ready",
+        "update": "CapCut project updated",
+        "auto": "Templates ready"
+      }
+    },
+    "listTitle": "Templates",
+    "stateNew": "No project yet",
+    "stateProject": "Project made",
+    "stateChecked": "Compared",
+    "stageEmpty": "Paste a template link to start",
+    "mediaHead": "Media",
+    "cacheFoundShort": "Original clips in CapCut's cache",
+    "cacheMissingShort": "No original clips yet — press “Find originals again” to download the package",
+    "similarOffShort": "Not identical yet (mark = 0.93)",
+    "soundOn": "Sound on",
+    "soundOff": "Mute",
+    "saveDraft": "Save draft",
+    "draftSaved": "Draft saved",
+    "draftSavedAt": "Saved {time}",
+    "openTemplate": "Open",
+    "cachePackageShort": "All original clips (template package via cptboost)",
+    "pickLibrary": "Library",
+    "pickPhotos": "Free backgrounds",
+    "noPhotos": "No background photos in this group yet.",
+    "photoBlock": "Remove this photo from the list",
+    "showMore": "Show more ({count})",
+    "photosNote": "Free upright photos from Pixabay/Pexels, commercial use without credit. Click one to download it into the library (Ảnh nền folder) and put it in the slot.",
+    "photoGroups": {
+      "all": "All",
+      "nature": "Nature",
+      "sky": "Sky",
+      "sea": "Sea",
+      "flowers": "Flowers",
+      "city": "City",
+      "festive": "Festive",
+      "texture": "Texture"
+    },
+    "uploadPicture": "Upload from computer",
+    "slotDropHint": "Click to pick a picture or video, or drop a file from your computer here",
+    "pickVideos": "Free background videos",
+    "noVideos": "No background videos yet.",
+    "videosNote": "Upright background clips from the Threads backdrop library; click to download one into your library (“Video nền” folder).",
+    "viewSunbee": "Preview (Sunbee)",
+    "viewCapcut": "CapCut export",
+    "voice": {
+      "title": "Voice-over",
+      "remove": "Remove voice",
+      "noVoices": "No voices yet: add one in Library → Voices.",
+      "voice": "Voice",
+      "volume": "Volume",
+      "volumeValue": "{percent}%",
+      "kindPreset": "Built-in voice",
+      "kindCloned": "Cloned from a sample",
+      "pickVoice": "Pick a voice",
+      "volumeBoost": "The voice is already at full level: above 100% the music goes {db} dB further down so the voice stands out",
+      "line": "Line {number}",
+      "segment": "Starts with segment",
+      "segmentOption": "Segment {number} · {from}–{to} s",
+      "slotMark": "slot {slot}",
+      "segmentFree": "Type a second…",
+      "startAt": "Start at",
+      "secondsUnit": "s",
+      "textPlaceholder": "Type the words to read…",
+      "listen": "Listen",
+      "removeLine": "Remove this line",
+      "addLine": "Add a line",
+      "readAll": "Read {count} lines for the preview",
+      "note": "Lines you have listened to play in place in the preview with sound on. In the project, the voice is its own audio track in CapCut.",
+      "linesHead": "Lines ({count})",
+      "noLines": "No lines yet. Click Add line, or + on the Voice row of the timeline.",
+      "readDone": "Read",
+      "readNot": "Not read yet",
+      "dragOnTimeline": "drag on the timeline to move",
+      "speed": "Speed",
+      "speedReset": "Back to normal speed (1×)",
+      "speedValue": "{speed}×",
+      "duck": "Lower the music under the voice",
+      "duckHint": "The music drops while a line is read, then comes back; drag right to lower it more",
+      "duckDepth": "Depth",
+      "duckReset": "Back to the default (−9 dB)",
+      "duckValue": "{db} dB",
+      "tone": "Tone",
+      "tones": {
+        "natural": {
+          "label": "Natural",
+          "hint": "Read as the voice sample does, in one breath."
+        },
+        "story": {
+          "label": "Moving",
+          "hint": "Warm storytelling: light breaks at sentences, a little slower, a small room."
+        },
+        "epic": {
+          "label": "Heroic",
+          "hint": "Firmer and warmer, a more varied read, a clear rest after every phrase, a hall's reverb."
+        },
+        "poem": {
+          "label": "Recital",
+          "hint": "Deep and slow: a long rest at each line, wide reverb."
+        },
+        "lively": {
+          "label": "Lively",
+          "hint": "Bright, a touch faster, clear."
+        },
+        "sad": {
+          "label": "Sombre",
+          "hint": "Hushed, a touch slower, long rests between sentences."
+        }
+      },
+      "pause": "Line pause",
+      "pauseHint": "The pause after each line / sentence (commas pause less). Drag to 0 to keep the pauses as read.",
+      "pauseReset": "Back to the tone's pause",
+      "pauseValue": "{seconds} s",
+      "pauseNone": "as read",
+      "reverb": "Reverb",
+      "reverbHint": "A smooth room / hall tail, no repeats. Drag to 0 for a dry, close voice.",
+      "reverbReset": "Back to the tone's reverb",
+      "reverbNone": "dry",
+      "readAgain": "Read again",
+      "readAgainHint": "Read this line anew (when the read repeats words, stumbles or misreads)"
+    },
+    "versions": {
+      "title": "Versions",
+      "summary": "{pictures} pictures · {lines} lines",
+      "current": "In use",
+      "restore": "Use again",
+      "empty": "No versions yet: press “Save draft” to keep the first one."
+    },
+    "renderCapcut": "Render in CapCut",
+    "renderHint": "The Sunbee view is a close preview; “Render in CapCut” has CapCut export it with every effect.",
+    "renderStale": "The CapCut render is from an earlier edit",
+    "renderFresh": "The CapCut render matches the current edit",
+    "unsaved": "Unsaved changes",
+    "nothingYet": "Nothing saved yet",
+    "noSlots": "This template has no slots to replace.",
+    "slotsHint": "Click a slot to pick a picture/video, or drop a file from your computer on it. Select a slot and press Delete to clear it.",
+    "slotsHead": "Template slots",
+    "slotsFilled": "{filled}/{total} filled",
+    "slotAdd": "Add",
+    "slotEmptyShort": "Empty",
+    "slotEmptyNote": "Left empty, a free background photo is used.",
+    "replacePicture": "Replace",
+    "addPicture": "Add picture/video",
+    "cover": {
+      "styles": "Ready-made styles",
+      "styleOwn": "As the template",
+      "stylesNote": "Real CapCut text (editable in CapCut) in CapCut library fonts that write every Vietnamese letter; CapCut downloads the fonts when it opens the project.",
+      "dim": "Dark layer under the words",
+      "dimHint": "Darkens the cover picture so the words read; baked into the cover when the project is made or updated.",
+      "dimLevel": "Darkness",
+      "dimDefault": "Back to the default (35%)",
+      "newLine": "New words",
+      "center": "Centre in the frame",
+      "removeLine": "Remove this line",
+      "addLine": "Add words",
+      "resetLayout": "Reset places",
+      "editHint": "Drag the words on the picture to move them; click a line to resize or remove it.",
+      "noLines": "The cover has no words — press “Add words”.",
+      "font": "Change the font",
+      "fontOwn": "The line's own font",
+      "color": "Change the colour",
+      "colorShort": "Colour",
+      "colorOther": "Other colour…",
+      "colorOwn": "Own colour",
+      "strokeColor": "Outline colour",
+      "strokeShort": "Outline",
+      "strokeNone": "No outline",
+      "glowColor": "Glow colour",
+      "glowShort": "Glow",
+      "glowNone": "No glow",
+      "strokeWidth": "Outline thickness",
+      "strokeWidthOwn": "Back to its own thickness",
+      "format": "Text format",
+      "formatLine": "Line {n} format",
+      "formatEmpty": "Click a line on the cover (or in the list) to change its font, size, colours and outline.",
+      "removeShort": "Remove",
+      "fontLabel": "Font",
+      "sizeLabel": "Size",
+      "sizeOwn": "Back to its own size",
+      "colorsLabel": "Colours",
+      "placeLabel": "Place",
+      "pickShort": "Pick",
+      "pictureMine": "Picked",
+      "pictureTemplate": "Template's",
+      "spacingLabel": "Spacing",
+      "spacingOwn": "Back to its own spacing",
+      "editHintStage": "Drag to move · double-click to edit the words · click outside to let go",
+      "styleGroups": {
+        "sunbee": "Sunbee",
+        "minimal": "Minimal",
+        "bold": "Bold",
+        "elegant": "Elegant",
+        "script": "Handwritten",
+        "sporty": "Sporty",
+        "neon": "Neon · tech"
+      },
+      "stylesLearnedNote": "CapCut's own covers, learned from its cover designer: place, size, colour, outline, shadow and spacing kept; fonts without Vietnamese letters swapped for one of the same look.",
+      "styleRemove": "Remove this style",
+      "stylesRestore": "Show {count} removed styles again",
+      "styleNames": {
+        "magazine": "Magazine",
+        "bottom": "Bottom title",
+        "top": "Top title",
+        "cute": "Cute",
+        "elegant": "Elegant",
+        "neon": "Neon",
+        "slab": "Bold slab",
+        "headline": "Headline",
+        "viral": "Viral",
+        "sale": "Sale",
+        "minimal": "Minimal",
+        "luxury": "Luxury",
+        "quote": "Quote",
+        "vlog": "Vlog",
+        "travel": "Travel",
+        "food": "Food",
+        "retro": "Retro",
+        "game": "Gaming",
+        "pastel": "Pastel",
+        "mystery": "Mystery",
+        "story": "Story",
+        "remix": "Remix",
+        "lyric": "Lyrics",
+        "remixMini": "Small remix",
+        "chill": "Chill",
+        "signature": "Signature",
+        "speedUp": "Speed up",
+        "sadLyric": "Sad song",
+        "dj": "DJ",
+        "remixNeon": "Neon remix",
+        "remixGold": "Gold remix",
+        "remixWide": "Wide remix",
+        "remixStack": "Stacked remix",
+        "remixLofi": "Lofi",
+        "remixTiktok": "TikTok remix",
+        "remixMood": "Mood",
+        "remixSoft": "Soft remix",
+        "remixVinahouse": "Vinahouse",
+        "remixBottom": "Low remix"
+      },
+      "title": "Project cover",
+      "hint": "Written straight into the CapCut project's cover (the “Cover” button on the timeline): a picture + the template's words, with its fonts, sizes, shadows and places.",
+      "none": "This template has no cover of its own, so there is nothing to set. Set a cover in CapCut (the “Cover” button on the timeline).",
+      "noPicture": "No picture yet",
+      "picture": "Picture",
+      "pick": "Pick a picture…",
+      "slot": "Slot {n}'s picture",
+      "pictureDefault": "Back to default",
+      "picturePicked": "Uses the picked picture (a video gives its frame at 0.5 s), cropped to the upright frame.",
+      "pictureSlot": "By default the first slot's picture.",
+      "pictureOwn": "No slot has a picture yet: the template's own cover picture.",
+      "words": "Text layers",
+      "layer": "Line {n}",
+      "wordsDefault": "Back to the template's words",
+      "noWords": "No words yet: pick a ready-made text style below, or press “Add text” to start.",
+      "fontMissing": "font not on this computer",
+      "fontStandIn": "words with marks use {font}",
+      "fontsNote": "Fonts marked “not on this computer” are previewed with a stand-in; CapCut downloads them when it opens the project, and a font the author imported is shown in CapCut's default.",
+      "note": "Press “Update CapCut” (or “Make project”) to write it into the project; words edited in CapCut come back with “Pull from CapCut”.",
+      "download": "Download cover",
+      "downloading": "Drawing…",
+      "downloadHint": "Save the cover exactly as shown (picture, darkening, words) as a 1080×1920 JPEG",
+      "downloadNone": "This template has no cover to download yet."
+    },
+    "tabs": {
+      "slots": "Resources",
+      "voice": "Voice",
+      "cover": "Cover",
+      "versions": "Versions",
+      "source": "Source",
+      "audio": "Audio",
+      "texts": "Text"
+    },
+    "timeline": {
+      "video": "Video",
+      "voice": "Voice",
+      "main": "Main track",
+      "overlay": "Overlay",
+      "music": "Template sound",
+      "musicClip": "Template sound",
+      "slot": "Slot {slot}",
+      "clip": "Clip",
+      "slotTitle": "Slot {slot} — drop a picture/video here to replace it",
+      "clipTitle": "A fixed clip of the template",
+      "noVoice": "No voice lines: click + to add one at the playhead",
+      "readingLine": "Reading… {text}",
+      "waitingLine": "Waiting… {text}",
+      "lineFailed": "Read failed, press Listen: {text}",
+      "dragHint": "Drag sideways to move; click to jump there",
+      "zoom": "Zoom",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit",
+      "shortcuts": "Space: play/pause · ←/→: frame · Home/End: start/end",
+      "scrub": "Scrub bar",
+      "toStart": "To start",
+      "frameBack": "Back one frame",
+      "play": "Play",
+      "pause": "Pause",
+      "frameForward": "Forward one frame",
+      "toEnd": "To end",
+      "loop": "Loop",
+      "musicVolume": "Music volume {percent}%",
+      "musicReset": "Back to the template's own music",
+      "musicReplace": "Replace the background music (library or upload)",
+      "musicReplaceShort": "Replace",
+      "musicAdd": "Add background music",
+      "musicPicked": "Picked music",
+      "musicTemplate": "Template's own music",
+      "addLine": "Add a voice line at the playhead",
+      "emptyLine": "(no words yet)",
+      "clipHint": "Click to select · drag to move · drag an edge to trim · Delete removes",
+      "trimIn": "Drag to trim the head",
+      "trimOut": "Drag to trim the tail"
+    },
+    "dropOnSlot": "Drop into slot {slot}",
+    "instagram": {
+      "tab": "From Instagram",
+      "placeholder": "Paste an Instagram post link (instagram.com/p/…)",
+      "read": "Read post",
+      "reading": "Opening the post in the hidden browser and reading its pictures… (about 5–10 seconds)",
+      "intro": "Paste an Instagram post link and press Read post: its pictures show up for you to tick, and only the ticked ones are downloaded into the library (Instagram folder).",
+      "found": "{count} pictures · {author}",
+      "tickAll": "Select all",
+      "untickAll": "Clear",
+      "download": "{count, plural, =0 {Tick pictures to download} one {Download # picture} other {Download # pictures}}",
+      "downloaded": "Downloaded",
+      "tickHint": "Click to tick / untick",
+      "pickHint": "Downloaded — click to put it in the slot",
+      "itemAlt": "Picture {n}",
+      "login": "Sign in to Instagram",
+      "loginNeeded": "This post shows to signed-in people only. Sign in to Instagram once in Sunbee's browser window (Sunbee never sees the password; your own Chrome is a different browser).",
+      "loginOpen": "The Instagram sign-in window is open — once you are signed in it closes and the post is read again.",
+      "loginCancel": "Close window",
+      "note": "Downloaded pictures are in the library, Instagram folder. Only use pictures you have the right to use."
+    },
+    "media": {
+      "photos": "Photos",
+      "videos": "Videos",
+      "hint": "Drag onto the frame (the slot showing), a slot clip on the timeline or a slot on the right; click to put it in the first empty slot.",
+      "instagram": "Instagram",
+      "library": "Library",
+      "upload": "Upload"
+    },
+    "monitor": "Program",
+    "renderNone": "No CapCut render yet",
+    "slotFilled": "Has a picture/video",
+    "slotEmpty": "Empty — a free photo will be used",
+    "slotLength": "Shows {seconds} s · {count} segments",
+    "choosePicture": "Choose",
+    "music": {
+      "title": "Background music",
+      "search": "Search the library…",
+      "upload": "Upload music",
+      "audioOnly": "Audio files only.",
+      "none": "No sounds in the library yet.",
+      "listen": "Listen",
+      "use": "Use"
+    },
+    "saveShort": "Save",
+    "checkShort": "Export & compare",
+    "buildShort": "Make project",
+    "addName": {
+      "title": "Name the template",
+      "hint": "Used in Sunbee and as the CapCut project's name. Leave it empty to keep CapCut's title.",
+      "reading": "Reading its title…",
+      "placeholder": "Template name",
+      "original": "CapCut's title: {title}",
+      "submit": "Add template"
+    },
+    "rename": {
+      "title": "Rename (the CapCut project too)",
+      "placeholder": "Name of the template and its CapCut project",
+      "submit": "Rename"
+    },
+    "projectName": {
+      "title": "Name the CapCut project",
+      "placeholder": "Project name in CapCut",
+      "submit": "Make project"
+    },
+    "buildAgainShort": "Make again",
+    "audio": {
+      "musicHead": "Background music",
+      "picked": "Picked music",
+      "templateOwn": "Template's own music",
+      "none": "No background music",
+      "templateHint": "Kept as in the template",
+      "reset": "Back to the template's own music",
+      "change": "Change music",
+      "add": "Add music",
+      "volume": "Volume",
+      "dragHint": "Drag the music clip on the timeline to move it, drag its edges to trim. Select it and press Delete to go back to the template's music.",
+      "speed": "Speed",
+      "speedHint": "Music speed (pitch kept). Double-click for 1×.",
+      "speedReset": "Back to normal speed (1×)",
+      "syncHint": "Level and speed go into the CapCut project with \"Update CapCut\"; changed in CapCut, \"From CapCut\" brings them back."
+    },
+    "sync": {
+      "pull": "From CapCut",
+      "pullTitle": "Bring the edits you made in CapCut (moves, trims, voice/music levels, music speed, pictures replaced in slots) to this page",
+      "pullWaiting": "CapCut has {count} edits not taken yet — click to take them",
+      "update": "Update CapCut",
+      "updateTitle": "Edit the CapCut project in place: take CapCut's edits first, then write the new pictures/voice/music. Your other edits in CapCut (effects, text…) stay.",
+      "updateOpen": "The project is open in CapCut: go back to CapCut's home screen before updating",
+      "new": "New project",
+      "newTitle": "One more template in Sunbee with a CapCut project of its own (this template and its project stay as they are)",
+      "pulled": "Took {count} edits from CapCut:",
+      "nothingNew": "No new edits in CapCut on the pictures, voice and music.",
+      "overwrite": "Overwrite",
+      "overwriteTitle": "This project was made before syncing: Update overwrites it whole (name kept). From then on it is edited in place.",
+      "overwriteConfirmTitle": "Overwrite the CapCut project?",
+      "overwriteConfirm": "\"{name}\" was made before syncing, so it can only be overwritten whole: your hand edits in CapCut on it will be lost. From then on, Update only changes the pictures/voice/music and keeps your edits. To keep this project, press \"New project\" to make a new one beside it."
+    },
+    "publish": {
+      "button": "Publish template",
+      "buttonTitle": "Open CapCut's \"Publish as template\" with the name and description filled in",
+      "title": "Publish as a CapCut template",
+      "hint": "Sunbee opens CapCut's \"Publish as template\" for this project and types the name and description. Check them, then press Publish in CapCut yourself.",
+      "name": "Template name",
+      "namePlaceholder": "e.g. Hung Yen",
+      "description": "Description",
+      "descriptionPlaceholder": "e.g. Travel vlog, 2 photos, chill music",
+      "countHint": "CapCut counts every Vietnamese mark as a character of its own (\"Hưng Yên\" = 10).",
+      "suggest": "AI suggestion",
+      "suggesting": "AI is writing…",
+      "send": "Open CapCut and fill",
+      "sending": "Opening CapCut…",
+      "asNew": "Publish as a new template",
+      "asNewHint": "This template already has a CapCut project (maybe published). To publish the saved version as a template of its own, Sunbee copies the template (a new CapCut project, synced on its own) and opens the copy; the published one stays as it is.",
+      "asNewTitle": "New template name",
+      "asNewPlaceholder": "Template name (also the CapCut project name)",
+      "asNewSubmit": "Create new template",
+      "asNewVersion": "version {number}"
+    },
+    "auto": {
+      "open": "Make template",
+      "back": "Back to templates",
+      "title": "Make template",
+      "subtitle": "2 photos + a song → CapCut projects in learned styles, cut on the song's beat",
+      "name": "Project name",
+      "make": "{count, plural, =0 {Make template} =1 {Make 1 template} other {Make # templates}}",
+      "making": "Making…",
+      "photos": "Photos",
+      "photosHint": "Photo 1 plays the intro, photo 2 comes in at the cut when the music lifts.",
+      "pickPhoto": "Pick a photo",
+      "photoN": "Photo {n}",
+      "photoIntro": "Intro",
+      "photoDrop": "Drop",
+      "clear": "Remove photo",
+      "photoOnly": "Pick a photo (not a video).",
+      "music": "Music",
+      "musicHint": "Sunbee hears the song's beat, finds where it lifts and puts the cut on a bar line.",
+      "pickMusic": "Pick a song from the library",
+      "changeMusic": "Change song",
+      "listen": "Listen",
+      "length": "Length & frame",
+      "lines": "Lyrics (optional)",
+      "linesHint": "One line each, shown for 8 beats in the style's own text look. Up to {max} lines; empty = no text.",
+      "linesPlaceholder": "One line each…",
+      "lineCount": "{count, plural, =1 {1 line} other {# lines}}",
+      "styles": "Learned styles",
+      "stylesHint": "Each style picked makes a CapCut project of its own.",
+      "all": "Select all",
+      "none": "Clear",
+      "noStyles": "No styles yet: run scripts/import-capcut-styles.ts after learning templates.",
+      "calm": "Calm",
+      "cutAt": "Cut {pct}%",
+      "hasLyrics": "Lyrics",
+      "rendering": "Writing the CapCut project…",
+      "phoneEmpty": "CapCut's export plays here.",
+      "made": "Made",
+      "madeEmpty": "No templates made yet.",
+      "noVideo": "No MP4 yet",
+      "delete": "Delete",
+      "deleteTitle": "Delete this made template?",
+      "deleteDescription": "Deletes \"{name}\" from Sunbee and its project in CapCut. A running CapCut is closed first (it saves its other projects). MP4s already exported into CapCut's videos folder stay.",
+      "projectNote": "CapCut project: \"{name}\" · song from {start} s · cut to photo 2 at {cut} s.",
+      "songLength": "{seconds} s",
+      "cut": {
+        "play": "Play the cut",
+        "stop": "Stop",
+        "clip": "Clip {length} s",
+        "startAt": "Starts at {time}",
+        "drag": "Drag the waveform to pick the part",
+        "wholeSong": "The clip is the whole song"
+      },
+      "notExported": "No MP4 yet. Click \"Watch in CapCut\" to preview, then \"Export MP4\" when you like it.",
+      "openCapcut": "Watch in CapCut",
+      "exportMp4": "Export MP4",
+      "exportAgain": "Export again",
+      "opening": "Opening CapCut…",
+      "exporting": "CapCut is exporting…",
+      "crash": {
+        "title": "Make template hit an error",
+        "reset": "Reset the form",
+        "back": "Back to the templates"
+      }
+    },
+    "made": {
+      "badge": "Made · {style}"
+    },
+    "slotKeepNote": "Left empty, it keeps the template's own picture.",
+    "madePreview": {
+      "hint": "This template made in Sunbee has no preview yet. CapCut exports its project once in the background (about a minute; a running CapCut is closed first), then it plays here.",
+      "make": "Export a preview with CapCut",
+      "working": "CapCut is exporting…"
+    },
+    "texts": {
+      "none": "This template has no text of its own.",
+      "hint": "The template's own text: edited words keep its font, colour, outline, place and animations; a deleted layer is taken out of the project. The new words are in the CapCut project (Update CapCut, Export & compare); the preview video stays the template's.",
+      "layer": "Text {n}",
+      "deleted": "Deleted",
+      "changed": "Edited",
+      "restore": "Back to the template's words",
+      "delete": "Delete this text layer"
+    },
+    "duplicate": "Duplicate",
+    "copyName": "copy"
+  },
+  "musicLibrary": {
+    "extractTitle": "Music from a video",
+    "linkPlaceholder": "Paste a video link (YouTube…)",
+    "extract": "Extract",
+    "fromVideo": "From a video file",
+    "fromAudio": "Upload audio",
+    "extracting": "Extracting the music… (a YouTube link takes about 10–30 seconds)",
+    "note": "Only the music (MP3) is kept, in the library's Nhạc nền folder — the video is not stored. Only use music you have the right to use.",
+    "audioOnly": "Pick an audio file.",
+    "videoOnly": "Pick a video file.",
+    "search": "Search background music",
+    "listen": "Listen",
+    "use": "Use",
+    "picked": "In use",
+    "remove": "Delete",
+    "removeTitle": "Delete this track?",
+    "removeHint": "“{name}” will be deleted from the library.",
+    "fromVideoTag": "From a video",
+    "empty": "No background music yet — extract it from a video or upload an audio file.",
+    "noMatch": "No track matches."
+  },
+  "codeVideo": {
+    "style": "Drawing style",
+    "styleHint": "Hover a card to watch it being drawn.",
+    "untried": "Not tried yet",
+    "untriedHint": "This style hasn't been tried with a Vietnamese scene yet, so it can't be picked.",
+    "changeStyle": "Change style",
+    "families": {
+      "cartoon": "Cartoon",
+      "storybook": "Storybook",
+      "flat": "Flat & graphic",
+      "paint": "Painting",
+      "hand": "Hand-drawn",
+      "craft": "Craft",
+      "retro": "Old & retro",
+      "screen": "Screens & papers"
+    },
+    "styles": {
+      "cartoon": "Hand-drawn cartoon",
+      "anime": "Anime",
+      "comic": "Golden-age comic",
+      "rubberhose": "1930s rubber hose",
+      "popart": "Pop-art silkscreen",
+      "spotillo": "Flat spot illustration",
+      "sticker": "Sticker collage",
+      "storybook": "Storybook animation",
+      "twilight": "Twilight storybook",
+      "grainbook": "Grainy picture book",
+      "pencilbook": "Warm pencil storybook",
+      "bluebook": "Blue picture book",
+      "colortown": "Colour town",
+      "dreamhills": "Dreamy hills",
+      "sunlitgreen": "Sunlit greenery",
+      "pastelvignette": "Pastel vignette",
+      "poetichalloween": "Poetic Halloween",
+      "crayon": "Children's crayon",
+      "flatvector": "Flat vector",
+      "isometric": "Isometric 2.5D",
+      "bauhaus": "Bauhaus geometry",
+      "lowpoly": "Low poly",
+      "soft3d": "Soft-light 3D",
+      "aurora": "Diffuse glass",
+      "morph": "Morph animation",
+      "constructivism": "Soviet constructivism",
+      "letterpress": "Letterpress poster",
+      "artdeco": "Art Deco",
+      "stencil": "Stencil graffiti",
+      "synthwave": "Retro synthwave",
+      "watercolor": "Watercolour",
+      "oilpaint": "Impasto oil",
+      "gouache": "Retro gouache",
+      "oilpastel": "Oil pastel",
+      "inkpaint": "Ink wash",
+      "penwash": "Pen and wash",
+      "drybrush": "Dry-brush blocks",
+      "jiangnan": "Jiangnan garden",
+      "ukiyoe": "Ukiyo-e woodblock",
+      "nocturne": "Hatched nocturne",
+      "lineart": "Single line",
+      "graphite": "Graphite",
+      "ballpoint": "Ballpoint doodle",
+      "sketchbook": "Sketchbook doodle",
+      "editorial": "Editorial illustration",
+      "colorpencil": "Korean colour pencil",
+      "chalk": "Chalkboard",
+      "codex": "Da Vinci codex",
+      "notebook": "Lab notebook",
+      "blueprint": "Blueprint",
+      "papercut": "Paper cut",
+      "clay": "Claymation",
+      "stitch": "Cross stitch",
+      "perler": "Perler beads",
+      "patch": "Embroidered patch",
+      "mosaic": "Roman mosaic",
+      "stainedglass": "Stained glass",
+      "delft": "Delft tile",
+      "shadowpuppet": "Shadow puppetry",
+      "silhouette": "Silhouette",
+      "linocut": "Linocut",
+      "cyanotype": "Cyanotype",
+      "cave": "Cave painting",
+      "petroglyph": "Petroglyph",
+      "tomb": "Egyptian tomb",
+      "blackfigure": "Greek black-figure",
+      "illuminated": "Illuminated manuscript",
+      "newscollage": "Newspaper collage",
+      "macpaint": "1-bit MacPaint",
+      "pixelart": "Pixel art",
+      "vhs": "VHS home video",
+      "crt": "Green-screen CRT",
+      "lineprinter": "ASCII line printer",
+      "panel": "Retro instrument panel",
+      "pastelui": "Pastel UI",
+      "obsidianui": "Notes app UI",
+      "canvasboard": "Canvas board",
+      "flexoki": "Flexoki paper",
+      "grading": "Exam grading",
+      "overlay": "Tracing-paper overlay",
+      "thermal": "Thermal camera",
+      "xray": "X-ray",
+      "cyberpunk": "Cyberpunk"
+    },
+    "changeStyleTitle": "Change the drawing style?",
+    "changeStyleText": "The places painted so far will have to be painted again in the new style. Their pictures stay until then.",
+    "changeStyleConfirm": "Change style"
   }
 }

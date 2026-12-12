@@ -289,6 +289,113 @@
       background-position: 150% 0;
     }
   }
+
+  /* A world being painted (step 2 of a code video): strokes drawn in (paths with pathLength=1), washes of colour
+     spreading, lines of the drawing script typed, the queue's dashed frame marching, the finished picture uncovered. */
+  @keyframes stroke-in {
+    0% {
+      stroke-dashoffset: 1;
+      opacity: 1;
+    }
+    7% {
+      stroke-dashoffset: 0;
+    }
+    82% {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+    92%,
+    100% {
+      stroke-dashoffset: 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes fill-in {
+    0% {
+      opacity: 0;
+    }
+    9%,
+    82% {
+      opacity: 1;
+    }
+    92%,
+    100% {
+      opacity: 0;
+    }
+  }
+
+  @keyframes type-line {
+    0% {
+      clip-path: inset(0 100% 0 0);
+      opacity: 0;
+    }
+    6% {
+      opacity: 1;
+    }
+    45%,
+    85% {
+      clip-path: inset(0 0 0 0);
+      opacity: 1;
+    }
+    100% {
+      clip-path: inset(0 0 0 0);
+      opacity: 0;
+    }
+  }
+
+  @keyframes dash-march {
+    to {
+      stroke-dashoffset: -24;
+    }
+  }
+
+  @keyframes pencil-go {
+    0% {
+      left: 14%;
+      top: 70%;
+      rotate: -8deg;
+    }
+    20% {
+      left: 38%;
+      top: 34%;
+      rotate: 6deg;
+    }
+    40% {
+      left: 62%;
+      top: 58%;
+      rotate: -4deg;
+    }
+    60% {
+      left: 80%;
+      top: 28%;
+      rotate: 10deg;
+    }
+    80% {
+      left: 46%;
+      top: 76%;
+      rotate: -6deg;
+    }
+    100% {
+      left: 14%;
+      top: 70%;
+      rotate: -8deg;
+    }
+  }
+
+  @keyframes painted-in {
+    from {
+      clip-path: inset(0 100% 0 0);
+      filter: blur(6px) saturate(0.3);
+    }
+    60% {
+      filter: blur(1px) saturate(0.9);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+      filter: none;
+    }
+  }
 }
 
 /*

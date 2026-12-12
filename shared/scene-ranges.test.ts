@@ -1,16 +1,32 @@
 // Run: npx tsx --test shared/scene-ranges.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { formatSceneRanges, inSceneRanges, parseSceneRanges } from "./scene-ranges.js";
+import {
+  formatSceneRanges,
+  inSceneRanges,
+  parseSceneRanges,
+} from "./scene-ranges.js";
 
 void test("singles, ranges and mixes", () => {
-  assert.deepEqual(parseSceneRanges("1-5, 8, 12-20"), [[1, 5], [8, 8], [12, 20]]);
+  assert.deepEqual(parseSceneRanges("1-5, 8, 12-20"), [
+    [1, 5],
+    [8, 8],
+    [12, 20],
+  ]);
   assert.deepEqual(parseSceneRanges("3"), [[3, 3]]);
 });
 
 void test("spaces around the dash, other separators and dashes, backwards ranges", () => {
-  assert.deepEqual(parseSceneRanges("1 - 5 ; 8   10"), [[1, 5], [8, 8], [10, 10]]);
-  assert.deepEqual(parseSceneRanges("1–5, 7—9, 12..14"), [[1, 5], [7, 9], [12, 14]]);
+  assert.deepEqual(parseSceneRanges("1 - 5 ; 8   10"), [
+    [1, 5],
+    [8, 8],
+    [10, 10],
+  ]);
+  assert.deepEqual(parseSceneRanges("1–5, 7—9, 12..14"), [
+    [1, 5],
+    [7, 9],
+    [12, 14],
+  ]);
   assert.deepEqual(parseSceneRanges("5-1"), [[1, 5]]);
 });
 

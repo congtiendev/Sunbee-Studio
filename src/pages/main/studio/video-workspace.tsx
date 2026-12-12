@@ -22,9 +22,15 @@ export default function VideoWorkspace({
   videoId,
   videoFormat,
   stepSlot,
+  onVideoRenamed,
+  codeStyle,
 }: {
   videoId: string;
   videoFormat: VideoFormat;
+  /** A step renamed the video. */
+  onVideoRenamed?: (name: string) => void;
+  /** A code video's drawing style, passed to the steps. */
+  codeStyle?: string | null;
   /** Where the step bar goes (the video's card above); in the step's own card when absent. */
   stepSlot?: HTMLElement | null;
 }) {
@@ -150,7 +156,6 @@ export default function VideoWorkspace({
       completedKeys={completedSteps}
       onStepClick={(index) => void switchTo(index)}
       disabled={stepBusy}
-      {...(stepSlot ? { className: "min-[1800px]:justify-end" } : {})}
     />
   );
 
@@ -174,6 +179,8 @@ export default function VideoWorkspace({
             onComplete={() => markStepComplete(activeStep.key)}
             onBusyChange={setStepBusy}
             onSaveChange={setSaveHandle}
+            onVideoRenamed={onVideoRenamed}
+            codeStyle={codeStyle}
           />
         </div>
       </div>

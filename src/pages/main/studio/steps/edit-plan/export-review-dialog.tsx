@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fly, isVisible, reducedMotion } from "../script/fly-chip";
 import { LiveCursors, crewSize, type LiveAgent } from "../script/live-cursors";
 import { useLivePoll } from "../script/use-live-poll";
+import { FilmStandardChips } from "./film-standard";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -712,6 +713,11 @@ export default function ExportReviewDialog({
                                 .join(", "),
                             })}
                           </p>
+                        )}
+                        {result.standard && (
+                          <div className="pt-1">
+                            <FilmStandardChips table={result.standard} />
+                          </div>
                         )}
                         {result.planNewer && (
                           <p className="text-[#F5C76A]">{t("older")}</p>

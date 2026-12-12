@@ -9,10 +9,13 @@ import type {
   ThreadsPostSort,
   ThreadsTopic,
   ThreadsTopicInput,
+  VideoRating,
 } from "../../../shared/threads-video.js";
 import {
   doubtfulCounts,
   THREADS_MIN_LIKES,
+  THREADS_VIDEO_SCORE_MIN,
+  videoScore,
 } from "../../../shared/threads-video.js";
 import { getDb } from "../../services/db/client.js";
 import type { PagePost } from "./extract.js";
@@ -55,6 +58,8 @@ interface PostRow {
   topic_tag: string | null;
   avatar_url: string | null;
   media_json: string | null;
+  video_score?: number | null;
+  video_rating_json?: string | null;
 }
 
 const parseList = (json: string): string[] => {
@@ -235,7 +240,7 @@ const rowToPost = (row: PostRow): ThreadsPost => {
       comments = undefined;
     }
   }
-  return {
+  const post: ThreadsPost = {
     id: row.id,
     ...(row.topic_id ? { topicId: row.topic_id } : {}),
     code: row.code,
@@ -261,7 +266,51 @@ const rowToPost = (row: PostRow): ThreadsPost => {
       : {}),
     ...(comments ? { comments } : {}),
   };
+  return { ...post, video: videoScore(post, ratingOf(row)) };
 };
+
+/** The AI's rating kept on a post row, if any. */
+function ratingOf(row: PostRow): VideoRating | null {
+  if (!row.video_rating_json) return null;
+  try {
+    return JSON.parse(row.video_rating_json) as VideoRating;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Works out again the video score of the user's posts marked for it (`video_score` NULL: new, or their words, numbers
+ * or comments changed), so the list can sort and filter by it in SQL.
+ */
+export function fillVideoScores(userId: string): void {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      "SELECT * FROM threads_posts WHERE user_id = ? AND video_score IS NULL",
+    )
+    .all(userId) as PostRow[];
+  if (rows.length === 0) return;
+  const set = db.prepare(
+    "UPDATE threads_posts SET video_score = ? WHERE id = ?",
+  );
+  db.transaction(() => {
+    for (const row of rows) set.run(rowToPost(row).video!.score, row.id);
+  })();
+}
+
+/** Keeps the AI's rating of a post (tier 2); its score is worked out again. */
+export function setVideoRating(
+  userId: string,
+  id: string,
+  rating: VideoRating,
+): void {
+  getDb()
+    .prepare(
+      "UPDATE threads_posts SET video_rating_json = ?, video_score = NULL WHERE user_id = ? AND id = ?",
+    )
+    .run(JSON.stringify(rating), userId, id);
+}
 
 /** Every post code the user already has, under any topic: a post found again is not "new". */
 export function knownCodes(userId: string): Set<string> {
@@ -297,7 +346,8 @@ export function savePosts(
   const update = db.prepare(
     `UPDATE threads_posts SET text = @text, posted_at = @posted_at, likes = @likes, replies = @replies, reposts = @reposts,
        shares = @shares, source = @source, rank = @rank, image_urls_json = @image_urls_json, crawled_at = @crawled_at,
-       topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json
+       topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json,
+       video_score = NULL
      WHERE id = @id`,
   );
   let added = 0;
@@ -341,6 +391,10 @@ export interface PostFilter {
   topicId?: string;
   /** Only the posts the user saved. */
   savedOnly?: boolean;
+  /** Only posts with at least this many hearts. */
+  minLikes?: number;
+  /** Only posts that can become a video (level ok or good). */
+  videoOnly?: boolean;
 }
 
 /** The WHERE of a filter and its parameters. */
@@ -352,6 +406,11 @@ function whereOf(userId: string, filter: PostFilter) {
     params.topicId = filter.topicId;
   }
   if (filter.savedOnly) where.push("saved = 1");
+  if (filter.videoOnly) where.push(`video_score >= ${THREADS_VIDEO_SCORE_MIN}`);
+  if (filter.minLikes) {
+    where.push("likes >= @minLikes");
+    params.minLikes = filter.minLikes;
+  }
   return { where: where.join(" AND "), params };
 }
 
@@ -359,7 +418,11 @@ function whereOf(userId: string, filter: PostFilter) {
 const ORDER: Record<ThreadsPostSort, string> = {
   engagement:
     "(likes + replies * 2 + reposts * 2) DESC, crawled_at DESC, rank ASC",
-  recent: "crawled_at DESC, rank ASC",
+  // By the day it was posted (one read without a date falls back on when it was read).
+  recent: "COALESCE(NULLIF(posted_at, ''), crawled_at) DESC, rank ASC",
+  likes: "likes DESC, crawled_at DESC",
+  comments: "replies DESC, likes DESC",
+  video: "video_score DESC, likes DESC",
 };
 
 export function listPosts(
@@ -385,6 +448,7 @@ export function listPostsPage(
   page: number,
   pageSize: number,
 ): ThreadsPostPage {
+  fillVideoScores(userId);
   const { where, params } = whereOf(userId, filter);
   const db = getDb();
   const { total } = db
@@ -448,7 +512,7 @@ export function saveComments(
 ): void {
   getDb()
     .prepare(
-      "UPDATE threads_posts SET comments_json = ?, comments_crawled_at = ? WHERE user_id = ? AND id = ?",
+      "UPDATE threads_posts SET comments_json = ?, comments_crawled_at = ?, video_score = NULL WHERE user_id = ? AND id = ?",
     )
     .run(JSON.stringify(comments), new Date().toISOString(), userId, id);
 }
@@ -466,7 +530,8 @@ export function updatePostFromPage(
     .prepare(
       `UPDATE threads_posts SET text = @text, posted_at = COALESCE(@posted_at, posted_at), likes = @likes, replies = @replies,
          reposts = @reposts, shares = @shares, image_urls_json = @image_urls_json, crawled_at = @crawled_at,
-         topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json
+         topic_tag = COALESCE(@topic_tag, topic_tag), avatar_url = COALESCE(@avatar_url, avatar_url), media_json = @media_json,
+         video_score = NULL
        WHERE user_id = @user_id AND id = @id`,
     )
     .run({
@@ -540,10 +605,14 @@ export function postsWithDoubtfulCounts(
 }
 
 export function dropPostsUnderBar(userId: string): number {
+  // The posts that can't become a video ("Khó": video score under 45) go too (1/12/2026, the user turned it on),
+  // except one added from a link (the user chose it): the scores are worked out first.
+  fillVideoScores(userId);
   return getDb()
     .prepare(
       `DELETE FROM threads_posts
-       WHERE user_id = ? AND likes < ? AND saved = 0
+       WHERE user_id = ? AND saved = 0
+         AND (likes < ? OR (video_score IS NOT NULL AND video_score < ${THREADS_VIDEO_SCORE_MIN} AND source <> 'link'))
          AND NOT EXISTS (SELECT 1 FROM threads_videos v WHERE v.post_id = threads_posts.id AND v.user_id = threads_posts.user_id)`,
     )
     .run(userId, THREADS_MIN_LIKES).changes;
@@ -623,4 +692,95 @@ export function autoUsers(): {
       .prepare("SELECT * FROM threads_settings WHERE auto_enabled = 1")
       .all() as SettingsRow[]
   ).map((row) => ({ userId: row.user_id, settings: rowToSettings(row) }));
+}
+
+/** A topic tag as compared: no "#", no case, no marks, no spaces ("Học Sinh" = "#hocsinh"). */
+export const tagKey = (tag: string) =>
+  tag
+    .replace(/^#/, "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/đ/gi, "d")
+    .replace(/\s+/g, "")
+    .toLowerCase();
+
+/**
+ * Posts filed under a topic that isn't their own Threads tag (a topic search shows posts of other tags) move to the
+ * topic of their tag, made when it is new (1/12/2026, the user). A post already kept under that topic leaves instead,
+ * unless it is saved or has a video. Answers how many moved.
+ */
+export function refileByTag(userId: string): number {
+  const db = getDb();
+  const topics = listTopics(userId);
+  const byKey = new Map<string, ThreadsTopic>();
+  for (const t of topics)
+    for (const word of [t.name, ...t.tags, ...t.keywords]) {
+      const key = tagKey(word);
+      if (key && !byKey.has(key)) byKey.set(key, t);
+    }
+  const owns = (t: ThreadsTopic | undefined, key: string) =>
+    !!t && [t.name, ...t.tags, ...t.keywords].some((w) => tagKey(w) === key);
+  const topicOf = new Map(topics.map((t) => [t.id, t]));
+  const rows = db
+    .prepare(
+      `SELECT p.id, p.code, p.topic_id, p.topic_tag, p.saved,
+              EXISTS (SELECT 1 FROM threads_videos v WHERE v.post_id = p.id AND v.user_id = p.user_id) AS has_video
+       FROM threads_posts p WHERE p.user_id = ? AND COALESCE(p.topic_tag, '') <> ''`,
+    )
+    .all(userId) as {
+    id: string;
+    code: string;
+    topic_id: string;
+    topic_tag: string;
+    saved: number;
+    has_video: number;
+  }[];
+  const taken = db.prepare(
+    "SELECT 1 FROM threads_posts WHERE user_id = ? AND topic_id = ? AND code = ?",
+  );
+  const move = db.prepare("UPDATE threads_posts SET topic_id = ? WHERE id = ?");
+  const drop = db.prepare("DELETE FROM threads_posts WHERE id = ?");
+  let moved = 0;
+  db.transaction(() => {
+    for (const row of rows) {
+      const key = tagKey(row.topic_tag);
+      if (!key || owns(topicOf.get(row.topic_id), key)) continue;
+      let topic = byKey.get(key);
+      if (!topic) {
+        topic = createTopic(
+          userId,
+          {
+            name: row.topic_tag.replace(/^#/, "").trim(),
+            tags: [],
+            keywords: [row.topic_tag.replace(/^#/, "").trim()],
+          },
+          { auto: true },
+        );
+        byKey.set(key, topic);
+        topicOf.set(topic.id, topic);
+      }
+      if (taken.get(userId, topic.id, row.code)) {
+        if (!row.saved && !row.has_video) drop.run(row.id);
+        continue;
+      }
+      move.run(topic.id, row.id);
+      moved++;
+    }
+  })();
+  return moved;
+}
+
+/**
+ * Topics with no post left are deleted (1/12/2026, the user: "a category with 0 posts goes by itself"), except one the
+ * user made in the last day (made to load it, not loaded yet). Answers how many went.
+ */
+export function dropEmptyTopics(userId: string): number {
+  const since = new Date(Date.now() - 24 * 3600_000).toISOString();
+  return getDb()
+    .prepare(
+      `DELETE FROM threads_topics
+       WHERE user_id = ? AND (auto = 1 OR created_at < ?)
+         AND NOT EXISTS (SELECT 1 FROM threads_posts p WHERE p.user_id = threads_topics.user_id AND p.topic_id = threads_topics.id)`,
+    )
+    .run(userId, since).changes;
 }

@@ -6,7 +6,7 @@ import { defineTask, promptOf, providerFor } from "../../../services/ai/task.js"
 
 /**
  * How each scene's narration is read aloud (`ScriptScene.voice`): its mood, its pace, and where a laugh, a sigh or a
- * throat-clear goes. Asked when a scene is first read aloud; the rules come from capcut-editing `rules.md` §13 and the
+ * throat-clear goes. Asked when a scene is first read aloud; the rules come from audio-mix `rules.md` §13 and the
  * cues are then kept to the genre's budget and placed by `shared/voice-delivery.ts` — the AI only proposes.
  */
 
@@ -16,7 +16,7 @@ export interface PlanDeliveryInput {
   before?: string;
   /** The video's genre in words ("hài hước"…). */
   videoGenre?: string;
-  /** capcut-editing `rules.md` §2 + §13, read whole. */
+  /** `video-craft` §2 + `audio-mix` §13, read whole. */
   skillRules?: string;
   provider: ProviderKey;
   model?: string;
@@ -79,7 +79,7 @@ export const planDeliveryTask = defineTask<PlanDeliveryInput, PlanDeliveryOutput
     } as const;
     const text = [
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
-      ...(input.skillRules ? [`LUẬT CỦA SKILL capcut-editing (số chung và giọng đọc):\n${input.skillRules}`, ""] : []),
+      ...(input.skillRules ? [`LUẬT CỦA SKILL audio-mix (giọng đọc) và số chung video-craft §2:\n${input.skillRules}`, ""] : []),
       ...(input.before ? [`NGAY TRƯỚC CÁC CẢNH NÀY: ${input.before}`, ""] : []),
       "CÁC CẢNH:",
       ...input.scenes.map((s) =>

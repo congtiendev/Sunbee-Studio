@@ -12,13 +12,20 @@ export function parseSceneRanges(text: string): [number, number][] {
       continue;
     }
     const range = /^(\d+)-(\d+)$/.exec(token);
-    if (range) ranges.push([Math.min(Number(range[1]), Number(range[2])), Math.max(Number(range[1]), Number(range[2]))]);
+    if (range)
+      ranges.push([
+        Math.min(Number(range[1]), Number(range[2])),
+        Math.max(Number(range[1]), Number(range[2])),
+      ]);
   }
   return ranges;
 }
 
 /** Whether a scene number falls in any of the ranges. */
-export function inSceneRanges(index: number, ranges: [number, number][]): boolean {
+export function inSceneRanges(
+  index: number,
+  ranges: [number, number][],
+): boolean {
   return ranges.some(([from, to]) => index >= from && index <= to);
 }
 
@@ -26,7 +33,7 @@ export function inSceneRanges(index: number, ranges: [number, number][]): boolea
 export function formatSceneRanges(indices: Iterable<number>): string {
   const sorted = [...new Set(indices)].sort((a, b) => a - b);
   const parts: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
+  for (let i = 0; i < sorted.length;) {
     let j = i;
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
     parts.push(j > i ? `${sorted[i]}–${sorted[j]}` : String(sorted[i]));

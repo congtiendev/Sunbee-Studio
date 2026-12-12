@@ -15,7 +15,9 @@ import type {
   ScriptFromIdeaRequest,
   ScriptFromTemplateRequest,
   ScriptSaveTextRequest,
+  ScriptPlanSharedRequest,
   ScriptPlanShotsRequest,
+  ScriptPackageRequest,
 } from "../../../shared/types.js";
 import {
   deleteScriptAnalysis,
@@ -29,8 +31,9 @@ import {
 import { analyzeScriptForUser, approveScriptVersion, extractNarrationForVersion } from "./service.js";
 import { liveAnalysisOf, liveWritingOf, withLiveAnalysis, withLiveWriting } from "../../services/live-writing.js";
 import { planEditForVideo } from "./plan-edit-service.js";
+import { getPackaging, packageVideo } from "./packaging-service.js";
 import { applyRealBackgroundsForVideo, swapAssetSourceForVideo } from "./real-backgrounds-service.js";
-import { planShotsForRange } from "./shot-plan-service.js";
+import { planSharedForVersion, planShotsForRange } from "./shot-plan-service.js";
 import { writeScriptFromDocuments } from "./sources/document.js";
 import { writeScriptFromIdea } from "./sources/idea.js";
 import { fetchScriptFromLink } from "./sources/link.js";
@@ -322,6 +325,25 @@ router.post("/plan-edit", requireAuth, requireVideoAccess, async (req, res) => {
  * batch at a time, before writing the prompts. The first call also reads the whole breakdown once for the
  * pictures it can share. Saved into the same version.
  */
+/** Makes the shared pictures + setting details of a breakdown first, so the prompt step plans all its ranges at once. */
+router.post("/plan-shared", requireAuth, requireVideoAccess, async (req, res) => {
+  const body = req.body as Partial<ScriptPlanSharedRequest>;
+  if (!body.videoId || !body.versionId) {
+    res.status(400).json({ error: "Thiếu video hoặc phiên bản." });
+    return;
+  }
+  try {
+    await planSharedForVersion(req.user!, {
+      videoId: body.videoId,
+      versionId: body.versionId,
+      ...(body.rebuild === true ? { rebuild: true } : {}),
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
 router.post("/plan-shots", requireAuth, requireVideoAccess, async (req, res) => {
   const body = req.body as Partial<ScriptPlanShotsRequest>;
   if (!body.videoId || !body.versionId || typeof body.fromScene !== "number" || typeof body.toScene !== "number") {
@@ -447,6 +469,30 @@ router.delete("/history/:id", requireAuth, (req, res) => {
     req.params.id as string,
   );
   res.json({ ok: true });
+});
+
+/** "Đóng gói": 10 titles, the best 3 with a thumbnail brief, the hook check — from the version's whole script; replaces the last. */
+router.post("/package", requireAuth, requireVideoAccess, async (req, res) => {
+  const body = req.body as Partial<ScriptPackageRequest>;
+  if (!body.videoId || !body.versionId) {
+    res.status(400).json({ error: "Thiếu video hoặc phiên bản kịch bản." });
+    return;
+  }
+  try {
+    res.json(await packageVideo(req.user!, { videoId: body.videoId, versionId: body.versionId, provider: body.provider }));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** GET /api/script/package?videoId= — the video's latest packaging (null: never made). */
+router.get("/package", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  if (!videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  res.json(getPackaging(videoId));
 });
 
 export default router;

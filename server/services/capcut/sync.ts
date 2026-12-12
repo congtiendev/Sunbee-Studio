@@ -27,6 +27,8 @@ export interface SyncSegment {
   fileMs?: number;
   /** Subtitles and pop-up texts. */
   text?: string;
+  /** A moving picture: where in its file it starts (a pull compares it with CapCut's to tell a cut from a move). */
+  sourceStartMs?: number;
 }
 
 export interface SyncSnapshot {
@@ -49,7 +51,12 @@ export function snapshotOf(timeline: Timeline, segmentIds: Map<string, string>, 
     const segmentId = segmentIds.get(clipId);
     if (segmentId) segments.push({ segmentId, clipId, kind, ...rest });
   };
-  for (const clip of timeline.visual) add(clip.id, "visual", { startMs: clip.startMs, durationMs: clip.durationMs });
+  for (const clip of timeline.visual)
+    add(clip.id, "visual", {
+      startMs: clip.startMs,
+      durationMs: clip.durationMs,
+      ...(media.get(clip.mediaId)?.kind === "video" ? { sourceStartMs: clip.sourceStartMs ?? 0 } : {}),
+    });
   for (const clip of timeline.audio) {
     const file = media.get(clip.mediaId);
     add(clip.id, clip.role === "voice" ? "voice" : clip.role === "music" ? "music" : "sfx", {

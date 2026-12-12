@@ -9,10 +9,14 @@ import {
   THREADS_MAX_VOICE_VOLUME,
   type ThreadsVideoSettings,
 } from "@shared/threads-video";
+import { claimSound } from "@/lib/sound-focus";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GLASS, GLASS_BUTTON } from "../glass-video-player";
 import { GlassPauseIcon, GlassPlayIcon } from "../player-icons";
 import { LibraryPicker, type PickerKind } from "./library-picker";
+
+/** The preview's sounds (voice, music, pops, memes, the backdrop) play as one (`lib/sound-focus.ts`). */
+export const PHONE_SOUND_GROUP = "threads-phone";
 
 /**
  * The clock of the preview: the video played in the phone. `time` is null while the cards are being edited; Play starts
@@ -23,6 +27,11 @@ export function usePreviewPlayer(total: number) {
   const [playing, setPlaying] = useState(false);
   const clock = useRef({ time: 0, at: 0 });
 
+  // While it plays the preview owns the sound: another sound starting anywhere pauses it (`lib/sound-focus.ts`).
+  useEffect(() => {
+    if (!playing) return;
+    return claimSound(PHONE_SOUND_GROUP, () => setPlaying(false));
+  }, [playing]);
   useEffect(() => {
     if (!playing) return;
     clock.current.at = performance.now();

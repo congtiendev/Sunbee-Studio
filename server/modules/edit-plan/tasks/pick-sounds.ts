@@ -44,7 +44,7 @@ export interface PickSoundsInput {
   meanings: { key: string; vi: string }[];
   /** The video's genre in words ("hài hước"…). */
   videoGenre?: string;
-  /** The editing skill's rules for sound (`capcut-editing`: house rules and `sound.md`), read whole. */
+  /** The editing skill's rules for sound (`audio-mix` + the shared numbers of `video-craft` §2 and the format's own §2), read whole. */
   skillRules?: string;
   provider: ProviderKey;
   model?: string;
@@ -63,6 +63,8 @@ export interface SoundPick {
   meaning: string;
   /** A riser (sound id) that builds INTO this moment and ends on it, or "none". */
   leadIn: string;
+  /** The sound the library lacks for this moment (told to the person to add by hand), or "" (absent in old answers). */
+  need?: string;
 }
 
 export interface PickSoundsOutput {
@@ -85,7 +87,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "VIDEO HÀI (Thể loại video = hài hước): âm MEME là lựa chọn ĐẦU TIÊN — mọi câu chốt và mọi phản ứng/cảm xúc của nhân vật (ngượng, sợ, toát mồ hôi, nuốt nước bọt, liếc nhìn, sốc, im lặng khó xử, thở phào) dùng âm meme đúng sắc thái thay cho âm thật; âm thật chỉ còn cho đồ vật/thao tác không mang cảm xúc (điện thoại rung, lật giấy, cửa). Meme cách nhau ≥ ~3,5 giây; vẫn không meme lố hơn câu đùa.\n" +
   "ÂM ẤM/DỄ THƯƠNG (blushing, cute, sting ấm) chỉ cho khoảnh khắc ấm áp, đáng yêu thật hoặc end card — không cho câu nghiêm túc, cảnh báo, chuyện nhạy cảm.\n" +
   "TÁI SỬ DỤNG: một âm cho một nghĩa (mọi lần chạm UI dùng một họ click; mọi lần lật giấy dùng một họ giấy); một âm đã gắn một nghĩa (vd. âm thông báo) không dùng lại cho nghĩa khác (biểu đồ, sơ đồ, end card). Cùng một việc không chồng nhiều tiếng; riser→hit là một chuỗi, được.\n" +
-  "Im lặng tốt hơn âm sai. Với mỗi id trả về: feeling, size, sound (id âm hoặc \"none\"), meaning (khoá nghĩa âm đảm nhận), leadIn (id riser hoặc \"none\"). Trả về đúng JSON theo schema, đủ mọi id.";
+  "Im lặng tốt hơn âm sai. Với mỗi id trả về: feeling, size, sound (id âm hoặc \"none\"), meaning (khoá nghĩa âm đảm nhận), leadIn (id riser hoặc \"none\"), need (khi khoảnh khắc ĐÁNG có âm mà danh sách không có âm nào đúng nên phải để \"none\": ghi ngắn âm cần THÊM vào thư viện để người dùng tự tải, vd. \"tiếng khay nhẫn gỗ run lạch cạch\"; có âm đúng hoặc im lặng là đúng → \"\"). Trả về đúng JSON theo schema, đủ mọi id.";
 
 export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
   key: "editPlan.pickSounds",
@@ -116,8 +118,9 @@ export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
               sound: { type: "string", enum: ["none", ...input.sounds.map((s) => s.id)] },
               meaning: { type: "string", enum: input.meanings.map((m) => m.key) },
               leadIn: { type: "string", enum: ["none", ...risers] },
+              need: { type: "string" },
             },
-            required: ["id", "feeling", "size", "sound", "meaning", "leadIn"],
+            required: ["id", "feeling", "size", "sound", "meaning", "leadIn", "need"],
             additionalProperties: false,
           },
         },
@@ -128,7 +131,7 @@ export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
     const text = [
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH — đọc kỹ rồi áp dụng cho từng khoảnh khắc; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL audio-mix (và số chung video-craft §2) về ÂM THANH — đọc kỹ rồi áp dụng cho từng khoảnh khắc; khi các mục lệch nhau thì SỐ CHUNG (video-craft §2, ghi đè bởi số riêng của dạng video) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(input.moments.some((m) => m.kind === "planned")
         ? [

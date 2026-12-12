@@ -28,7 +28,7 @@ import {
 } from "../../../shared/script-cost-estimate.js";
 import { chunkScriptText, mergeAnalyzeResults, splitFramesInto } from "./chunking.js";
 import { loadScriptContext, videoFrameRatioFor, videoGenreWordsFor, visualStyleFor } from "./context-loader.js";
-import { updateVideoPipeline } from "../../services/db/videos-repo.js";
+import { getVideo, updateVideoPipeline } from "../../services/db/videos-repo.js";
 import { getScriptAnalysisById, saveScriptVersion, updateAnalyzedScenes } from "./repo.js";
 import { analyzeScriptTask } from "./tasks/analyze.js";
 import { extractCharactersTask } from "./tasks/extract-characters.js";
@@ -80,6 +80,8 @@ export async function analyzeScriptForUser(
   const genreLabel = videoGenreWordsFor(caller, req.videoId);
   const visualStyle = visualStyleFor(caller, req.videoId);
   const frameRatio = videoFrameRatioFor(caller, req.videoId);
+  // A code video's scenes are cut one place each (its worlds are painted per place).
+  const videoFormat = req.videoId ? getVideo(caller.id, caller.role === "admin", req.videoId)?.videoFormat : undefined;
 
   // Read the whole script once first to lock in a character roster (name +
   // appearance) for EVERY character, even one scene's worth: a long script
@@ -126,6 +128,7 @@ export async function analyzeScriptForUser(
           ...(genreLabel ? { videoGenre: genreLabel } : {}),
           ...(visualStyle ? { visualStyle } : {}),
           frameRatio,
+          ...(videoFormat ? { videoFormat } : {}),
         },
         ctx,
       )),

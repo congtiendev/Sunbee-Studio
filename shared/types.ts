@@ -1,5 +1,5 @@
 import type { EditRecipe } from "./edit-recipe.js";
-import type { VideoFormat, VideoGenre } from "./video-format.js";
+import type { SceneTime, VideoFormat, VideoGenre } from "./video-format.js";
 import type { SceneVoice, VoiceMood } from "./voice-delivery.js";
 
 export interface NamedApiKey {
@@ -24,6 +24,10 @@ export interface UiPreferences {
   assetsGraphicsSkillId?: string;
   /** Hand-edited replacement for the generated ChatGPT-pack instructions (`huong-dan.md`) — shared by every pack, not tied to any video. */
   assetsPackInstructions?: string;
+  /** Ready-made cover text styles the user removed from the "Ảnh bìa" tab (ids of `COVER_STYLES`). */
+  coverStylesHidden?: string[];
+  /** Ready-made voices the user hid from the voice library's "Giọng có sẵn" tab (preset ids; they stay in the model). */
+  voicePresetsHidden?: string[];
 }
 
 /**
@@ -126,6 +130,8 @@ export interface Project {
   /** Live (not soft-deleted) categories and videos — filled by list/get endpoints. */
   categoryCount?: number;
   videoCount?: number;
+  /** The setting of the project's last new video: the New video dialog offers it first (`Video.settingDocumentId`). */
+  settingDocumentId?: string;
 }
 
 export interface Category {
@@ -177,8 +183,15 @@ export interface Video {
   editSkillId?: string;
   /** What it's built from (decides its pipeline); fixed once created. */
   videoFormat: VideoFormat;
+  /** A code video's drawing style (`shared/code-styles.ts`); null for every other format. */
+  codeStyle: string | null;
   /** Its kind of video (picks the genre's skills); absent: not chosen yet. */
   videoGenre?: VideoGenre;
+  /**
+   * Its setting: a document of things typical of where it happens ("Đặc trưng Việt Nam"), read whole when the script is
+   * written and broken into scenes; shot planning picks a few for each place (`VisualPlan.setting`). Absent: none.
+   */
+  settingDocumentId?: string;
   /** On: part of the backgrounds are real photos (places seen wide/medium), found by search or bulk import. */
   realBackgrounds?: boolean;
   /** How much of the backgrounds the switch aims at, 0–100 (default 50). */
@@ -207,13 +220,22 @@ export interface ScriptChoices {
   language?: "vi" | "en";
 }
 
+/** GET /api/code-video/status: whether this machine can make code videos, and what it lacks. */
+export interface CodeVideoEngineStatus {
+  ready: boolean;
+  missing: ("hyperframes" | "chrome" | "aligner" | "previews")[];
+}
+
 /** POST /api/videos */
 export interface VideoCreateRequest {
   categoryId: string;
   name: string;
   /** Only formats enabled today (`ENABLED_VIDEO_FORMATS`); absent = image. */
   videoFormat?: VideoFormat;
+  /** A code video's drawing style (enabled ones only); absent = the default. Ignored for other formats. */
+  codeStyle?: string;
   videoGenre?: VideoGenre;
+  settingDocumentId?: string;
 }
 
 /** PATCH /api/videos/:id — any subset; `null` clears a field. */
@@ -228,6 +250,9 @@ export interface VideoUpdateRequest {
   editSkillId?: string | null;
   /** The format can't change after creation; the genre can. */
   videoGenre?: VideoGenre | null;
+  /** A code video's drawing style; its worlds go stale and are painted again. */
+  codeStyle?: string;
+  settingDocumentId?: string | null;
   realBackgrounds?: boolean;
   /** Integer 0–100. */
   realBackgroundPercent?: number;
@@ -342,6 +367,11 @@ export interface SceneShot {
   stickers?: ShotSticker[];
   /** Key words (a few words each, from the narration) shown as pop-up text in this shot. */
   callouts?: string[];
+  /**
+   * The scene's held reaction after a punchline/shock (`shared/hold-reaction.ts`): the last shot, played after the words
+   * for `HOLD_REACTION_MS` — not counted in the shots the voice carries, never dropped by the builder.
+   */
+  holdReaction?: boolean;
 }
 
 /** One icon of a sticker sheet, shown in a shot. */
@@ -558,8 +588,11 @@ export interface ScriptScene {
   visualDescription: string;
   estimatedDurationSec: number;
   narrativeRole: SceneNarrativeRole;
-  shotSize: ShotSize;
-  cameraMovement: CameraMovement;
+  /** The image video's suggested framing. A code video's scene has none: its shots are framed at the storyboard (cinecode). */
+  shotSize?: ShotSize;
+  cameraMovement?: CameraMovement;
+  /** A code video's time of day (cinecode's eight), the light its place is painted in. */
+  time?: SceneTime;
   heroMoment: boolean;
   /**
    * Background music under this scene, as the script plans it (most scenes have none; consecutive scenes
@@ -741,6 +774,23 @@ export interface VisualPlan {
   realPlaces?: string[];
   /** Small items (description keys of their drawn pictures) that are real photos (the "item ảnh thật" switch). */
   realItems?: string[];
+  /** Details of the project's setting document picked for each place (`script.pickSettingDetails`), once per breakdown. */
+  setting?: {
+    /** The document id + a hash of its text: another document or an edited one is picked again. */
+    key: string;
+    title: string;
+    places: SettingPlace[];
+  };
+}
+
+/** One place of a video and what its setting brings to it ("quán lẩu": ghế nhựa lùn, giấy ăn trong cốc…). */
+export interface SettingPlace {
+  place: string;
+  scenes: number[];
+  /** Things to draw in its backgrounds, words of the setting document. */
+  details: string[];
+  /** What the place sounds like, for its ambience. */
+  sounds: string[];
 }
 
 /** Plans the shots and pictures of a few scenes (the prompt step does this before writing their prompts). */
@@ -755,6 +805,14 @@ export interface ScriptPlanShotsRequest {
   rebuildShared?: boolean;
   /** A redo asked from the box of problems: planned on Sonnet (cheaper) instead of Opus. */
   lightModel?: boolean;
+}
+
+/** POST /api/script/plan-shared: the pictures shared across a breakdown + the setting details, made before its ranges. */
+export interface ScriptPlanSharedRequest {
+  videoId: string;
+  versionId: string;
+  /** Read the whole breakdown again (a re-plan from scratch). */
+  rebuild?: boolean;
 }
 
 export interface ScriptPlanShotsResponse {
@@ -1601,6 +1659,8 @@ export interface PictureCheckItem {
    * (user 24/11/2026). Only for an item over a background — a background itself can't be left out.
    */
   dropAdvised?: true;
+  /** The SCENE THUMBNAIL of a shot (`shared/shot-thumbnail.ts`) found wrong itself (its pick is under `assetId`). */
+  thumbnail?: true;
 }
 
 /** Tries after which a picture still found wrong is offered to be left out instead of made again. */
@@ -1612,10 +1672,15 @@ export const DROP_AFTER_TRIES = 2;
  * nhiều lần không được thì đề xuất loại bỏ luôn… bỏ item đó"): after `DROP_AFTER_TRIES` tries an item laid over a
  * background is better left out than made again. A background can't be (the shot would have no picture).
  */
-export function dropAdvice(asset: { layer?: string }, tries: number): { tries?: number; dropAdvised?: true } {
+export function dropAdvice(
+  asset: { layer?: string },
+  tries: number,
+): { tries?: number; dropAdvised?: true } {
   return {
     ...(tries > 1 ? { tries } : {}),
-    ...(tries >= DROP_AFTER_TRIES && asset.layer !== "scene" ? { dropAdvised: true as const } : {}),
+    ...(tries >= DROP_AFTER_TRIES && asset.layer !== "scene"
+      ? { dropAdvised: true as const }
+      : {}),
   };
 }
 
@@ -1637,6 +1702,22 @@ export interface PictureCheckLook {
 export interface PictureCheckRosterRequest {
   videoId: string;
   name: string;
+}
+
+/**
+ * GET (read ones only) / POST (reads the thumbnails not read yet, AI) /api/assets/thumbnail-readings: each picked scene
+ * thumbnail read like a drawing, as one line per layer of its shot — the "order sheet" the pack gives that picture.
+ */
+export interface ThumbnailReadingsResponse {
+  /** Asset id → "Đo từ ảnh cảnh mẫu: …". */
+  sheets: Record<string, string>;
+}
+
+/** POST /api/assets/thumbnail-readings */
+export interface ThumbnailReadingsRequest {
+  videoId: string;
+  fromScene?: number;
+  toScene?: number;
 }
 
 /** POST /api/assets/picture-check — checks the picked pictures of these scenes (all when absent). */
@@ -1677,9 +1758,18 @@ export interface PictureCheckLive {
   active: boolean;
   phase: "scenes" | "looks" | "references" | "done";
   /** The scenes whose pictures are looked at this run (the ones already checked with the same words are not). */
-  scenes: { index: number; state: "waiting" | "working" | "done"; pictures: PictureCheckLivePicture[] }[];
+  scenes: {
+    index: number;
+    state: "waiting" | "working" | "done";
+    pictures: PictureCheckLivePicture[];
+  }[];
   /** The characters whose pictures are laid side by side, as each comparison starts. */
-  looks: { name: string; state: "working" | "done"; pictures: PictureCheckLivePicture[]; wrong: number }[];
+  looks: {
+    name: string;
+    state: "working" | "done";
+    pictures: PictureCheckLivePicture[];
+    wrong: number;
+  }[];
   wrong: number;
   ok: number;
   elapsedMs: number;
@@ -1750,6 +1840,8 @@ export interface AssetPromptBatchRequest {
     key: string;
     description: string;
     sceneContext?: string;
+    /** The scenes the picture is used in: its place's setting details (`VisualPlan.setting`) go with a whole picture. */
+    scenes?: number[];
     /** Reference photos (data URLs) of the characters in this request, named so the prompt keeps their actual look. */
     characterImages?: { name: string; image: string }[];
     /** Chosen by the user; omitted lets the AI decide from the description. */
@@ -1772,6 +1864,11 @@ export interface AssetPromptBatchRequest {
     fixNotes?: string[];
     /** The scene thumbnail of a shot (`shared/shot-thumbnail.ts`): one whole picture of it, drawn before its pictures. */
     thumbnail?: boolean;
+    /**
+     * A picture of a shot whose scene thumbnail is picked: what the thumbnail shows of it, measured ("Đo từ ảnh cảnh mẫu:
+     * cắt ngang hông; …" — `GET /api/assets/thumbnail-readings`): the prompt orders the picture to it.
+     */
+    orderSheet?: string;
   }[];
   /** The skill's own style paragraph (`styleAnchorOf`): opens every prompt of the batch verbatim. */
   styleAnchor?: string;
@@ -1824,15 +1921,12 @@ export interface SkillImportResult {
 
 /** Where a script being written by the AI stands (`GET /api/script/live`). */
 export type ScriptLivePhase =
-  | "reading"
-  | "thinking"
-  | "writing"
-  | "measuring"
-  | "done";
+  "reading" | "thinking" | "writing" | "measuring" | "done";
 
 /** One thing the AI was given to write from (the idea, the skill it follows, documents…). */
 export interface ScriptLiveSource {
-  kind: "idea" | "brief" | "template" | "skill" | "documents" | "length" | "genre";
+  kind:
+    "idea" | "brief" | "template" | "skill" | "documents" | "length" | "genre";
   /** What it is: the idea's or brief's own words, the skill's name, document titles, minutes asked, the genre's words. */
   detail: string;
 }
@@ -1869,11 +1963,7 @@ export interface ScriptLive {
 
 /** Where an analysis of a script into scenes stands (`GET /api/script/analysis-live`). */
 export type ScriptAnalysisPhase =
-  | "reading"
-  | "roster"
-  | "scenes"
-  | "saving"
-  | "done";
+  "reading" | "roster" | "scenes" | "saving" | "done";
 
 /** One passage of the script (a long script is analysed in several, at the same time). */
 export interface ScriptAnalysisPassage {
@@ -1917,4 +2007,56 @@ export interface ScriptAnalysisLive {
   } | null;
   scenes: ScriptAnalysisLiveScene[];
   elapsedMs: number;
+}
+
+/** One title idea of "Đóng gói" (step 1): the title, the click it promises, the AI's score and why. */
+export interface PackageTitle {
+  title: string;
+  /** One line: what the viewer is promised by clicking. */
+  promise: string;
+  /** 1–10. */
+  score: number;
+  why: string;
+}
+
+/** The thumbnail brief of one picked title: ≤ 3 words never repeating the title's, and how the picture looks. */
+export interface PackageThumbnail {
+  /** Index into `titles`. */
+  titleIndex: number;
+  words: string;
+  expression: string;
+  framing: string;
+  background: string;
+  contrast: string;
+}
+
+/** Does the script's first spoken sentence confirm the top title's promise? */
+export interface PackageHookCheck {
+  firstLine: string;
+  matchesTitle: boolean;
+  note: string;
+}
+
+/** What `script.package` answers: 10 titles, the best 3, a thumbnail for each, the hook check of the top one. */
+export interface PackageResult {
+  titles: PackageTitle[];
+  /** Indices into `titles`, best first. */
+  picked: number[];
+  thumbnails: PackageThumbnail[];
+  hookCheck: PackageHookCheck;
+}
+
+/** The latest packaging of a video (a re-run replaces it). */
+export interface VideoPackaging extends PackageResult {
+  videoId: string;
+  /** The script version it was made from. */
+  versionId: string;
+  createdAt: string;
+}
+
+/** POST /api/script/package */
+export interface ScriptPackageRequest {
+  videoId: string;
+  versionId: string;
+  provider?: "openai" | "claude";
 }

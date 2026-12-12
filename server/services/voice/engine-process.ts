@@ -36,7 +36,8 @@ function venvDir(): string {
 /** Every interpreter name `python -m venv` might produce, most-preferred first. */
 function venvCandidates(): string[] {
   // Windows venvs put the interpreter under Scripts\, not bin/.
-  if (process.platform === "win32") return [join(venvDir(), "Scripts", "python.exe")];
+  if (process.platform === "win32")
+    return [join(venvDir(), "Scripts", "python.exe")];
   const bin = join(venvDir(), "bin");
   return [join(bin, "python"), join(bin, "python3")];
 }
@@ -54,10 +55,17 @@ function run(command: string, args: string[], label: string): Promise<void> {
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
     });
-    child.on("error", (err) => reject(new VoiceEngineError(`${label}: ${err.message}`)));
+    child.on("error", (err) =>
+      reject(new VoiceEngineError(`${label}: ${err.message}`)),
+    );
     child.on("exit", (code) => {
       if (code === 0) resolve();
-      else reject(new VoiceEngineError(`${label} thất bại (mã ${code}).\n${stderr.trim()}`));
+      else
+        reject(
+          new VoiceEngineError(
+            `${label} thất bại (mã ${code}).\n${stderr.trim()}`,
+          ),
+        );
     });
   });
 }
@@ -80,7 +88,11 @@ export async function ensureVenv(): Promise<void> {
   }
   logger.info("voice engine: creating venv", { dir: venvDir() });
   try {
-    await run(findSystemPython(), ["-m", "venv", venvDir()], "Tạo venv cho engine giọng nói");
+    await run(
+      findSystemPython(),
+      ["-m", "venv", venvDir()],
+      "Tạo venv cho engine giọng nói",
+    );
   } catch (err) {
     throw new VoiceEngineError(
       `Không tạo được môi trường Python. Cần cài Python 3 (python3 -m venv) trên máy trước khi dùng Giọng nói local. (${(err as Error).message})`,
@@ -115,7 +127,9 @@ function waitForHealth(baseUrl: string, deadline: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const tick = () => {
       fetch(`${baseUrl}/health`)
-        .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((res) =>
+          res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)),
+        )
         .then((raw) => {
           const body = raw as { ready?: boolean; error?: string | null };
           if (body.ready) resolve();
@@ -123,12 +137,17 @@ function waitForHealth(baseUrl: string, deadline: number): Promise<void> {
           // becomes ready — fail now instead of polling for the full 30
           // minutes just to report the same thing later.
           else if (body.error) reject(new VoiceEngineError(body.error));
-          else if (Date.now() > deadline) reject(new VoiceEngineError("Engine giọng nói nạp model quá lâu."));
+          else if (Date.now() > deadline)
+            reject(new VoiceEngineError("Engine giọng nói nạp model quá lâu."));
           else setTimeout(tick, HEALTH_POLL_MS);
         })
         .catch(() => {
           if (Date.now() > deadline) {
-            reject(new VoiceEngineError("Engine giọng nói không khởi động được kịp thời."));
+            reject(
+              new VoiceEngineError(
+                "Engine giọng nói không khởi động được kịp thời.",
+              ),
+            );
           } else {
             setTimeout(tick, HEALTH_POLL_MS);
           }
@@ -173,10 +192,19 @@ async function startEngine(): Promise<RunningEngine> {
       }
     };
     child.stdout?.on("data", onData);
-    child.stderr?.on("data", (chunk: Buffer) => logger.warn("voice engine stderr", { line: chunk.toString().trim() }));
-    child.on("error", (err) => reject(new VoiceEngineError(`Không chạy được engine giọng nói: ${err.message}`)));
+    child.stderr?.on("data", (chunk: Buffer) =>
+      logger.warn("voice engine stderr", { line: chunk.toString().trim() }),
+    );
+    child.on("error", (err) =>
+      reject(
+        new VoiceEngineError(
+          `Không chạy được engine giọng nói: ${err.message}`,
+        ),
+      ),
+    );
     child.on("exit", (code) => {
-      if (code !== 0 && code !== null) reject(new VoiceEngineError(`Engine giọng nói dừng sớm (mã ${code}).`));
+      if (code !== 0 && code !== null)
+        reject(new VoiceEngineError(`Engine giọng nói dừng sớm (mã ${code}).`));
     });
   });
 
@@ -201,8 +229,31 @@ async function startEngine(): Promise<RunningEngine> {
   return { baseUrl, process: child };
 }
 
+/**
+ * The engine holds its model in memory (~1.3 GB): it is started when something is read and stopped once nothing has
+ * been read for this long (8/12/2026, the user: "started when used, stopped when not"). The next read starts it again.
+ */
+export const VOICE_ENGINE_IDLE_MS = 5 * 60_000;
+
+/** Reads running through the engine now: it is never stopped under one. */
+let inUse = 0;
+let idleTimer: NodeJS.Timeout | null = null;
+
+function armIdleStop() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (inUse > 0 || starting || !currentChild) return;
+    logger.info("voice engine idle, stopping it", {
+      idleMs: VOICE_ENGINE_IDLE_MS,
+    });
+    stopVoiceEngine();
+  }, VOICE_ENGINE_IDLE_MS);
+  idleTimer.unref();
+}
+
 /** Starts the sidecar on first call; later calls reuse the running instance. */
-export async function getVoiceEngineBaseUrl(): Promise<string> {
+async function getVoiceEngineBaseUrl(): Promise<string> {
   if (running) return running.baseUrl;
   const promise: Promise<RunningEngine> =
     starting ?? (starting = startEngine().finally(() => (starting = null)));
@@ -211,11 +262,38 @@ export async function getVoiceEngineBaseUrl(): Promise<string> {
   return engine.baseUrl;
 }
 
+/** Runs `work` against the engine (started if it isn't), and stops the engine once it has been idle a while. */
+export async function withVoiceEngine<T>(
+  work: (baseUrl: string) => Promise<T>,
+): Promise<T> {
+  inUse++;
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  try {
+    return await work(await getVoiceEngineBaseUrl());
+  } finally {
+    inUse--;
+    if (inUse === 0) armIdleStop();
+  }
+}
+
+/** Ends the engine and every process under it (a Windows venv's python.exe only launches the real interpreter). */
+function killTree(child: ChildProcess) {
+  if (process.platform === "win32" && child.pid && child.exitCode === null) {
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    }).on("error", () => child.kill());
+  } else child.kill();
+}
+
 export function stopVoiceEngine(): void {
   // Covers both a fully-started engine and one still mid-startup (venv
   // creation, pip install, first model download) — either way, don't leave
   // a python process running after the server that owns it stops.
-  currentChild?.kill();
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  if (currentChild) killTree(currentChild);
   currentChild = null;
   running = null;
 }

@@ -19,7 +19,8 @@ void test("back out passes its mark by about 3% and settles back on it", () => {
   assert.ok(Math.abs(ease("backOut", 0)) < 1e-12);
   assert.ok(Math.abs(ease("backOut", 1) - 1) < 1e-12);
   let peak = 0;
-  for (let i = 0; i <= 1000; i++) peak = Math.max(peak, ease("backOut", i / 1000));
+  for (let i = 0; i <= 1000; i++)
+    peak = Math.max(peak, ease("backOut", i / 1000));
   assert.ok(peak > 1.02 && peak <= 1.031, `peak ${peak}`);
 });
 

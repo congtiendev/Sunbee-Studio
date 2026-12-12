@@ -458,8 +458,16 @@ export default function SceneEditor({
                     {t(`narrativeRoles.${scene.narrativeRole}`)}
                   </span>
                   <span className="text-xs text-gray-500 dark:text-gray-400">
-                    {t(`shotSizes.${scene.shotSize}`)} ·{" "}
-                    {t(`cameraMovements.${scene.cameraMovement}`)}
+                    {scene.shotSize
+                      ? [
+                          t(`shotSizes.${scene.shotSize}`),
+                          scene.cameraMovement && t(`cameraMovements.${scene.cameraMovement}`),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : [scene.place, scene.time && t(`sceneTimes.${scene.time}`)]
+                          .filter(Boolean)
+                          .join(" · ")}
                   </span>
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">

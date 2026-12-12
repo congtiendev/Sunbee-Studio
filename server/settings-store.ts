@@ -36,6 +36,8 @@ const UI_PREFERENCE_KEYS = [
   "scriptDocumentBrief",
   "assetsGraphicsSkillId",
   "assetsPackInstructions",
+  "coverStylesHidden",
+  "voicePresetsHidden",
 ] as const satisfies readonly (keyof UiPreferences)[];
 
 function filePath() {

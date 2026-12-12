@@ -47,21 +47,58 @@ export type EditOp =
   /** The music bed: off, replaced by another track, and/or its level scaled (1 = as built). */
   | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef }
   /** One stretch of music that plays only where the situation needs it, found by the line it starts at: off, another track, and/or its level scaled. */
-  | { kind: "music.cue"; anchor: SoundAnchor; off?: boolean; volume?: number; sound?: SoundRef }
+  | {
+      kind: "music.cue";
+      anchor: SoundAnchor;
+      off?: boolean;
+      volume?: number;
+      sound?: SoundRef;
+    }
   /** A new stretch of music from one subtitle line to another. */
-  | { kind: "music.add"; from: SoundAnchor; to: SoundAnchor; sound: SoundRef; volume?: number }
-  | { kind: "visual.trim"; clipId: string; startDeltaMs: number; durationDeltaMs: number }
+  | {
+      kind: "music.add";
+      from: SoundAnchor;
+      to: SoundAnchor;
+      sound: SoundRef;
+      volume?: number;
+    }
+  | {
+      kind: "visual.trim";
+      clipId: string;
+      startDeltaMs: number;
+      durationDeltaMs: number;
+      /** A moving picture: how far CapCut moved where it starts in its file (a cut at its start); absent = not moved. */
+      sourceStartDeltaMs?: number;
+    }
   | { kind: "visual.remove"; clipId: string }
   /** A subtitle line (`t4-1`) or a pop-up text (its clip id). */
-  | { kind: "text.edit"; clipId: string; text?: string; startDeltaMs?: number; durationDeltaMs?: number }
+  | {
+      kind: "text.edit";
+      clipId: string;
+      text?: string;
+      startDeltaMs?: number;
+      durationDeltaMs?: number;
+    }
   /** The silence between voice clip `afterVoiceClip` and the next is `ms` (everything after it moves). */
   | { kind: "gap.set"; afterVoiceClip: string; ms: number }
   /** Applied while building (not on the built timeline): this planned shot is left out of the video. */
   | { kind: "shot.drop"; sceneIndex: number; shotOrder: number }
   /** Applied while building: this picture's box on screen in this shot (shares of the frame) — it wins over the layout. */
-  | { kind: "layer.box"; sceneIndex: number; shotOrder: number; assetId: string; box: { left: number; top: number; width: number; height: number } }
+  | {
+      kind: "layer.box";
+      sceneIndex: number;
+      shotOrder: number;
+      assetId: string;
+      box: { left: number; top: number; width: number; height: number };
+    }
   /** Applied while building: this picture mirrored left↔right in this shot (a person sitting with their back to the table). */
-  | { kind: "layer.flip"; sceneIndex: number; shotOrder: number; assetId: string; flip: boolean }
+  | {
+      kind: "layer.flip";
+      sceneIndex: number;
+      shotOrder: number;
+      assetId: string;
+      flip: boolean;
+    }
   /**
    * Applied while building: this picture (one item of a shot, not the shot) is left out — wherever it was planned.
    * For a detail made again and again and still wrong (user 24/11/2026: "chi tiết nào sửa nhiều lần không được thì
@@ -70,11 +107,18 @@ export type EditOp =
   | { kind: "layer.drop"; sceneIndex: number; assetId: string };
 
 /** Operations the builder itself applies (before the timeline exists); `applyEdits` leaves them. */
-export const BUILD_TIME_OPS = new Set<string>(["shot.drop", "layer.box", "layer.flip", "layer.drop"]);
+export const BUILD_TIME_OPS = new Set<string>([
+  "shot.drop",
+  "layer.box",
+  "layer.flip",
+  "layer.drop",
+]);
 
 /** The pictures left out by `layer.drop` edits (asset ids). */
 export function droppedLayerIds(ops: readonly EditOp[]): Set<string> {
-  return new Set(ops.flatMap((op) => (op.kind === "layer.drop" ? [op.assetId] : [])));
+  return new Set(
+    ops.flatMap((op) => (op.kind === "layer.drop" ? [op.assetId] : [])),
+  );
 }
 
 /** A sound named by its id in Sunbee's system library: the server resolves it to the file. */
@@ -84,18 +128,50 @@ export interface SystemSoundRef {
 
 /** What the editor sends: like `EditOp`, but a sound may be named by its system-library id. */
 export type EditOpInput =
-  | Exclude<EditOp, { kind: "sfx.add" } | { kind: "music.set" } | { kind: "music.cue" } | { kind: "music.add" }>
-  | { kind: "sfx.add"; sound: SoundRef | SystemSoundRef; anchor: SoundAnchor; volume: number }
-  | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef | SystemSoundRef }
-  | { kind: "music.cue"; anchor: SoundAnchor; off?: boolean; volume?: number; sound?: SoundRef | SystemSoundRef }
-  | { kind: "music.add"; from: SoundAnchor; to: SoundAnchor; sound: SoundRef | SystemSoundRef; volume?: number };
+  | Exclude<
+      EditOp,
+      | { kind: "sfx.add" }
+      | { kind: "music.set" }
+      | { kind: "music.cue" }
+      | { kind: "music.add" }
+    >
+  | {
+      kind: "sfx.add";
+      sound: SoundRef | SystemSoundRef;
+      anchor: SoundAnchor;
+      volume: number;
+    }
+  | {
+      kind: "music.set";
+      off?: boolean;
+      volume?: number;
+      sound?: SoundRef | SystemSoundRef;
+    }
+  | {
+      kind: "music.cue";
+      anchor: SoundAnchor;
+      off?: boolean;
+      volume?: number;
+      sound?: SoundRef | SystemSoundRef;
+    }
+  | {
+      kind: "music.add";
+      from: SoundAnchor;
+      to: SoundAnchor;
+      sound: SoundRef | SystemSoundRef;
+      volume?: number;
+    };
 
 export type EditOpKind = EditOp["kind"];
 
 /** A saved operation. */
 /** Where an operation came from: pulled from CapCut, made in Sunbee by hand, or by the AI's own look at the build. */
 export type EditOpSource = "capcut" | "sunbee" | "ai-review";
-export type StoredEditOp = EditOp & { id: string; createdAt: string; source: EditOpSource };
+export type StoredEditOp = EditOp & {
+  id: string;
+  createdAt: string;
+  source: EditOpSource;
+};
 
 /** What `applyEdits` did, for the UI. */
 export interface EditApplyReport {

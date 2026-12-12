@@ -13,7 +13,7 @@ import {
 import { registerBusyCounter } from "../../services/busy.js";
 import { logger } from "../../services/logger.js";
 import { deleteFile, saveFile } from "../../services/storage/files.js";
-import { startAfterCapture } from "./after-capture.js";
+import { answerPicksFor } from "./answer-picks.js";
 import { preparePictureKeys } from "./picture-keys.js";
 import { captureShots } from "./capture.js";
 import {
@@ -137,7 +137,11 @@ async function run(
     // only when the lively ones fall short).
     // The comments' pictures fingerprinted first: the same picture posted again is one card, not three.
     await preparePictureKeys(userId, post);
-    const candidates = playOrderCandidates(post, video.lengthSeconds);
+    // Which answers join each thread's card: the AI's pick of the funny ones (the rule of hearts when it does not
+    // answer in time).
+    status.step = "Chọn câu trả lời buồn cười trong các chuỗi";
+    const picks = await answerPicksFor(userId, post);
+    const candidates = playOrderCandidates(post, video.lengthSeconds, picks);
     // "Chụp thêm": the cards the video has are kept as they are (picture, place, meme, sound, in the video or not);
     // only the others are taken.
     const had = new Map(
@@ -255,10 +259,17 @@ async function run(
         included: false,
       });
     }
+    // The comments the user took out of the video stay out, whatever is taken again.
+    const removed = new Set(video.settings.removedCodes ?? []);
     const chosen = new Set(
-      autoSelectCards(cards, video.lengthSeconds, {
-        outro: video.settings.outro,
-      }),
+      autoSelectCards(
+        cards.filter((c) => !removed.has(c.code)),
+        video.lengthSeconds,
+        {
+          outro: video.settings.outro,
+          style: video.settings.editStyle,
+        },
+      ),
     );
     for (const card of cards)
       if (!had.has(card.code)) card.included = chosen.has(card.id);
@@ -293,7 +304,7 @@ async function run(
     // more, or every card the post has. Short of that, more comments are read and more cards taken (the ones taken
     // stay), up to CAPTURE_PASSES; a pass that adds nothing ends it.
     const possible =
-      previewTimeline(cards).total +
+      previewTimeline(cards, undefined, video.settings.editStyle).total +
       (video.settings.outro ? THREADS_TIMING.outro : 0);
     if (
       possible < video.lengthSeconds * CAPTURE_ENOUGH &&
@@ -304,8 +315,7 @@ async function run(
       await run(userId, videoId, status, true, pass + 1);
       return;
     }
-    // The cards are in: the voice, the sounds and memes and the build follow on their own.
-    startAfterCapture(userId, videoId);
+    // The cards are in. Nothing follows on its own: the user sets the video up and presses "Dựng" (2/12/2026).
     status.phase = "done";
     status.step = "Xong";
     status.running = false;

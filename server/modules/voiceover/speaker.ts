@@ -7,6 +7,8 @@ import { getVoiceProfile } from "./repo.js";
 /** How one line is read: its mood (picks the voice's mood variant, sets how lively) and the cues to place in it. */
 export interface Delivery {
   mood?: VoiceMood;
+  /** How much the read varies, over the mood's own (`MOOD_TEMPERATURE`). */
+  temperature?: number;
   cues?: readonly PlannedVoiceCue[];
 }
 
@@ -48,6 +50,7 @@ export function speakerOf(userId: string, admin: boolean, profile: VoiceProfile)
         sampleAudioPath: sampleOf(voice),
         language: "vi",
         mood: delivery?.mood,
+        temperature: delivery?.temperature,
         cues: delivery?.cues,
       });
     },

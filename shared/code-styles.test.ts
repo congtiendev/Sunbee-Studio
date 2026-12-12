@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { CODE_STYLE_FAMILIES, CODE_STYLES, codeStyleOf, codeStyleProblem, DEFAULT_CODE_STYLE } from "./code-styles.js";
+
+const PAINTER = join(process.cwd(), "server", "modules", "code-video", "painter");
+/** Painter files that are not a style: shared helpers and Sunbee's own additions. */
+const NOT_STYLES = new Set(["core", "layers", "layers_test", "paint_runner", "sunbee_fonts", "sunbee_pixel_font", "guard", "guard_test"]);
+const PREVIEWS = process.env.SUNBEE_CODE_VIDEO_DIR
+  ? join(process.env.SUNBEE_CODE_VIDEO_DIR, "style-previews")
+  : join(process.cwd(), "data", "code-video", "style-previews");
+
+void test("every painter style module is in exactly one family", () => {
+  const modules = readdirSync(PAINTER)
+    .filter((f) => f.endsWith(".py"))
+    .map((f) => f.slice(0, -3))
+    .filter((n) => !NOT_STYLES.has(n))
+    .sort();
+  const listed = CODE_STYLES.map((s) => s.painter).sort();
+  assert.deepEqual(listed, [...new Set(listed)], "a style listed twice");
+  assert.deepEqual(listed, modules);
+  for (const family of CODE_STYLE_FAMILIES) assert.ok(CODE_STYLES.some((s) => s.family === family), `${family} is empty`);
+});
+
+void test("every style has its still on disk", { skip: !existsSync(PREVIEWS) && "style previews not set up (scripts/setup-code-video.ts)" }, () => {
+  for (const s of CODE_STYLES) assert.ok(existsSync(join(PREVIEWS, `${s.preview}.webp`)), `${s.id}: ${s.preview}.webp`);
+});
+
+void test("an unknown style is the default, and only tried styles are enabled", () => {
+  assert.equal(codeStyleOf("nope").id, DEFAULT_CODE_STYLE);
+  assert.equal(codeStyleOf(undefined).id, "cartoon");
+  assert.deepEqual(
+    CODE_STYLES.filter((s) => s.enabled).map((s) => s.id),
+    ["cartoon", "storybook", "pixelart"],
+  );
+});
+
+void test("a style can be set only on a code video, and only a style that is enabled", () => {
+  assert.equal(codeStyleProblem("code", "cartoon"), null);
+  assert.match(codeStyleProblem("code", "watercolor") ?? "", /chưa dùng được/);
+  assert.match(codeStyleProblem("code", "nope") ?? "", /Không có/);
+  assert.match(codeStyleProblem("image", "cartoon") ?? "", /chỉ video vẽ bằng code/);
+});

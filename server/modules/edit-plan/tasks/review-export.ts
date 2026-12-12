@@ -1,4 +1,6 @@
+import { FILM_CRITERIA, FILM_STANDARD, type FilmCriterion } from "../../../../shared/film-standard.js";
 import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
+import { VOICE_TARGET_LUFS } from "../audio-levels.js";
 import { SHORT_PICK_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
 import type { ProviderKey } from "../../../services/ai/providers/index.js";
 import {
@@ -41,6 +43,8 @@ export interface ExportFinding {
   problem: string;
   severity: "high" | "low";
   category: "layout" | "motion" | "text" | "pacing" | "other";
+  /** The "chuẩn phim" criterion it breaks (`shared/film-standard.ts`); "none" = a fault outside the table. */
+  criterion?: FilmCriterion | "none";
 }
 
 export interface ReviewExportOutput {
@@ -123,8 +127,9 @@ export const reviewExportTask = defineTask<
                 type: "string",
                 enum: ["layout", "motion", "text", "pacing", "other"],
               },
+              criterion: { type: "string", enum: [...FILM_CRITERIA, "none"] },
             },
-            required: ["at", "problem", "severity", "category"],
+            required: ["at", "problem", "severity", "category", "criterion"],
             additionalProperties: false,
           },
         },
@@ -145,11 +150,15 @@ export const reviewExportTask = defineTask<
         ].join("\n"),
       ),
       "",
-      `ÂM THANH (đo bằng máy): độ to ${input.audio.loudnessLufs !== undefined ? `${input.audio.loudnessLufs.toFixed(1)} LUFS (đích khoảng −16)` : "(không đo được)"}; ${
+      `ÂM THANH (đo bằng máy): độ to ${input.audio.loudnessLufs !== undefined ? `${input.audio.loudnessLufs.toFixed(1)} LUFS (đích khoảng ${VOICE_TARGET_LUFS})` : "(không đo được)"}; ${
         input.audio.silences.length
           ? `im lặng: ${input.audio.silences.map((s) => `${s.fromSec.toFixed(1)}–${s.toSec.toFixed(1)} s`).join(", ")}`
           : "không có đoạn im lặng dài"
       }.`,
+      "",
+      "CHUẨN PHIM — bảng nghiệm thu; mỗi lỗi ghi `criterion` = tiêu chí nó phạm (none nếu ngoài bảng). Soi riêng từng tiêu chí qua các khung liền nhau, kể cả khi bố cục đúng:",
+      ...FILM_STANDARD.filter((c) => c.key !== "sound").map((c) => `- ${c.key}: ${c.vi}`),
+      "- sound: bạn không nghe được — đừng ghi lỗi âm thanh; máy đã đo.",
       input.handled?.length
         ? `\nNGƯỜI DÙNG ĐÃ XỬ LÝ HOẶC BỎ QUA — KHÔNG báo lại các lỗi này, dù bạn diễn đạt khác hay thấy ở khung khác của cùng shot:\n${input.handled.map((h) => `- ${h}`).join("\n")}`
         : "",

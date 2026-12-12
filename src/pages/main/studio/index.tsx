@@ -3,8 +3,8 @@ import { NameDialog } from "@/components/shared/name-dialog";
 import { PageBreadcrumb } from "@/components/shared/page-breadcrumb";
 import { PageMeta } from "@/components/shared/page-meta";
 import { SkeletonPanel } from "@/components/shared/skeleton-blocks";
-import { VideoGenreSelect } from "@/components/shared/video-kind";
-import { Badge } from "@/components/ui/badge";
+import { CodeStylePicker } from "@/components/shared/code-style-picker";
+import { VideoGenreSelect, VideoSettingSelect } from "@/components/shared/video-kind";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useTranslations } from "@/i18n";
@@ -19,6 +19,7 @@ import ItemActionsMenu from "@/pages/main/projects/item-actions-menu";
 import { cn } from "@/utils";
 import NewVideoDialog from "@/pages/main/projects/new-video-dialog";
 import VideoWorkspace from "@/pages/main/studio/video-workspace";
+import QueueStall from "@/pages/main/studio/queue-stall";
 
 /** The studio for one video (`?video=<id>`): where the step pipeline runs. */
 export default function StudioPage() {
@@ -77,6 +78,7 @@ function StudioForVideo({ videoId }: { videoId: string }) {
   const tProjects = useTranslations("projects");
   const tCommon = useTranslations("common");
   const tKind = useTranslations("videoKind");
+  const tCode = useTranslations("codeVideo");
   const navigate = useNavigate();
   const [savingGenre, setSavingGenre] = useState(false);
 
@@ -141,61 +143,105 @@ function StudioForVideo({ videoId }: { videoId: string }) {
         ]}
       />
 
-      {/* The video, like a track's header in the library: its cover and where it lives. */}
-      <div className="rounded-2xl border border-gray-200 bg-white p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.03]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <QueueStall />
+
+      {/* The video as an editor's title bar and tab strip (like VS Code): its name and where it lives, what it is made as,
+          then the pipeline's steps as tabs (drawn into the strip by the workspace below). */}
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-1">
           <span
             className={cn(
-              "flex size-14 shrink-0 items-center justify-center rounded-xl bg-linear-to-br text-xl font-semibold text-white uppercase shadow-theme-xs",
+              "flex size-7 shrink-0 items-center justify-center rounded-md bg-linear-to-br text-xs font-semibold text-white uppercase",
               coverGradient(video.categoryId),
             )}
           >
             {Array.from(video.name.trim())[0] ?? "?"}
           </span>
-          <div className="min-w-0 flex-1 basis-64">
-            <h2 className="truncate text-lg font-semibold text-gray-800 dark:text-white/90" title={video.name}>
+          <div className="flex min-w-0 flex-1 basis-60 items-baseline gap-2">
+            <h2 className="min-w-0 truncate text-sm font-semibold text-gray-800 dark:text-white/90" title={video.name}>
               {video.name}
             </h2>
-            <p className="mt-0.5 truncate text-sm text-gray-500 dark:text-gray-400">
+            <p className="hidden shrink-0 truncate text-xs text-gray-400 md:block dark:text-gray-500">
               <Link to={projectUrl(video.projectId)} className="hover:text-brand-500 dark:hover:text-brand-400">
                 {video.projectName}
               </Link>
-              {" · "}
+              {" / "}
               {video.categoryName}
+              {" · "}
+              {tKind(`formats.${video.videoFormat}`)}
             </p>
-            {/* What it's built from (fixed) and its genre (picks the genre's skills; can change). */}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Badge variant="light" color="gray" size="sm">
-                {tKind("format")}: {tKind(`formats.${video.videoFormat}`)}
-              </Badge>
-              <VideoGenreSelect
-                size="sm"
-                className="w-auto min-w-40"
-                value={video.videoGenre ?? null}
+          </div>
+          {/* What it's drawn in (code videos), its genre (picks the genre's skills) and where it happens: all can change. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-0.5">
+            {/* A code video's drawing style: its places are painted in it (step 3). */}
+            {video.videoFormat === "code" && (
+              <CodeStylePicker
+                compact
+                value={video.codeStyle ?? ""}
                 disabled={savingGenre}
-                onChange={(videoGenre) => {
+                confirm={{
+                  title: tCode("changeStyleTitle"),
+                  description: tCode("changeStyleText"),
+                  confirmLabel: tCode("changeStyleConfirm"),
+                }}
+                onChange={(codeStyle) => {
                   setSavingGenre(true);
                   apiClient.videos
-                    .update(video.id, { videoGenre })
+                    .update(video.id, { codeStyle })
                     .then((updated) => setVideo(updated))
                     .catch((err) => setError(err instanceof Error ? err.message : String(err)))
                     .finally(() => setSavingGenre(false));
                 }}
               />
-            </div>
+            )}
+            <VideoGenreSelect
+              size="sm"
+              className="w-auto max-w-56 border-transparent bg-transparent text-xs shadow-none hover:border-gray-200 hover:bg-gray-100 data-[size=sm]:h-8 data-[size=sm]:ps-2.5 data-[size=sm]:pe-2 dark:border-transparent dark:bg-transparent dark:hover:border-gray-700 dark:hover:bg-white/[0.06]"
+              value={video.videoGenre ?? null}
+              disabled={savingGenre}
+              onChange={(videoGenre) => {
+                setSavingGenre(true);
+                apiClient.videos
+                  .update(video.id, { videoGenre })
+                  .then((updated) => setVideo(updated))
+                  .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                  .finally(() => setSavingGenre(false));
+              }}
+            />
+            {/* Where it happens: the script, the scenes and the shots draw on this document's details. */}
+            <VideoSettingSelect
+              size="sm"
+              className="w-auto max-w-56 border-transparent bg-transparent text-xs shadow-none hover:border-gray-200 hover:bg-gray-100 data-[size=sm]:h-8 data-[size=sm]:ps-2.5 data-[size=sm]:pe-2 dark:border-transparent dark:bg-transparent dark:hover:border-gray-700 dark:hover:bg-white/[0.06]"
+              value={video.settingDocumentId ?? null}
+              disabled={savingGenre}
+              onChange={(settingDocumentId) => {
+                setSavingGenre(true);
+                apiClient.videos
+                  .update(video.id, { settingDocumentId })
+                  .then((updated) => setVideo(updated))
+                  .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+                  .finally(() => setSavingGenre(false));
+              }}
+            />
+            <ItemActionsMenu
+              label={video.name}
+              onRename={() => setDialog("rename")}
+              onDelete={() => setDialog("delete")}
+              className="size-8 rounded-md text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06]"
+            />
           </div>
-          {/* The pipeline's steps (drawn here by the workspace below); under the name when the card is narrow. */}
-          <div ref={setStepSlot} className="order-last w-full min-w-0 min-[1800px]:order-none min-[1800px]:w-auto min-[1800px]:max-w-[62%]" />
-          <ItemActionsMenu
-            label={video.name}
-            onRename={() => setDialog("rename")}
-            onDelete={() => setDialog("delete")}
-            className="size-10 rounded-full text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06]"
-          />
         </div>
+        <div ref={setStepSlot} className="border-t border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.02]" />
       </div>
 
-      <VideoWorkspace key={video.id} videoId={video.id} videoFormat={video.videoFormat} stepSlot={stepSlot} />
+      <VideoWorkspace
+        key={video.id}
+        videoId={video.id}
+        videoFormat={video.videoFormat}
+        stepSlot={stepSlot}
+        onVideoRenamed={(name) => setVideo((prev) => (prev ? { ...prev, name } : prev))}
+        codeStyle={video.codeStyle}
+      />
 
       <NameDialog
         open={dialog === "rename"}

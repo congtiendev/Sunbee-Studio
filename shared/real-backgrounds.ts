@@ -24,13 +24,17 @@ export const DEFAULT_REAL_BACKGROUND_PERCENT = 50;
 
 /** A video's percentage as a share (0–1), clamped; the default when it has none. */
 export function realBackgroundShareOf(percent: number | undefined): number {
-  const value = typeof percent === "number" && Number.isFinite(percent) ? percent : DEFAULT_REAL_BACKGROUND_PERCENT;
+  const value =
+    typeof percent === "number" && Number.isFinite(percent)
+      ? percent
+      : DEFAULT_REAL_BACKGROUND_PERCENT;
   return Math.min(100, Math.max(0, Math.round(value))) / 100;
 }
 /** What a background's description starts with once it is a real photo (`isRealBackground`). */
 export const REAL_BACKGROUND_PREFIX = "Ảnh thật (nền): ";
 
-export const descriptionKey = (text: string) => text.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
+export const descriptionKey = (text: string) =>
+  text.normalize("NFC").trim().toLowerCase().replace(/\s+/g, " ");
 
 const isSheet = (asset: RequiredAsset) => isSpriteSheetText(asset.description);
 /** Framings a place is shown in (a close-up is a blurred backdrop for a sprite: it stays drawn). */
@@ -38,10 +42,16 @@ const PLACE_SIZES = new Set(["wide", "extremeWide", "medium"]);
 /** Angles that are inserts (what a hand holds, a surface from above), not a place. */
 const INSERT_ANGLES = new Set(["pov", "topDown"]);
 /** Words of a screen, a card or an icon: a picture that isn't a place. */
-const NOT_A_PLACE = /màn hình|ứng dụng|\bapp\b|thẻ|giấy da|nền giấy|icon|bong bóng|biểu đồ|logo/i;
+const NOT_A_PLACE =
+  /màn hình|ứng dụng|\bapp\b|thẻ|giấy da|nền giấy|icon|bong bóng|biểu đồ|logo/i;
 /** A background that says nobody is in it. */
-const EMPTY_OF_PEOPLE = /không (?:có )?(?:người|nhân vật)|không người|\b0 người\b|trống hoàn toàn/i;
-const SIZE_WORDS: Record<string, string> = { wide: "toàn cảnh", extremeWide: "viễn cảnh", medium: "trung cảnh" };
+const EMPTY_OF_PEOPLE =
+  /không (?:có )?(?:người|nhân vật)|không người|\b0 người\b|trống hoàn toàn/i;
+const SIZE_WORDS: Record<string, string> = {
+  wide: "toàn cảnh",
+  extremeWide: "viễn cảnh",
+  medium: "trung cảnh",
+};
 
 /**
  * A picture that must have words, a sign, a screen or a label DRAWN INTO it ("…chữ 'Tổng: 0 lần'…", a notification, a
@@ -50,40 +60,68 @@ const SIZE_WORDS: Record<string, string> = { wide: "toàn cảnh", extremeWide: 
  * to draw in quotes inside the description, so quotes are the main sign.
  */
 const QUOTED_TEXT = /["“”«»‘’'][^"“”«»‘’']{2,}["“”«»‘’']/;
-const DRAWN_INTO = /(?:dòng |chữ )?chữ|nhãn|biển hiệu|bảng hiệu|tiêu đề|logo|thông báo|tin nhắn|giao diện|tem|hộp thư|thực đơn|menu|poster|áp phích|banner/i;
+const DRAWN_INTO =
+  /(?:dòng |chữ )?chữ|nhãn|biển hiệu|bảng hiệu|tiêu đề|logo|thông báo|tin nhắn|giao diện|tem|hộp thư|thực đơn|menu|poster|áp phích|banner/i;
 export function needsDrawnContent(description: string): boolean {
   return QUOTED_TEXT.test(description) || DRAWN_INTO.test(description);
 }
 
 /** Any background picture (a whole frame that needs an image): drawn or already a real photo. */
 export function isBackgroundPicture(asset: RequiredAsset): boolean {
-  if (asset.type !== "image" || asset.layer !== "scene" || isSheet(asset)) return false;
-  return solidBackdropColor({ type: asset.type, layer: asset.layer, description: asset.description }) === null;
+  if (asset.type !== "image" || asset.layer !== "scene" || isSheet(asset))
+    return false;
+  return (
+    solidBackdropColor({
+      type: asset.type,
+      layer: asset.layer,
+      description: asset.description,
+    }) === null
+  );
 }
 
 /** A place's name without its parenthesis: "Phòng khách nhà Linh (đèn vàng ấm)" → "phòng khách nhà linh". */
-const baseOf = (name: string) => name.normalize("NFC").replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+const baseOf = (name: string) =>
+  name
+    .normalize("NFC")
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 
 /**
  * The place a background shows: the entry of the visual plan's places its `sets` names — exactly, or by the name
  * without its parenthesis (the plan is rebuilt when shots are planned again and its places get new qualifiers —
  * "(đèn vàng ấm)" for "(chiều tối, đèn vàng)" — while pictures planned earlier keep the old ones).
  */
-function placeOf(asset: RequiredAsset, plan: VisualPlan | undefined): string | null {
+function placeOf(
+  asset: RequiredAsset,
+  plan: VisualPlan | undefined,
+): string | null {
   if (!plan) return null;
   const sets = asset.sets ?? [];
   const exact = plan.locations.find((l) => sets.includes(l.name));
   if (exact) return exact.name;
   const bases = sets.map(baseOf).filter((b) => b.length >= 4);
-  return plan.locations.find((l) => bases.includes(baseOf(l.name)))?.name ?? null;
+  return (
+    plan.locations.find((l) => bases.includes(baseOf(l.name)))?.name ?? null
+  );
 }
 
 /**
  * The place a background shows, by name: its entry of the visual plan's places, else the first name of its `sets` (a place
  * seen once is not in the plan, which lists only places that come back). null: nothing says which place it is.
  */
-function placeNameOf(asset: RequiredAsset, plan: VisualPlan | undefined): string | null {
-  return placeOf(asset, plan) ?? (asset.sets ?? []).map((name) => name.trim()).find((name) => name.length > 0) ?? null;
+function placeNameOf(
+  asset: RequiredAsset,
+  plan: VisualPlan | undefined,
+): string | null {
+  return (
+    placeOf(asset, plan) ??
+    (asset.sets ?? [])
+      .map((name) => name.trim())
+      .find((name) => name.length > 0) ??
+    null
+  );
 }
 
 /**
@@ -91,9 +129,15 @@ function placeNameOf(asset: RequiredAsset, plan: VisualPlan | undefined): string
  * (they come back by definition), and any place that has more than one scene or more than one distinct background. By the
  * place's name without its parenthesis, like `placeOf`.
  */
-export function sharedPlaces(scenes: ScriptScene[], plan: VisualPlan | undefined): Set<string> {
+export function sharedPlaces(
+  scenes: ScriptScene[],
+  plan: VisualPlan | undefined,
+): Set<string> {
   const shared = new Set((plan?.locations ?? []).map((l) => baseOf(l.name)));
-  const seen = new Map<string, { scenes: Set<number>; pictures: Set<string> }>();
+  const seen = new Map<
+    string,
+    { scenes: Set<number>; pictures: Set<string> }
+  >();
   for (const scene of scenes) {
     for (const asset of scene.requiredAssets) {
       if (!isBackgroundPicture(asset)) continue;
@@ -101,14 +145,25 @@ export function sharedPlaces(scenes: ScriptScene[], plan: VisualPlan | undefined
       if (!name) continue;
       // Only a view of the place itself counts: the blurred backdrop of a close-up, or a screen, is not "the room again".
       const shot = (scene.shots ?? []).find((s) => s.order === asset.shot);
-      if (!shot || !PLACE_SIZES.has(shot.shotSize ?? "") || INSERT_ANGLES.has(shot.angle ?? "")) continue;
-      const entry = seen.get(baseOf(name)) ?? { scenes: new Set<number>(), pictures: new Set<string>() };
+      if (
+        !shot ||
+        !PLACE_SIZES.has(shot.shotSize ?? "") ||
+        INSERT_ANGLES.has(shot.angle ?? "")
+      )
+        continue;
+      const entry = seen.get(baseOf(name)) ?? {
+        scenes: new Set<number>(),
+        pictures: new Set<string>(),
+      };
       entry.scenes.add(scene.index);
-      entry.pictures.add(descriptionKey(asset.drawnDescription ?? asset.description));
+      entry.pictures.add(
+        descriptionKey(asset.drawnDescription ?? asset.description),
+      );
       seen.set(baseOf(name), entry);
     }
   }
-  for (const [key, entry] of seen) if (entry.scenes.size > 1 || entry.pictures.size > 1) shared.add(key);
+  for (const [key, entry] of seen)
+    if (entry.scenes.size > 1 || entry.pictures.size > 1) shared.add(key);
   return shared;
 }
 
@@ -130,19 +185,35 @@ export function eligibleBackground(
   shared: ReadonlySet<string>,
 ): boolean {
   const place = placeNameOf(asset, plan);
-  if (asset.sourceLock || !isBackgroundPicture(asset) || place === null || shared.has(baseOf(place))) return false;
+  if (
+    asset.sourceLock ||
+    !isBackgroundPicture(asset) ||
+    place === null ||
+    shared.has(baseOf(place))
+  )
+    return false;
   const shot = (scene.shots ?? []).find((s) => s.order === asset.shot);
-  if (!shot || !PLACE_SIZES.has(shot.shotSize ?? "") || INSERT_ANGLES.has(shot.angle ?? "")) return false;
+  if (
+    !shot ||
+    !PLACE_SIZES.has(shot.shotSize ?? "") ||
+    INSERT_ANGLES.has(shot.angle ?? "")
+  )
+    return false;
   const text = asset.drawnDescription ?? asset.description;
   if (NOT_A_PLACE.test(text) || needsDrawnContent(text)) return false;
   // "không người": the names left in the text are camera cues or the place's name ("nhà Linh"), not people drawn in.
   // Otherwise a character's name means that character is drawn into the background ("Tùng vẽ sẵn ngồi…").
   const empty = EMPTY_OF_PEOPLE.test(text);
   if (!empty) {
-    const bare = [...(asset.sets ?? []), place].reduce((t, place) => t.split(place).join(" "), text).replace(/nhà(?: của)?\s+\p{L}+/giu, " ");
-    if (peopleNames.some((name) => name.length > 1 && bare.includes(name))) return false;
+    const bare = [...(asset.sets ?? []), place]
+      .reduce((t, place) => t.split(place).join(" "), text)
+      .replace(/nhà(?: của)?\s+\p{L}+/giu, " ");
+    if (peopleNames.some((name) => name.length > 1 && bare.includes(name)))
+      return false;
   }
-  const hasSprite = scene.requiredAssets.some((a) => a.shot === asset.shot && a.layer === "cutout" && a.type === "image");
+  const hasSprite = scene.requiredAssets.some(
+    (a) => a.shot === asset.shot && a.layer === "cutout" && a.type === "image",
+  );
   return hasSprite || empty;
 }
 
@@ -172,18 +243,36 @@ export interface RealPlacesResult {
  * places already chosen stay unless the share is over the target (then the ones without a photo yet, and the
  * smallest, go first while that brings it closer), then places are added while that brings it closer.
  */
-export function chooseRealPlaces({ scenes, plan, peopleNames, pickedAssetIds, current, share = REAL_BACKGROUND_SHARE }: RealPlacesInput): RealPlacesResult {
+export function chooseRealPlaces({
+  scenes,
+  plan,
+  peopleNames,
+  pickedAssetIds,
+  current,
+  share = REAL_BACKGROUND_SHARE,
+}: RealPlacesInput): RealPlacesResult {
   const total = new Set<string>();
   const shared = sharedPlaces(scenes, plan);
-  const byPlace = new Map<string, { keys: Set<string>; picked: boolean; realPicked: boolean }>();
+  const byPlace = new Map<
+    string,
+    { keys: Set<string>; picked: boolean; realPicked: boolean }
+  >();
   for (const scene of scenes) {
     for (const asset of scene.requiredAssets) {
       if (!isBackgroundPicture(asset)) continue;
       const key = descriptionKey(asset.drawnDescription ?? asset.description);
       total.add(key);
       const place = placeNameOf(asset, plan);
-      if (!place || !eligibleBackground(asset, scene, plan, peopleNames, shared)) continue;
-      const entry = byPlace.get(place) ?? { keys: new Set<string>(), picked: false, realPicked: false };
+      if (
+        !place ||
+        !eligibleBackground(asset, scene, plan, peopleNames, shared)
+      )
+        continue;
+      const entry = byPlace.get(place) ?? {
+        keys: new Set<string>(),
+        picked: false,
+        realPicked: false,
+      };
       entry.keys.add(key);
       if (pickedAssetIds.has(asset.id)) {
         if (isRealBackground(asset)) entry.realPicked = true;
@@ -193,9 +282,14 @@ export function chooseRealPlaces({ scenes, plan, peopleNames, pickedAssetIds, cu
     }
   }
   const chosen = new Set(current.filter((place) => byPlace.has(place)));
-  const count = (places: Iterable<string>) => [...places].reduce((n, place) => n + (byPlace.get(place)?.keys.size ?? 0), 0);
+  const count = (places: Iterable<string>) =>
+    [...places].reduce(
+      (n, place) => n + (byPlace.get(place)?.keys.size ?? 0),
+      0,
+    );
   let real = count(chosen);
-  const away = (n: number) => (total.size === 0 ? 0 : Math.abs(n / total.size - share));
+  const away = (n: number) =>
+    total.size === 0 ? 0 : Math.abs(n / total.size - share);
   // Over the target (a lowered percentage): drop places, those without a found photo first, then the smallest.
   const droppable = [...chosen].sort(
     (a, b) =>
@@ -212,7 +306,9 @@ export function chooseRealPlaces({ scenes, plan, peopleNames, pickedAssetIds, cu
   }
   const candidates = [...byPlace.entries()]
     .filter(([place, entry]) => !chosen.has(place) && !entry.picked)
-    .sort((a, b) => b[1].keys.size - a[1].keys.size || a[0].localeCompare(b[0]));
+    .sort(
+      (a, b) => b[1].keys.size - a[1].keys.size || a[0].localeCompare(b[0]),
+    );
   for (const [place, entry] of candidates) {
     if (total.size === 0) break;
     if (!(away(real + entry.keys.size) < away(real))) continue;
@@ -223,7 +319,9 @@ export function chooseRealPlaces({ scenes, plan, peopleNames, pickedAssetIds, cu
     places: [...chosen],
     realPictures: real,
     totalPictures: total.size,
-    skippedWithPictures: [...byPlace.entries()].filter(([place, entry]) => entry.picked && !chosen.has(place)).map(([place]) => place),
+    skippedWithPictures: [...byPlace.entries()]
+      .filter(([place, entry]) => entry.picked && !chosen.has(place))
+      .map(([place]) => place),
   };
 }
 
@@ -276,7 +374,10 @@ export function applyRealBackgrounds(
       // A picture the user pinned as real or drawn by hand is never changed by the switch.
       if (!isBackgroundPicture(asset) || asset.sourceLock) return asset;
       const place = placeNameOf(asset, plan);
-      const real = place !== null && chosen.has(place) && eligibleBackground(asset, scene, plan, peopleNames, shared);
+      const real =
+        place !== null &&
+        chosen.has(place) &&
+        eligibleBackground(asset, scene, plan, peopleNames, shared);
       if (!real) {
         if (asset.drawnDescription === undefined) {
           if (!isRealBackground(asset)) return asset;
@@ -284,7 +385,12 @@ export function applyRealBackgrounds(
           // "real photo" label, as the description of the picture to draw.
           changed = true;
           reverted.push(asset.id);
-          return { ...asset, description: asset.description.replace(/^ảnh thật\s*\(nền\)\s*:\s*/i, "").trim() };
+          return {
+            ...asset,
+            description: asset.description
+              .replace(/^ảnh thật\s*\(nền\)\s*:\s*/i, "")
+              .trim(),
+          };
         }
         changed = true;
         reverted.push(asset.id);
@@ -292,7 +398,8 @@ export function applyRealBackgrounds(
       }
       const drawn = asset.drawnDescription ?? asset.description;
       const description = realBackgroundDescription(asset, scene, plan, place);
-      if (asset.description === description && asset.drawnDescription === drawn) return asset;
+      if (asset.description === description && asset.drawnDescription === drawn)
+        return asset;
       changed = true;
       if (asset.drawnDescription === undefined) converted += 1;
       return { ...asset, description, drawnDescription: drawn };
@@ -314,12 +421,17 @@ export interface RealBackgroundGroup {
 }
 
 /** The real backgrounds of the scenes, identical descriptions together, coded r1, r2… in making order. */
-export function realBackgroundGroups(scenes: ScriptScene[]): RealBackgroundGroup[] {
+export function realBackgroundGroups(
+  scenes: ScriptScene[],
+): RealBackgroundGroup[] {
   const groups = new Map<string, RealBackgroundGroup>();
   for (const scene of [...scenes].sort((a, b) => a.index - b.index)) {
     const inShotOrder = scene.requiredAssets
       .map((asset, i) => ({ asset, i }))
-      .sort((a, b) => (a.asset.shot ?? Infinity) - (b.asset.shot ?? Infinity) || a.i - b.i);
+      .sort(
+        (a, b) =>
+          (a.asset.shot ?? Infinity) - (b.asset.shot ?? Infinity) || a.i - b.i,
+      );
     for (const { asset } of inShotOrder) {
       if (!isRealBackground(asset)) continue;
       const key = descriptionKey(asset.description);
@@ -342,4 +454,3 @@ export function realBackgroundGroups(scenes: ScriptScene[]): RealBackgroundGroup
   }
   return [...groups.values()];
 }
-

@@ -11,15 +11,50 @@ export interface AnalyzeModel {
 // drifts (GPT-5.6 Luna/Terra promotional pricing in particular may change).
 export const ANALYZE_MODELS: Record<AnalyzeProvider, AnalyzeModel[]> = {
   openai: [
-    { id: "gpt-4.1", label: "GPT-4.1", inputPricePer1M: 2.0, outputPricePer1M: 8.0 },
-    { id: "gpt-5.6-sol", label: "GPT-5.6 Sol", inputPricePer1M: 4.0, outputPricePer1M: 20.0 },
-    { id: "gpt-5.6-terra", label: "GPT-5.6 Terra", inputPricePer1M: 2.0, outputPricePer1M: 12.0 },
-    { id: "gpt-5.6-luna", label: "GPT-5.6 Luna", inputPricePer1M: 0.2, outputPricePer1M: 1.2 },
+    {
+      id: "gpt-4.1",
+      label: "GPT-4.1",
+      inputPricePer1M: 2.0,
+      outputPricePer1M: 8.0,
+    },
+    {
+      id: "gpt-5.6-sol",
+      label: "GPT-5.6 Sol",
+      inputPricePer1M: 4.0,
+      outputPricePer1M: 20.0,
+    },
+    {
+      id: "gpt-5.6-terra",
+      label: "GPT-5.6 Terra",
+      inputPricePer1M: 2.0,
+      outputPricePer1M: 12.0,
+    },
+    {
+      id: "gpt-5.6-luna",
+      label: "GPT-5.6 Luna",
+      inputPricePer1M: 0.2,
+      outputPricePer1M: 1.2,
+    },
   ],
   claude: [
-    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", inputPricePer1M: 2.0, outputPricePer1M: 10.0 },
-    { id: "claude-opus-5-5", label: "Claude Opus 5.5", inputPricePer1M: 4.0, outputPricePer1M: 20.0 },
-    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", inputPricePer1M: 0.1, outputPricePer1M: 0.5 },
+    {
+      id: "claude-sonnet-5-5",
+      label: "Claude Sonnet 5.5",
+      inputPricePer1M: 2.0,
+      outputPricePer1M: 10.0,
+    },
+    {
+      id: "claude-opus-5-5",
+      label: "Claude Opus 5.5",
+      inputPricePer1M: 4.0,
+      outputPricePer1M: 20.0,
+    },
+    {
+      id: "claude-haiku-5-5",
+      label: "Claude Haiku 5.5",
+      inputPricePer1M: 0.1,
+      outputPricePer1M: 0.5,
+    },
   ],
 };
 
@@ -89,7 +124,10 @@ export function defaultModelFor(provider: AnalyzeProvider): string {
  * stays on `defaultModelFor`.
  */
 export function writingModelFor(provider: AnalyzeProvider): string {
-  return ANALYZE_MODELS[provider].find((m) => m.id.startsWith("claude-opus"))?.id ?? defaultModelFor(provider);
+  return (
+    ANALYZE_MODELS[provider].find((m) => m.id.startsWith("claude-opus"))?.id ??
+    defaultModelFor(provider)
+  );
 }
 
 function findModel(provider: AnalyzeProvider, modelId?: string): AnalyzeModel {
@@ -135,7 +173,10 @@ export function chunkCountForFrames(frameCount: number): number {
 export const SCRIPT_CHARS_PER_ANALYZE_REQUEST = 4_000;
 
 /** How many requests one analysis takes: enough for both the frames and the text. */
-export function analyzeChunkCount(scriptChars: number, frameCount: number): number {
+export function analyzeChunkCount(
+  scriptChars: number,
+  frameCount: number,
+): number {
   return Math.max(
     chunkCountForFrames(frameCount),
     Math.ceil(scriptChars / SCRIPT_CHARS_PER_ANALYZE_REQUEST),
@@ -162,7 +203,16 @@ export function estimateAnalyzeScriptCost(
     (estimatedOutputTokens / 1_000_000) * model.outputPricePer1M;
 
   const confidence: ScriptCostEstimate["confidence"] =
-    scriptText.length < 500 ? "low" : scriptText.length < 5000 ? "medium" : "high";
+    scriptText.length < 500
+      ? "low"
+      : scriptText.length < 5000
+        ? "medium"
+        : "high";
 
-  return { estimatedInputTokens, estimatedOutputTokens, estimatedCostUsd, confidence };
+  return {
+    estimatedInputTokens,
+    estimatedOutputTokens,
+    estimatedCostUsd,
+    confidence,
+  };
 }

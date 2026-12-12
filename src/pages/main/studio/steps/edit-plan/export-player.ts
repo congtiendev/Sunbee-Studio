@@ -1,4 +1,8 @@
+import { claimSound, soundGroup } from "@/lib/sound-focus";
 import { audioContext } from "./editor-audio";
+
+/** The editor's sounds (its own mix and the CapCut export) play as one (`lib/sound-focus.ts`). */
+const EDITOR_SOUND_GROUP = "studio-editor";
 import { TimelinePlayer, type PlannedSound } from "./editor-playback";
 
 /** Past a frame's start, under one frame (30 fps): a seek to a cut lands on the new shot's first frame. */
@@ -16,7 +20,7 @@ class ExportVideo {
 
   constructor(url: string, offsetMs: number, onChange: () => void) {
     this.offsetMs = offsetMs;
-    const video = document.createElement("video");
+    const video = soundGroup(document.createElement("video"), EDITOR_SOUND_GROUP);
     video.preload = "auto";
     video.playsInline = true;
     video.className = "size-full object-contain";
@@ -108,6 +112,8 @@ export class EditorPlayer {
   /** Playing, as the user asked (the file ending or a source change doesn't clear it). */
   private running = false;
   private listener: () => void = () => undefined;
+  /** Lets go of the app's sound (`claimSound`). */
+  private release: () => void = () => undefined;
 
   /** `fn` is called when something the view shows changed on its own (the file's length arrived). */
   listen(fn: () => void): void {
@@ -175,6 +181,12 @@ export class EditorPlayer {
 
   async play(fromMs: number): Promise<void> {
     this.running = true;
+    // While it plays the editor owns the sound: another sound starting anywhere pauses it (`lib/sound-focus.ts`).
+    this.release();
+    this.release = claimSound(EDITOR_SOUND_GROUP, () => {
+      this.pause();
+      this.listener();
+    });
     if (this.exportAt(fromMs)) {
       this.active = "export";
       this.build.pause();
@@ -189,6 +201,7 @@ export class EditorPlayer {
   pause(): void {
     const at = this.now();
     this.running = false;
+    this.release();
     this.build.pause();
     this.exported?.pause();
     // Both sources stand where the playhead is, so a later change of source starts from the right place (the export

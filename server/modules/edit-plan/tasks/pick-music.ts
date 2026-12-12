@@ -12,7 +12,7 @@ export interface PickMusicCuesInput {
   planned?: { fromScene: number; toScene: number; mood: string; reason: string }[];
   /** The video's genre in words ("hài hước"…). */
   videoGenre?: string;
-  /** The editing skill's rules for music (`capcut-editing`: house rules and `sound.md`), read whole. */
+  /** The editing skill's rules for music (`audio-mix` + the shared numbers of `video-craft` §2 and the format's own §2), read whole. */
   skillRules?: string;
   provider: ProviderKey;
 }
@@ -80,7 +80,7 @@ export const pickMusicCuesTask = defineTask<PickMusicCuesInput, PickMusicCuesOut
     const text = [
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing về ÂM THANH VÀ NHẠC NỀN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL audio-mix (và số chung video-craft §2) về ÂM THANH VÀ NHẠC NỀN — đọc kỹ rồi áp dụng; khi các mục lệch nhau thì SỐ CHUNG (video-craft §2, ghi đè bởi số riêng của dạng video) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(planned.length
         ? [

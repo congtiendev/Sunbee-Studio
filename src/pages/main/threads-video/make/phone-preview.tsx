@@ -4,6 +4,8 @@ import { IconButton } from "@/pages/main/studio/steps/edit-plan/editor-ui";
 import { formatClock } from "@/pages/main/studio/steps/script/format-clock";
 import { cn } from "@/utils";
 import {
+  THREADS_FAST,
+  type ThreadsEditStyle,
   type CardTime,
   THREADS_CARD_WIDTH_MAX,
   THREADS_CARD_WIDTH_MIN,
@@ -12,6 +14,7 @@ import {
   cardShownHeight,
   cardPosition,
   type ThreadsVideoCard,
+  TIKTOK_SAFE,
 } from "@shared/threads-video";
 import {
   useEffect,
@@ -22,8 +25,10 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { soundGroup } from "@/lib/sound-focus";
 import { ACCENT } from "./cards-shared";
-import { IPhoneFrame } from "./iphone-frame";
+import { PHONE_SOUND_GROUP } from "./preview-controls";
+import { IPhoneFrame } from "@/components/shared/iphone-frame";
 
 /** A background clip the preview plays behind the card: a file of the library. */
 export interface PreviewBackground {
@@ -31,6 +36,8 @@ export interface PreviewBackground {
   name: string;
   /** The blur the video gives it (its radius in pixels of the 1080-wide picture). */
   blur: number;
+  /** Shown as it is, not dimmed (the "fast" edit style). */
+  plain?: boolean;
 }
 
 /** The video being played in the phone: where it is, and the cards laid out in time. */
@@ -118,8 +125,11 @@ export function PhonePreview({
   centerVertical = false,
   hideCaption = false,
   author,
+  editStyle,
   className,
 }: {
+  /** The video's edit style: "fast" places cards higher, stacks a thread's answers as boxes, cuts instead of fading. */
+  editStyle?: ThreadsEditStyle;
   /** Leave out the line under the phone (the editor has its own transport). */
   hideCaption?: boolean;
   /** The post's author credited by a small "@name" badge in the bottom-right corner, as the video draws it. */
@@ -170,8 +180,9 @@ export function PhonePreview({
               blur={blur}
               radius={radius}
               centerVertical={centerVertical}
+              editStyle={editStyle}
             />
-            <PlayMeme play={play} />
+            <PlayMeme play={play} cut={editStyle === "fast"} />
             <PlayPops play={play} />
             <PlayCues play={play} />
             <PlayVoice play={play} />
@@ -188,6 +199,7 @@ export function PhonePreview({
             blur={blur}
             radius={radius}
             centerVertical={centerVertical}
+            editStyle={editStyle}
           />
         ) : (
           <p className="absolute inset-x-6 top-[20%] z-10 text-center text-xs text-white/70">
@@ -251,9 +263,11 @@ function LayoutCard({
   blur,
   radius,
   centerVertical,
+  editStyle,
 }: {
   card: ThreadsVideoCard;
   centerVertical: boolean;
+  editStyle?: ThreadsEditStyle;
   blur?: boolean;
   radius: number;
   widthPercent: number;
@@ -267,8 +281,8 @@ function LayoutCard({
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
   const heightNow = cardHeightShare(card, liveWidth ?? widthPercent);
   const saved = centerVertical
-    ? { ...cardPosition(card), y: Math.max(0, (1 - heightNow) / 2) }
-    : cardPosition(card);
+    ? { ...cardPosition(card, editStyle), y: Math.max(0, (1 - heightNow) / 2) }
+    : cardPosition(card, editStyle);
   const [snapped, setSnapped] = useState(false);
   const session = useRef<{
     px: number;
@@ -485,11 +499,12 @@ function LayoutCard({
 function AuthorBadge({ name }: { name: string }) {
   return (
     <div className="[container-type:size] pointer-events-none absolute inset-0 z-20">
-      {/* As the build draws it (compose.ts BADGE_*): 32 px words, 52 px high, corners 14 px, 26/34 px off the corner */}
+      {/* As the build draws it (compose.ts BADGE_*): 32 px words, 52 px high, corners 14 px, in the bottom-right
+          corner just inside what a tall phone's zoom keeps (`TIKTOK_SAFE.zoomRight`), 34 px off the bottom */}
       <span
         className="absolute flex items-center bg-black/[0.47] font-semibold whitespace-nowrap text-white"
         style={{
-          right: "2.4cqw",
+          right: `${((1 - TIKTOK_SAFE.zoomRight) * 100 + 1.48).toFixed(2)}cqw`,
           bottom: "1.77cqh",
           height: "4.8cqw",
           paddingInline: "1.48cqw",
@@ -564,15 +579,17 @@ function Backdrop({
       muted
       loop
       playsInline
-      // Dimmed a little, as the build does (`BACKDROP_DIM`), so the white cards stand out on a bright clip.
+      // Dimmed a little, as the build does (`BACKDROP_DIM`), so the white cards stand out on a bright clip ("fast": not).
       style={
         background.blur > 0
           ? {
-              filter: `blur(${(background.blur * 0.25).toFixed(1)}px) brightness(0.88)`,
+              filter: `blur(${(background.blur * 0.25).toFixed(1)}px)${background.plain ? "" : " brightness(0.88)"}`,
               // Only as much bigger as the blur's soft edge, so the picture stays framed as the video frames it.
               transform: `scale(${(1 + background.blur * 0.004).toFixed(3)})`,
             }
-          : { filter: "brightness(0.88)" }
+          : background.plain
+            ? undefined
+            : { filter: "brightness(0.88)" }
       }
       className="pointer-events-none absolute inset-0 size-full object-cover"
     />
@@ -598,7 +615,8 @@ function PlayVoice({ play }: { play: PreviewPlay }) {
     (v) => play.time >= v.at && play.time < v.at + v.seconds,
   );
   useEffect(() => {
-    if (!audio.current) audio.current = new Audio();
+    if (!audio.current)
+      audio.current = soundGroup(new Audio(), PHONE_SOUND_GROUP);
     const el = audio.current;
     el.muted = play.muted === true;
     el.volume = Math.min(1, Math.max(0, play.voiceVolume ?? 1));
@@ -631,7 +649,7 @@ function PlayCues({ play }: { play: PreviewPlay }) {
       return;
     for (const cue of play.cues ?? []) {
       if (cue.at > from && cue.at <= play.time) {
-        const sound = new Audio(cue.url);
+        const sound = soundGroup(new Audio(cue.url), PHONE_SOUND_GROUP);
         sound.volume = cue.volume;
         void sound.play().catch(() => undefined);
         // Cut as the build cuts it: faded out over its last 0.35 s, then stopped.
@@ -677,7 +695,7 @@ function PlayPops({ play }: { play: PreviewPlay }) {
     if (key === last.current) return;
     last.current = key;
     if (!pop || !key || !play.playing || play.muted || since > 0.25) return;
-    const sound = new Audio(pop.url);
+    const sound = soundGroup(new Audio(pop.url), PHONE_SOUND_GROUP);
     sound.volume = Math.min(1, part > 0 ? pop.partVolume : pop.volume);
     void sound.play().catch(() => undefined);
     // Only the moment the key changes matters; the rest is read from that render.
@@ -689,7 +707,7 @@ function PlayPops({ play }: { play: PreviewPlay }) {
  * The meme on screen at this moment, where the build puts it (centred, `THREADS_MEME.widthShare` wide, its top at
  * `topShare`), fading in. A clip plays with its sound, kept in step with the preview's clock.
  */
-function PlayMeme({ play }: { play: PreviewPlay }) {
+function PlayMeme({ play, cut = false }: { play: PreviewPlay; cut?: boolean }) {
   const meme = play.memes?.find(
     (m) => play.time >= m.start && play.time < m.start + m.seconds,
   );
@@ -721,7 +739,8 @@ function PlayMeme({ play }: { play: PreviewPlay }) {
     top: `${meme.area.top * 100}%`,
     width: `${meme.area.width * 100}%`,
     height: `${meme.area.height * 100}%`,
-    opacity: Math.min(1, into / 0.3),
+    // "fast" cuts it in; the story style fades it in.
+    opacity: cut ? 1 : Math.min(1, into / 0.3),
   };
   return (
     <div
@@ -737,6 +756,7 @@ function PlayMeme({ play }: { play: PreviewPlay }) {
         <audio
           key={`${meme.start}-${meme.sound.url}`}
           ref={sfx}
+          data-sound-group={PHONE_SOUND_GROUP}
           src={meme.sound.url}
           preload="auto"
         />
@@ -745,6 +765,7 @@ function PlayMeme({ play }: { play: PreviewPlay }) {
         <video
           key={meme.url}
           ref={clip}
+          data-sound-group={PHONE_SOUND_GROUP}
           src={meme.url}
           playsInline
           loop
@@ -772,12 +793,14 @@ function PlayCard({
   blur,
   radius,
   centerVertical,
+  editStyle,
 }: {
   play: PreviewPlay;
   cardWidth: number;
   blur?: boolean;
   radius: number;
   centerVertical: boolean;
+  editStyle?: ThreadsEditStyle;
 }) {
   const item = play.items.find(
     (it) => play.time >= it.start && play.time < it.end,
@@ -796,10 +819,91 @@ function PlayCard({
     part < parts.length - 1
       ? Math.min(full, cuts[part]!)
       : full;
-  const place = cardPosition(card);
+  const place = cardPosition(card, editStyle);
   const heightShare = cardHeightShare(card, cardWidth);
   const top = centerVertical ? Math.max(0, (1 - heightShare) / 2) : place.y;
   const corner = `${((radius / ((cardWidth / 100) * 1080)) * 100).toFixed(3)}cqw`;
+  // "fast": each part read so far is a box of its own, stacked with a little room, cut in (as the build draws it).
+  if (
+    editStyle === "fast" &&
+    parts.length > 1 &&
+    cuts.length >= parts.length - 1
+  ) {
+    const bounds = parts.slice(0, part + 1).map((_, k) => ({
+      from: k === 0 ? 0 : cuts[k - 1]!,
+      to: k < parts.length - 1 ? Math.min(full, cuts[k]!) : full,
+    }));
+    const gapShare = THREADS_FAST.stackGapPx / 1920;
+    const shareOf = (h: number) =>
+      (cardWidth / 100) * (9 / 16) * (h / card.width);
+    // The whole stack (all parts) as the build lays it: moved up when it would reach past `stackBottom`.
+    const allBounds = parts.map((_, k) => ({
+      from: k === 0 ? 0 : cuts[k - 1]!,
+      to: k < parts.length - 1 ? Math.min(full, cuts[k]!) : full,
+    }));
+    const stack =
+      allBounds.reduce((t, b) => t + shareOf(b.to - b.from), 0) +
+      gapShare * (allBounds.length - 1);
+    const stackTop =
+      top + stack > THREADS_FAST.stackBottom
+        ? Math.max(0.03, THREADS_FAST.stackBottom - stack)
+        : top;
+    const gap = `${((THREADS_FAST.stackGapPx / ((cardWidth / 100) * 1080)) * 100).toFixed(3)}cqw`;
+    return (
+      <div
+        aria-hidden
+        className="pointer-events-none absolute z-10 flex -translate-x-1/2 flex-col"
+        style={{
+          left: `${place.x * 100}%`,
+          top: `${stackTop * 100}%`,
+          width: `${cardWidth}%`,
+          containerType: "inline-size",
+          gap,
+        }}
+      >
+        {bounds.map((b, k) => (
+          <div
+            key={`${card.id}-${k}`}
+            style={{
+              aspectRatio: `${card.width} / ${b.to - b.from}`,
+              borderRadius: corner,
+            }}
+            className="relative w-full overflow-hidden bg-white shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
+          >
+            <img
+              src={`/api/files/${card.fileId}`}
+              alt=""
+              draggable={false}
+              className="absolute inset-x-0 block w-full max-w-none select-none"
+              style={{ top: `${(-b.from / (b.to - b.from)) * 100}%` }}
+            />
+            {blur &&
+              (card.masks ?? [])
+                .filter(
+                  (m) =>
+                    m.kind === "name" && m.y >= b.from - 4 && m.y < b.to - 4,
+                )
+                .map((m, i) => {
+                  const pad = m.height * 0.12;
+                  const h = b.to - b.from;
+                  return (
+                    <span
+                      key={i}
+                      className="absolute rounded-md backdrop-blur-[2px]"
+                      style={{
+                        left: `${((m.x - pad) / card.width) * 100}%`,
+                        top: `${((m.y - b.from - pad) / h) * 100}%`,
+                        width: `${((m.width + 2 * pad) / card.width) * 100}%`,
+                        height: `${((m.height + 2 * pad) / h) * 100}%`,
+                      }}
+                    />
+                  );
+                })}
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div
       aria-hidden
@@ -818,7 +922,11 @@ function PlayCard({
           aspectRatio: `${card.width} / ${height}`,
           borderRadius: corner,
         }}
-        className="relative w-full animate-card-in overflow-hidden bg-white shadow-[0_8px_28px_rgba(0,0,0,0.5)]"
+        className={cn(
+          "relative w-full overflow-hidden bg-white shadow-[0_8px_28px_rgba(0,0,0,0.5)]",
+          // "fast" cuts a card in; the story style fades and lifts it in.
+          editStyle !== "fast" && "animate-card-in",
+        )}
       >
         <img
           src={`/api/files/${card.fileId}`}

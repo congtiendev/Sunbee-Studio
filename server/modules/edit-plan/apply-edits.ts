@@ -148,6 +148,10 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
           clip.startMs = Math.round(start);
           clip.durationMs = Math.round(end - start);
           clip.keyframes = trimKeyframes(clip.keyframes, oldMs, cut, clip.durationMs);
+          // A moving picture cut at its start in CapCut plays on from where CapCut cut it — read from its source range, never
+          // guessed from a move (a clip dragged later still starts at its first frame; the magnet cuts without moving it).
+          if (op.sourceStartDeltaMs && timeline.media.find((m) => m.id === clip.mediaId)?.kind === "video")
+            clip.sourceStartMs = Math.max(0, Math.round((clip.sourceStartMs ?? 0) + op.sourceStartDeltaMs));
           done = true;
         }
         break;

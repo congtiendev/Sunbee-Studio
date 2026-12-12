@@ -17,7 +17,7 @@ import {
 export interface SpeechTextInput {
   /** Each line as written, and the dictionary's reading of it (`normalizeSpeech`) to start from. */
   lines: { index: number; text: string; draft: string }[];
-  /** capcut-editing `rules.md` §2 + §13 (how a line is read, the cues), read whole. */
+  /** `video-craft` §2 + `audio-mix` §13 (how a line is read, the cues), read whole. */
   skillRules?: string;
   provider: ProviderKey;
 }
@@ -110,7 +110,7 @@ export const speechTextTask = defineTask<SpeechTextInput, SpeechTextResult>({
       system: promptOf(ctx, this, "system"),
       text: [
         ...(input.skillRules
-          ? [`LUẬT GIỌNG ĐỌC CỦA SKILL capcut-editing:\n${input.skillRules}`, ""]
+          ? [`LUẬT GIỌNG ĐỌC CỦA SKILL audio-mix (và số chung video-craft §2):\n${input.skillRules}`, ""]
           : []),
         input.lines
           .map((l) => `[${l.index}]\nGốc: ${l.text}\nNháp: ${l.draft}`)

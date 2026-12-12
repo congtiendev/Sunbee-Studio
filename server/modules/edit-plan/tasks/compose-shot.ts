@@ -153,6 +153,9 @@ const DEFAULT_SYSTEM_PROMPT =
   COMPOSE_RULES +
   SCREEN_BOX_RULE.trim() +
   "\n" +
+  // (2/12/2026, user: "ghép đúng như ảnh mẫu"): a layout AI grew people cut at the thigh by 15–25% so their cut sat on
+  // the bottom edge (the rule above), and the shot no longer matched its thumbnail.
+  "SHOT CÓ ẢNH CẢNH MẪU: khung của mỗi lớp là ĐÚNG chỗ và cỡ của nó trong ảnh mẫu, kể cả khi người cắt ở đùi/hông/ngực mà đường cắt nằm trên mép dưới khung như ảnh mẫu vẽ, kể cả khi tràn mép hay chạm vùng an toàn — các luật \"đáy box = 1\", vùng an toàn, cỡ người KHÔNG áp cho shot đó. Không phóng to, thu nhỏ, dời lớp nào khỏi chỗ của nó trong ảnh mẫu; ảnh lớp khác ảnh mẫu thì vẫn ôm đúng hình đó trong ảnh mẫu.\n" +
   COMPOSE_ANSWER +
   "Trả về đúng JSON theo schema.";
 

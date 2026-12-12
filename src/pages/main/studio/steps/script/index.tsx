@@ -12,6 +12,7 @@ import AnalysisSettings from "./analysis-settings";
 import { passageForFrame } from "./frame-passage";
 import FramePreviewPanel from "./frame-preview";
 import FramesStrip from "./frames-strip";
+import PackagingPanel from "./result/packaging-panel";
 import ResourcesPanel from "./result/resources-panel";
 import SceneEditor from "./result/scene-editor";
 import ScriptChecklist, {
@@ -66,11 +67,12 @@ export default function ScriptStep({
   onComplete,
   onBusyChange,
   onSaveChange,
+  onVideoRenamed,
 }: StepComponentProps) {
   const t = useTranslations("videoStudio.script");
   const step = useScriptStep(videoId, onComplete);
   const [versionSheetOpen, setVersionSheetOpen] = useState(false);
-  const [tab, setTab] = useState<"check" | "scenes" | "resources" | null>(null);
+  const [tab, setTab] = useState<"check" | "scenes" | "resources" | "package" | null>(null);
 
   // Studio Save: the hand-edited script text, plus scene edits if the scene
   // editor is open (saved the way its own "save & approve" does).
@@ -198,7 +200,7 @@ export default function ScriptStep({
   const failed = checklist?.filter((item) => !item.passed).length ?? 0;
   /** The result tab picked by hand; else the scenes once there are some, the check before. */
   const resultTab = tab ?? (step.result ? "scenes" : "check");
-  const tabButton = (key: "check" | "scenes" | "resources", label: string, count?: number, alert?: boolean) => (
+  const tabButton = (key: "check" | "scenes" | "resources" | "package", label: string, count?: number, alert?: boolean) => (
     <button
       key={key}
       type="button"
@@ -370,9 +372,19 @@ export default function ScriptStep({
                 {tabButton("check", t("ws.tabCheck"), checklist ? failed : undefined, failed > 0)}
                 {tabButton("scenes", t("ws.tabScenes"), step.result?.scenes.length)}
                 {tabButton("resources", t("ws.tabResources"))}
+                {tabButton("package", t("ws.tabPackage"))}
               </div>
               <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3" style={{ zoom: SIDE_ZOOM }}>
-                {!step.result ? (
+                {resultTab === "package" ? (
+                  <PackagingPanel
+                    videoId={videoId}
+                    versionId={step.currentVersionId}
+                    hasScript={Boolean(step.scriptText.trim())}
+                    dirty={step.scriptTextDirty}
+                    provider={step.writeProvider}
+                    onVideoRenamed={onVideoRenamed}
+                  />
+                ) : !step.result ? (
                   <div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
                     <p className="text-xs leading-relaxed text-[#8A8A8A]">{t("ws.noResult")}</p>
                   </div>

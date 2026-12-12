@@ -4,17 +4,11 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useTranslations } from "@/i18n";
-import { DownloadIcon } from "@/icons";
 import { formatClock } from "@/pages/main/studio/steps/script/format-clock";
-import {
-  cleanCardText,
-  type ThreadsBuiltVideo,
-  videoDownloadName,
-  videoDownloadUrl,
-} from "@shared/threads-video";
+import { cleanCardText, type ThreadsBuiltVideo } from "@shared/threads-video";
+import { DownloadButton } from "./download-button";
 import { GlassVideoPlayer } from "./glass-video-player";
-import { IPhoneFrame } from "./make/iphone-frame";
+import { IPhoneFrame } from "@/components/shared/iphone-frame";
 import { Avatar } from "./post-card";
 
 /** The iPhone mockup's own height in CSS pixels (288 wide, 389:800). */
@@ -34,7 +28,6 @@ export function BuiltVideoDialog({
   video: ThreadsBuiltVideo;
   onClose: () => void;
 }) {
-  const t = useTranslations("threadsVideo.built");
   const url = `/api/files/${video.result.fileId}`;
   const zoom = Math.max(
     0.6,
@@ -66,19 +59,12 @@ export function BuiltVideoDialog({
               {cleanCardText(video.text).replace(/\s*\n\s*/g, " ")}
             </DialogDescription>
           </div>
-          <a
-            href={videoDownloadUrl(
-              video.result.fileId,
-              video.text,
-              video.videoId,
-            )}
-            download={videoDownloadName(video.text, video.videoId)}
-            title={t("download")}
-            aria-label={t("download")}
-            className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-gray-200 transition-colors hover:bg-white/20 hover:text-white"
-          >
-            <DownloadIcon className="size-4" />
-          </a>
+          <DownloadButton
+            videoId={video.videoId}
+            fileId={video.result.fileId}
+            text={video.text}
+            className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/10 text-gray-200 transition-colors hover:bg-white/20 hover:text-white"
+          />
         </div>
       </DialogContent>
     </Dialog>

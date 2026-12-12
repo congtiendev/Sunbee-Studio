@@ -1,3 +1,4 @@
+import { Waveform } from "@/components/shared/waveform";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import { PlayIcon, type IconProps } from "@/icons";
@@ -9,7 +10,13 @@ import {
   type PreviewTrack,
 } from "@/pages/main/library/sound-effects/preview-player";
 import { cn } from "@/utils";
-import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 
 interface SoundRowProps {
   /** The sound; its id must be unique across the page (the shared player tracks what's playing by it). */
@@ -24,6 +31,8 @@ interface SoundRowProps {
   busy?: boolean;
   /** Cover art of its own (a voice), instead of the sound category's. */
   cover?: { gradient: string; Icon: ComponentType<IconProps> };
+  /** The sound's file id: its waveform is drawn under the name (the part heard coloured, a click jumps there). */
+  waveform?: string;
 }
 
 /** "Now playing" bars on the cover tile. */
@@ -81,6 +90,7 @@ export function SoundRow({
   onActivate,
   busy,
   cover,
+  waveform,
 }: SoundRowProps) {
   const t = useTranslations("soundEffects.row");
   const player = usePreviewPlayer();
@@ -88,6 +98,7 @@ export function SoundRow({
   const { title, subtitle } = track;
   const { gradient, Icon } = cover ?? categoryStyle(track.categoryId);
   const active = state !== "idle";
+  const progress = useMemo(() => () => player.progress(), [player]);
 
   return (
     <div
@@ -141,10 +152,20 @@ export function SoundRow({
           <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">
             {subtitle}
           </span>
+          {waveform ? (
+            <Waveform
+              fileId={waveform}
+              className="mt-1.5"
+              progress={active ? progress : undefined}
+              onSeek={(share) =>
+                active ? player.seek(share) : player.toggle(track, queue)
+              }
+            />
+          ) : null}
         </span>
       </button>
       {action}
-      {active && <PreviewProgress />}
+      {active && !waveform && <PreviewProgress />}
     </div>
   );
 }

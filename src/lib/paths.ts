@@ -13,6 +13,7 @@ export const paths = {
   studio: "/studio",
   threadsVideo: "/threads-video",
   threadsVideoMake: "/threads-video/make",
+  capcutTemplates: "/capcut-templates",
   libraryMedia: "/library/media",
   libraryDocuments: "/library/documents",
   librarySkills: "/library/skills",

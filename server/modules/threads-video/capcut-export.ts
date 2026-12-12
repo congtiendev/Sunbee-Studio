@@ -6,6 +6,7 @@ import {
   THREADS_VIDEO_FPS,
   THREADS_VIDEO_HEIGHT,
   THREADS_VIDEO_WIDTH,
+  THREADS_FAST,
   type ThreadsBuildStatus,
   type ThreadsVideoSettings,
 } from "../../../shared/threads-video.js";
@@ -68,8 +69,17 @@ const ms = (seconds: number) => Math.round(seconds * 1000);
 const nx = (px: number) => (px / W) * 2 - 1;
 const ny = (py: number) => (py / H) * 2 - 1;
 
-/** Video layers, bottom up. */
-const LAYER = { backdrop: 0, cards: 1, memes: 2, badge: 3, outro: 4 };
+/**
+ * Video layers, bottom up. A "fast" thread's boxes are on screen together, one layer each (`cards` + the part's
+ * number), so the layers above move up by the most boxes a card has.
+ */
+const layersFor = (cardLayers: number) => ({
+  backdrop: 0,
+  cards: 1,
+  memes: 1 + cardLayers,
+  badge: 2 + cardLayers,
+  outro: 3 + cardLayers,
+});
 
 /** Writes a Threads video as a new CapCut project; the voice parts not read yet are read first (as a build does). */
 export async function exportThreadsCapcut(
@@ -119,6 +129,10 @@ async function timelineOf(
   },
 ): Promise<Timeline> {
   const total = ms(plan.duration);
+  const fast = plan.style === "fast";
+  const LAYER = layersFor(
+    fast ? Math.max(1, ...plan.cards.map((c) => c.stages.length)) : 1,
+  );
   const media: TimelineMedia[] = [];
   const mediaIds = new Map<string, string>();
   const probes = new Map<string, Awaited<ReturnType<typeof probeMedia>>>();
@@ -214,10 +228,19 @@ async function timelineOf(
         fit: "cover",
         transform: { ...IDENTITY_TRANSFORM },
         volume: 0,
-        keyframes: [
-          { atMs: 0, brightness: -BACKDROP_DIM, saturation: 0.1 },
-          { atMs: part.durationMs, brightness: -BACKDROP_DIM, saturation: 0.1 },
-        ],
+        // "fast" keeps the backdrop as it is (the build does not dim it).
+        ...(fast
+          ? {}
+          : {
+              keyframes: [
+                { atMs: 0, brightness: -BACKDROP_DIM, saturation: 0.1 },
+                {
+                  atMs: part.durationMs,
+                  brightness: -BACKDROP_DIM,
+                  saturation: 0.1,
+                },
+              ],
+            }),
       });
     });
   } else {
@@ -249,19 +272,25 @@ async function timelineOf(
       const durationMs = Math.max(MIN_CLIP_MS, ms(stage.end) - startMs);
       const height =
         pic.height ||
-        Math.round((stage.cropHeight * c.box.width) / stage.imageWidth);
+        Math.round(
+          ((stage.cropHeight - (stage.cropTop ?? 0)) * c.box.width) /
+            stage.imageWidth,
+        );
+      // A "fast" thread's box sits under the ones before it (`offsetY`).
+      const top = c.box.y + (stage.offsetY ?? 0);
       const x = nx(c.box.x + c.box.width / 2);
-      const y = ny(c.box.y + height / 2);
+      const y = ny(top + height / 2);
       const keyframes: TimelineKeyframe[] = [];
       const inMs = ms(CARD_IN_SECONDS);
       const outMs = ms(CARD_OUT_SECONDS);
-      if (k === 0 && durationMs > inMs) {
+      // "fast" cuts cards in and out: no fade, no rise.
+      if (!fast && k === 0 && durationMs > inMs) {
         keyframes.push(
-          { atMs: 0, opacity: 0, y: ny(c.box.y + CARD_RISE_PX + height / 2) },
+          { atMs: 0, opacity: 0, y: ny(top + CARD_RISE_PX + height / 2) },
           { atMs: inMs, opacity: 1, y, easing: "cubicOut" },
         );
       }
-      if (k === c.stages.length - 1 && durationMs > inMs + outMs) {
+      if (!fast && k === c.stages.length - 1 && durationMs > inMs + outMs) {
         keyframes.push(
           { atMs: durationMs - outMs, opacity: 1 },
           { atMs: durationMs, opacity: 0 },
@@ -273,7 +302,7 @@ async function timelineOf(
         role: "cutout",
         startMs,
         durationMs,
-        layer: LAYER.cards,
+        layer: LAYER.cards + (fast ? k : 0),
         fit: "none",
         transform: { ...IDENTITY_TRANSFORM, x, y },
         ...(keyframes.length ? { keyframes } : {}),
@@ -308,7 +337,7 @@ async function timelineOf(
     const startMs = ms(meme.start);
     const durationMs = Math.max(MIN_CLIP_MS, ms(meme.seconds));
     const fade: TimelineKeyframe[] =
-      durationMs > 300
+      !fast && durationMs > 300
         ? [
             { atMs: 0, opacity: 0 },
             { atMs: 300, opacity: 1 },
@@ -456,7 +485,10 @@ async function timelineOf(
   if (files.music) {
     const track = await mediaOf(files.music, "audio");
     const gain =
-      10 ** ((MUSIC_BED_LUFS - (await loudnessOf(files.music))) / 20) *
+      10 **
+        (((fast ? THREADS_FAST.musicLufs : MUSIC_BED_LUFS) -
+          (await loudnessOf(files.music))) /
+          20) *
       (settings.musicVolume / 100);
     const parts: AudioClip[] = [];
     for (

@@ -49,7 +49,7 @@ export interface PlanEditInput {
   videoGenre?: string;
   /** The whole video in one line per scene (role, music, how it opens): to place the scenes asked about in the video. */
   outline?: string;
-  /** The editing skill's rules (`capcut-editing`: house rules, how a transition and a sound are chosen), read whole. */
+  /** The editing skill's rules (`video-craft` §1, §2, §6 + `capcut-editing` §2 + `audio-mix` §7, §9, §10), read whole. */
   skillRules?: string;
   /** How the video's pictures look (its image skill's style): e.g. a paper wipe only suits a paper look. */
   visualStyle?: string;
@@ -162,7 +162,7 @@ export const planEditTask = defineTask<PlanEditInput, PlanEditOutput>({
       ...(input.videoGenre ? [`Thể loại video: ${input.videoGenre}.`, ""] : []),
       ...(input.visualStyle ? [`Phong cách hình của video: ${input.visualStyle.slice(0, 8000)}`, ""] : []),
       ...(input.skillRules
-        ? [`LUẬT CỦA SKILL DỰNG capcut-editing — đọc kỹ rồi áp dụng cho từng shot; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`, ""]
+        ? [`LUẬT CỦA SKILL DỰNG video-craft + audio-mix + capcut-editing — đọc kỹ rồi áp dụng cho từng shot; khi các mục lệch nhau thì SỐ CHUNG (video-craft §2, ghi đè bởi số riêng của dạng video) thắng:\n${input.skillRules}`, ""]
         : []),
       ...(input.outline ? [`TOÀN VIDEO (mỗi dòng một cảnh; để biết các cảnh được hỏi nằm ở đâu, chương nào, nhịp ra sao):\n${input.outline}`, ""] : []),
       ...(input.editingStyle ? [`PHONG CÁCH DỰNG CỦA VIDEO (ưu tiên khi chọn chuyển cảnh, nhịp, âm):\n${input.editingStyle.slice(0, 12000)}`, ""] : []),

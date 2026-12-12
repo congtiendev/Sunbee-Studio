@@ -25,7 +25,10 @@ export function spokenWords(text: string): string {
     .trim();
 }
 
-export function checkNarration(scriptText: string, scenes: ScriptScene[]): NarrationCheck {
+export function checkNarration(
+  scriptText: string,
+  scenes: ScriptScene[],
+): NarrationCheck {
   const script = spokenWords(scriptText);
   const missing: number[] = [];
   const mismatched: number[] = [];

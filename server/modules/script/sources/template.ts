@@ -81,6 +81,7 @@ export async function generateScriptFromTemplate(caller: Caller, req: ScriptFrom
     skillId: req.styleTemplateId,
     videoId: req.videoId,
     genreType: "script",
+    writing: true,
   });
   const sourceIds = new Set(documents.map((doc) => doc.id));
   context.documents = context.documents?.filter(

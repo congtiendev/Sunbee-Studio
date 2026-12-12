@@ -111,6 +111,8 @@ export interface SituationSound {
   use: string;
   /** How long the whole sound is (seconds). */
   seconds: number;
+  /** A meme sound (`LibrarySound.meme`): the only kind a card with a meme takes; a card with none takes a plain one. */
+  meme?: true;
 }
 
 /** The library's sounds for situations, each once, by the first situation meaning it has. */
@@ -126,6 +128,7 @@ export async function situationSounds(): Promise<SituationSound[]> {
         meaning,
         use: sound.use ?? SOUND_MEANINGS[meaning].vi,
         seconds: Math.round(sound.durationMs / 100) / 10,
+        ...(sound.meme ? { meme: true as const } : {}),
       });
   }
   return out;
@@ -169,8 +172,12 @@ export async function soundsForMemes(
   if (memes.length === 0) return out;
   const library = await soundLibrary().catch(() => [] as LibrarySound[]);
   const used = new Set<string>();
-  const of = (meaning: SoundMeaning) =>
-    library.filter((s) => s.meanings.includes(meaning));
+  // A meme sounds with a meme sound (2/12/2026, the user); a plain effect only when the library has no meme sound of it.
+  const of = (meaning: SoundMeaning) => {
+    const all = library.filter((s) => s.meanings.includes(meaning));
+    const memeOnes = all.filter((s) => s.meme);
+    return memeOnes.length > 0 ? memeOnes : all;
+  };
   for (const meme of memes) {
     const fits = [meaningOfMeme(meme.tags), "gag", "pop"] as const;
     let sound: LibrarySound | undefined;

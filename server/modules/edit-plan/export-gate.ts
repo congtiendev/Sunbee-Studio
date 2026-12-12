@@ -56,6 +56,8 @@ export function readyNote(plan: PlanPart, range: { fromScene: number; toScene: n
   const unvoiced = plan.scenes.filter((s) => s.unvoiced && s.sceneIndex >= range.fromScene && s.sceneIndex <= range.toScene).map((s) => s.sceneIndex);
   const notes: string[] = [];
   if (skipped.length > 0) notes.push(`Chỉ xuất cảnh ${range.fromScene}–${range.toScene}; bỏ qua cảnh ${span(skipped)}: ${exportBlockers(plan).join(" ")}`);
+  // A code video's film stops at the first scene it hasn't made (`buildCodePlan`): say where, and why.
+  for (const w of plan.warnings) if (w.code === "notRendered" && w.sceneIndex !== undefined) notes.push(`Dừng trước cảnh ${w.sceneIndex}: ${w.detail ?? "chưa có phim"} — bấm Làm phim ở bước Phim rồi xuất lại.`);
   if (unvoiced.length > 0) notes.push(`Cảnh ${span(unvoiced)} chưa có giọng đọc: thời lượng theo ước tính, chưa có lời — lồng tiếng xong thì xuất lại.`);
   return notes.join(" ");
 }

@@ -2,7 +2,8 @@ import { useTranslations } from "@/i18n";
 import { formatClock } from "@/pages/main/studio/steps/script/format-clock";
 import { cn } from "@/utils";
 import {
-  THREADS_TIMING,
+  timingFor,
+  type ThreadsEditStyle,
   partsOfCard,
   type CardTime,
   type ThreadsVideoCard,
@@ -68,7 +69,16 @@ export function EditTimeline({
   onSound,
   onVoice,
   voiceName,
+  editStyle,
+  assembly,
 }: {
+  /**
+   * The build is laying the video out (2/12/2026): only the first `cards` cards and `voices` voice parts are on their
+   * tracks yet, the rest show as empty slots where they will land (the build's cursors drop them there).
+   */
+  assembly?: { cards: number; voices: number } | null;
+  /** The video's edit style (its rhythm: "fast" has no breath between cards). */
+  editStyle?: ThreadsEditStyle;
   items: readonly CardTime[];
   cards: readonly ThreadsVideoCard[];
   memes: readonly PreviewMeme[];
@@ -230,7 +240,7 @@ export function EditTimeline({
     let cursor = items[0]?.start ?? 0;
     for (const it of order) {
       predicted.set(it.id, cursor);
-      cursor += it.end - it.start + THREADS_TIMING.gap;
+      cursor += it.end - it.start + timingFor(editStyle).gap;
     }
   }
   /** Everything of one card (its picture, meme, voice, sounds) moves together: with the pointer, or aside. */
@@ -391,6 +401,7 @@ export function EditTimeline({
               type="button"
               key={`m${i}`}
               data-clip
+              data-meme-clip
               title={`${m.name} — ${t("changeMeme")}`}
               // A click opens the meme's picker; a drag carries it to the card it is dropped on.
               onPointerDown={(e) => {
@@ -432,9 +443,11 @@ export function EditTimeline({
               }}
             >
               {m.video ? (
-                <video
-                  src={m.url}
-                  muted
+                // A still, not the clip: every <video> here held one of the browser's 6 connections to the server, and
+                // with 8 memes the backdrop clip never loaded — the phone played black (2/12/2026).
+                <img
+                  src={`${m.url}/poster`}
+                  alt=""
                   className="h-[22px] w-[22px] shrink-0 rounded-sm object-contain"
                 />
               ) : (
@@ -453,12 +466,29 @@ export function EditTimeline({
             const card = cardOf.get(it.id);
             if (!card) return null;
             const on = it.id === selectedId;
+            // Not laid yet: the empty slot it will be dropped into.
+            if (assembly && i >= assembly.cards)
+              return (
+                <span
+                  key={it.id}
+                  data-card-slot={i}
+                  data-card-id={it.id}
+                  data-src={`/api/files/${card.fileId}`}
+                  className="absolute rounded-[3px] border border-dashed"
+                  style={{
+                    ...clipBox("card", it.start, it.end - it.start),
+                    borderColor: `${COLOR.card}66`,
+                  }}
+                />
+              );
             return (
               <button
                 key={it.id}
                 type="button"
                 data-clip
                 data-live="card-clip"
+                data-card-slot={i}
+                data-card-id={it.id}
                 title={`${i + 1}. @${card.username} — ${t("moveCard")}`}
                 // A click opens the card; a drag moves it before or after the card it is dropped on (its meme and
                 // sound go with it: they belong to its words).
@@ -543,24 +573,39 @@ export function EditTimeline({
             );
           })}
 
-          {/* A1: the voice, one clip per part read */}
-          {items.flatMap((it) => {
+          {/* A1: the voice, one clip per part read (numbered in play order, as the build reads them) */}
+          {items.flatMap((it, i) => {
             const card = cardOf.get(it.id);
             if (!card) return [];
             const parts = partsOfCard(card);
+            const before = items
+              .slice(0, i)
+              .reduce((n, o) => n + o.partStarts.length, 0);
             return it.partStarts.map((at, k) => {
               const end =
                 k < it.partStarts.length - 1
-                  ? it.partStarts[k + 1]! - THREADS_TIMING.partGap
-                  : it.end - tailOf(card);
+                  ? it.partStarts[k + 1]! - timingFor(editStyle).partGap
+                  : it.end - tailOf(card, editStyle);
               const box = clipBox("voice", at, Math.max(0.2, end - at));
               const bars = Math.max(3, Math.floor(box.width / 4));
               const who = voiceName?.(it.id, k);
+              const slot = before + k;
+              // Not read yet: the empty slot its voice will be dropped into.
+              if (assembly && slot >= assembly.voices)
+                return (
+                  <span
+                    key={`${it.id}-${k}`}
+                    data-voice-slot={slot}
+                    className="absolute rounded-[3px] border border-dashed"
+                    style={{ ...box, borderColor: `${COLOR.voice}66` }}
+                  />
+                );
               return (
                 <button
                   type="button"
                   key={`${it.id}-${k}`}
                   data-clip
+                  data-voice-slot={slot}
                   title={`${who ? `${who} — ` : ""}${t("changeVoice")}
 ${parts[k] ?? ""}`}
                   onClick={() => onVoice?.(it.id, k)}
@@ -612,6 +657,7 @@ ${parts[k] ?? ""}`}
                 type="button"
                 key={`ms${i}`}
                 data-clip
+                data-sound-clip
                 title={`${m.name} — ${t("changeSound")}`}
                 onClick={() => onSound?.(m.cardId)}
                 className="absolute cursor-pointer truncate rounded-[2px] px-1 text-start text-[9px] leading-[22px] text-white outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white"
@@ -630,6 +676,7 @@ ${parts[k] ?? ""}`}
               type="button"
               key={`c${i}`}
               data-clip
+              data-sound-clip
               title={`${cue.name} — ${t("changeSound")}`}
               onClick={() => onSound?.(cue.cardId)}
               className="absolute cursor-pointer truncate rounded-[2px] px-1 text-start text-[9px] leading-[22px] text-white outline-none hover:brightness-125 focus-visible:ring-2 focus-visible:ring-white"

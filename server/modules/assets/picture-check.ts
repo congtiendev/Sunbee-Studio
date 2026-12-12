@@ -35,7 +35,8 @@ import {
 } from "./picture-checks-repo.js";
 import { beginLiveCheck, type LiveCheck } from "./picture-check-live.js";
 import { checkLooksTask, checkPicturesTask, type PictureToCheck } from "./tasks/check-pictures.js";
-import { pickedThumbnails } from "./thumbnails.js";
+import { pickedThumbnails, thumbnailKey, type PickedThumbnail } from "./thumbnails.js";
+import { readingsOf, thumbnailRows, thumbRowPickKey, type ThumbLayer } from "./thumbnail-check.js";
 
 /**
  * Every picked picture compared with what it was meant to show (V4 24/11/2026, user: "cảnh 1-5 rất phi logic mà bạn vẫn
@@ -173,12 +174,24 @@ const labelOf = (p: Picked) => {
   return `Cảnh ${p.scene.index}${p.asset.shot !== undefined ? ` · shot ${p.asset.shot}` : ""} · ${layer}`;
 };
 
-/** The results of these pictures that still hold (same pick, same words). */
-function liveRows(rows: PictureCheckRow[], pictures: Picked[]): Map<string, PictureCheckRow[]> {
+/**
+ * The results of these pictures that still hold (same pick, same words) — and of their shots' scene thumbnails: a
+ * layer's measure on its thumbnail (`thumb`) holds while both picks do, a thumbnail's own check (`thumbnail`) while it does.
+ */
+function liveRows(rows: PictureCheckRow[], pictures: Picked[], thumbnails: PickedThumbnail[] = []): Map<string, PictureCheckRow[]> {
   const keyOf = new Map(pictures.map((p) => [p.asset.id, p.pickKey]));
+  const thumbUrlOf = new Map(thumbnails.map((t) => [thumbnailKey(t.sceneIndex, t.shotOrder), t.url]));
+  const measuredKeyOf = new Map(
+    pictures.flatMap((p) => {
+      const url = p.asset.shot !== undefined ? thumbUrlOf.get(thumbnailKey(p.scene.index, p.asset.shot)) : undefined;
+      return url ? [[p.asset.id, thumbRowPickKey(p.pickKey, url)] as const] : [];
+    }),
+  );
+  const thumbnailKeyOf = new Map(thumbnails.map((t) => [t.id, t.url]));
   const out = new Map<string, PictureCheckRow[]>();
   for (const r of rows) {
-    if (keyOf.get(r.assetId) !== r.pickKey) continue;
+    const expected = r.kind === "thumb" ? measuredKeyOf.get(r.assetId) : r.kind === "thumbnail" ? thumbnailKeyOf.get(r.assetId) : keyOf.get(r.assetId);
+    if (expected !== r.pickKey) continue;
     out.set(r.assetId, [...(out.get(r.assetId) ?? []), r]);
   }
   return out;
@@ -206,9 +219,10 @@ function summary(
   rows: PictureCheckRow[],
   characters: RecurringCharacter[],
   earlier: ReadonlyMap<string, number>,
+  thumbnails: PickedThumbnail[],
   calls?: number,
 ): PictureCheckResponse {
-  const live = liveRows(rows, pictures);
+  const live = liveRows(rows, pictures, thumbnails);
   const looks = new Map<string, PictureCheckLook>();
   const characterOf = new Map(characters.map((c) => [c.name, c]));
   for (const row of [...live.values()].flat()) {
@@ -234,7 +248,8 @@ function summary(
   let unchecked = 0;
   for (const p of pictures) {
     const mine = live.get(p.asset.id) ?? [];
-    if (!mine.some((r) => r.kind === "scene")) {
+    // (A layer the pixel measure found different from its scene thumbnail shows even before the AI has looked at it.)
+    if (!mine.some((r) => r.kind === "scene" || (r.kind === "thumb" && r.problems.length > 0))) {
       unchecked += 1;
       continue;
     }
@@ -252,27 +267,54 @@ function summary(
       problems,
       checkedAt: mine.map((r) => r.checkedAt).sort((a, b) => a.localeCompare(b)).at(-1)!,
       ...(() => {
-        const note = noteOf(mine.find((r) => r.kind === "scene"));
+        const note = noteOf(mine.find((r) => r.kind === "scene") ?? mine.find((r) => r.kind === "thumb"));
         return { ...(note.seen ? { seen: note.seen } : {}), ...(note.minor?.length ? { minor: note.minor } : {}) };
       })(),
       ...dropAdvice(p.asset, 1 + (earlier.get(p.asset.id) ?? 0)),
     });
   }
+  // The scene thumbnails found wrong themselves (a thing to read in the subtitle band, a hand off the frame's edge).
+  for (const t of thumbnails) {
+    const mine = (live.get(t.id) ?? []).filter((r) => r.kind === "thumbnail");
+    const problems = [...new Set(mine.flatMap((r) => r.problems))];
+    if (problems.length === 0) continue;
+    items.push({
+      assetId: t.id,
+      sceneIndex: t.sceneIndex,
+      shotOrder: t.shotOrder,
+      description: `Ảnh cảnh mẫu — cảnh ${t.sceneIndex} · shot ${t.shotOrder}`,
+      imageUrl: t.previewUrl,
+      problems,
+      checkedAt: mine.map((r) => r.checkedAt).sort((a, b) => a.localeCompare(b)).at(-1)!,
+      thumbnail: true,
+    });
+  }
+  items.sort((a, b) => a.sceneIndex - b.sceneIndex || (a.shotOrder ?? 0) - (b.shotOrder ?? 0));
   return { items, okCount, unchecked, looks: [...looks.values()], ...(calls !== undefined ? { calls } : {}) };
 }
 
 function scenesIn(caller: Caller, videoId: string, range: { fromScene?: number; toScene?: number }) {
-  const { version } = loadPlanSetup(caller, videoId);
+  const { version, canvas } = loadPlanSetup(caller, videoId);
   const scenes = version.scenes.filter(
     (s) => (range.fromScene === undefined || s.index >= range.fromScene) && (range.toScene === undefined || s.index <= range.toScene),
   );
-  return { version, scenes };
+  return { version, scenes, canvas };
 }
+
+/** The scene thumbnails of these scenes picked now (and still holding). */
+const thumbnailsIn = (caller: Caller, videoId: string, scenes: ScriptScene[]) =>
+  [...pickedThumbnails(caller, new Map(listSceneResources(videoId).map((r) => [r.assetId, r])), scenes).values()];
 
 /** The stored results for the pictures picked now — no AI call. */
 export function storedPictureChecks(caller: Caller, videoId: string, range: { fromScene?: number; toScene?: number } = {}): PictureCheckResponse {
   const { version, scenes } = scenesIn(caller, videoId, range);
-  return summary(pickedPictures(caller, videoId, scenes), listPictureChecks(videoId), version.characterRoster ?? [], earlierPicksOf(videoId));
+  return summary(
+    pickedPictures(caller, videoId, scenes),
+    listPictureChecks(videoId),
+    version.characterRoster ?? [],
+    earlierPicksOf(videoId),
+    thumbnailsIn(caller, videoId, scenes),
+  );
 }
 
 /** Runs `fn` over the items, `limit` at a time. */
@@ -308,7 +350,7 @@ async function checkWith(
   live: LiveCheck,
   report?: (label: string) => void,
 ): Promise<PictureCheckResponse> {
-  const { version, scenes } = scenesIn(caller, videoId, range);
+  const { version, scenes, canvas } = scenesIn(caller, videoId, range);
   const ctx = taskContextFor(caller.id);
   const provider = firstAvailableProvider(ctx, "claude");
   if (!provider) throw new Error("Cần thiết lập API key (Anthropic hoặc OpenAI) để AI kiểm ảnh.");
@@ -338,7 +380,7 @@ async function checkWith(
   };
   let calls = 0;
   // The scene thumbnails of the shots (28/11/2026): each scene's pictures are compared with them too.
-  const thumbnails = [...pickedThumbnails(caller, new Map(listSceneResources(videoId).map((r) => [r.assetId, r])), scenes).values()];
+  const thumbnails = thumbnailsIn(caller, videoId, scenes);
   const thumbnailsOfScene = (index: number) => thumbnails.filter((t) => t.sceneIndex === index);
 
   // 1. Each scene: its pictures against their words, the roster and the story.
@@ -433,6 +475,27 @@ async function checkWith(
     report?.(`Kiểm ảnh với mô tả: cảnh ${done}/${toCheck.length}`);
   });
 
+  // 1b. Each shot with a scene thumbnail (2/12/2026): the thumbnail read like a drawing (AI, once per thumbnail), its own
+  // geometry checked (a thing to read in the subtitle band, a hand off the frame's edge), and every picked layer of the
+  // shot measured on it by its pixels — the builder's own measure, so a layer it could not lay from the thumbnail is
+  // found here, on that picture, before a build. Not the approved scenes', nor a line the user marked.
+  const thumbsInScope = thumbnails.filter((t) => !approved.has(t.sceneIndex) && !marks.has(`check|${t.id}|${t.previewUrl}`));
+  if (thumbsInScope.length > 0) {
+    report?.(`Đọc ảnh cảnh mẫu (${thumbsInScope.length})`);
+    const { readings, asked } = await readingsOf(caller, scenes, thumbsInScope, { provider }, report);
+    calls += asked;
+    const layers: ThumbLayer[] = pictures.map((p) => ({
+      scene: p.scene,
+      asset: p.asset,
+      pickKey: p.pickKey,
+      fileId: p.fileId,
+      path: p.path,
+      // The grid the builder cuts the picture by (`thumbnail-locate.ts` gridOf): its words, else the one seen in it.
+      grid: isSpriteSheet(p.asset.description) ? gridFromDescription(p.asset.description) : seenSheetOf(p),
+    }));
+    savePictureChecks(await thumbnailRows(caller, videoId, version, canvas, thumbsInScope, readings, layers, report));
+  }
+
   // 2. Each character: ALL of their pictures in the video side by side, whatever range the scene check had (a look
   // compared within scenes 1–5 only is another comparison, and its rows would overwrite the whole video's).
   const ownerOf = handOwners(everyPicture, version.characterRoster ?? []);
@@ -500,7 +563,7 @@ async function checkWith(
   live.references();
   const characters = await lockReferencePictures(caller, videoId, version.id, everyPicture);
   logger.info("picture check", { videoId, pictures: pictures.length, calls });
-  return summary(pictures, listPictureChecks(videoId), characters, earlierPicksOf(videoId), calls);
+  return summary(pictures, listPictureChecks(videoId), characters, earlierPicksOf(videoId), thumbsInScope, calls);
 }
 
 /**

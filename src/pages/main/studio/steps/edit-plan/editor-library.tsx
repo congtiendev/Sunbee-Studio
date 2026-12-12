@@ -82,6 +82,9 @@ export default function EditorLibrary({
     }
     const el = new Audio(apiClient.assets.systemSounds.audioUrl(id));
     el.onended = () => setPlayingId("");
+    el.onpause = () => {
+      if (audio.current === el) setPlayingId("");
+    };
     audio.current = el;
     setPlayingId(id);
     void el.play();

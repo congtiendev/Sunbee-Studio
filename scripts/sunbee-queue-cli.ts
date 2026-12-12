@@ -3,7 +3,7 @@
 //
 //   npx tsx scripts/sunbee-queue-cli.ts status
 //   npx tsx scripts/sunbee-queue-cli.ts wait [--max-minutes 360]   → costs no model tokens: returns (printing the counts) as soon as a request is waiting
-//   npx tsx scripts/sunbee-queue-cli.ts next [--wait 50] [--model opus|sonnet]      → writes data/scratch/queue/task-<id>.md (+ img-<id>-N.jpg), prints the paths
+//   npx tsx scripts/sunbee-queue-cli.ts next [--wait 50] [--model opus|sonnet] [--kinds speech_text,meme_picks]      → writes data/scratch/queue/task-<id>.md (+ img-<id>-N.jpg), prints the paths
 //   npx tsx scripts/sunbee-queue-cli.ts submit <id> <file> [--model claude-opus-5-5]
 //   npx tsx scripts/sunbee-queue-cli.ts fail <id> <reason>
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -56,7 +56,12 @@ if (command === "wait") {
 } else if (command === "status") {
   console.log((await call("sunbee_ai_queue_status", {})).content[0]?.text);
 } else if (command === "next") {
-  const result = await call("sunbee_ai_next_task", { wait_seconds: Number(flag("--wait") ?? 50), model: flag("--model") ?? "any" });
+  const kinds = flag("--kinds")?.split(",").map((k) => k.trim()).filter(Boolean);
+  const result = await call("sunbee_ai_next_task", {
+    wait_seconds: Number(flag("--wait") ?? 50),
+    model: flag("--model") ?? "any",
+    ...(kinds?.length ? { kinds } : {}),
+  });
   const id = /#([0-9a-f-]{36})/.exec(result.content[0]?.text ?? "")?.[1];
   if (!id) {
     console.log(result.content[0]?.text ?? "Hàng đợi trống.");

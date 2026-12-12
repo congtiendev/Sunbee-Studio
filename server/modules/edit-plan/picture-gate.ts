@@ -48,7 +48,15 @@ export function pictureGatedRange(
   videoId: string,
   asked: { fromScene?: number; toScene?: number },
 ): { range: { fromScene: number; toScene: number }; nextScene: number | null } {
-  const { version } = loadPlanSetup(caller, videoId);
+  const { version, video } = loadPlanSetup(caller, videoId);
+  if (video.videoFormat === "code") {
+    // A code video has no pictures to pick: its film is its pictures, and its builder stops at the first scene the film
+    // hasn't made (`buildCodePlan`, warning `notRendered`).
+    const indexes = version.scenes.map((s) => s.index);
+    const first = Math.min(...indexes);
+    const last = Math.max(...indexes);
+    return { range: { fromScene: Math.max(first, asked.fromScene ?? first), toScene: Math.min(last, asked.toScene ?? last) }, nextScene: null };
+  }
   const picked = new Set(
     listSceneResources(videoId).map((pick) => pick.assetId),
   );

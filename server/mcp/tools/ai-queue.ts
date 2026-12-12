@@ -104,14 +104,18 @@ export function registerAiQueueTools(server: McpServer) {
           .enum(["any", "opus", "sonnet"])
           .default("any")
           .describe("Take only requests Sunbee set to this model tier: opus = the strongest (script, scenes, edit plan), sonnet = everything else; any = the oldest request"),
+        kinds: z
+          .array(z.string())
+          .optional()
+          .describe("Take only requests of these kinds (their JSON schema names, e.g. speech_text, meme_picks); omitted = any kind"),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    async ({ wait_seconds, model }, ctx) => {
+    async ({ wait_seconds, model, kinds }, ctx) => {
       const user = requireMcpUser(ctx);
       const until = Date.now() + (wait_seconds ?? 20) * 1000;
       for (;;) {
-        const row = claimNext(user.id, model && model !== "any" ? (model as ModelTier) : undefined);
+        const row = claimNext(user.id, model && model !== "any" ? (model as ModelTier) : undefined, kinds);
         if (row) return { content: describeTask(row) };
         if (Date.now() >= until) break;
         await sleep(1000);
@@ -205,9 +209,9 @@ export function registerAiQueueTools(server: McpServer) {
     "sunbee_read_skill",
     {
       title: "Read Sunbee Skill File",
-      description: "Read one file of a Sunbee skill whole (default rules.md, the short rulebook; SKILL.md is its index, notes.md the history), e.g. skill 'capcut-editing', file 'text.md'.",
+      description: "Read one file of a Sunbee skill whole (default rules.md, the short rulebook; SKILL.md is its index, notes.md the history), e.g. skill 'video-craft' (shared editing rules), 'audio-mix' (sound and voice), 'capcut-editing' (image videos only; file 'text.md' for its detail on words).",
       inputSchema: {
-        skill: z.string().min(1).describe("Skill folder name, e.g. capcut-editing, shot-design, image-assets"),
+        skill: z.string().min(1).describe("Skill folder name, e.g. video-craft, audio-mix, capcut-editing, shot-design, image-assets"),
         file: z.string().default("rules.md").describe("File inside the skill folder"),
       },
       annotations: { readOnlyHint: true, idempotentHint: true },

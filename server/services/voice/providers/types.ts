@@ -10,6 +10,8 @@ export interface VoiceSynthesisRequest {
   language?: string;
   /** The line's mood: how lively the engine reads (`MOOD_TEMPERATURE`). Absent = the engine's default. */
   mood?: VoiceMood;
+  /** Sampling temperature over the mood's (a voice-over tone that should vary more, `voice-tones.ts`). */
+  temperature?: number;
   /** Cues to place in the words (already within the budget, `cuesWithinBudget`); see `voiceText`. */
   cues?: readonly PlannedVoiceCue[];
 }

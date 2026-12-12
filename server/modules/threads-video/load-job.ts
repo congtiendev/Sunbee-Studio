@@ -11,7 +11,12 @@ import {
 } from "../../services/ai/task.js";
 import { logger } from "../../services/logger.js";
 import { ThreadsBusyError, connectionOf } from "./browser.js";
-import { loadFeed, loadTopic, type TopicSource } from "./crawl.js";
+import {
+  emptyCrawlStats,
+  loadFeed,
+  loadTopic,
+  type TopicSource,
+} from "./crawl.js";
 import type { PagePost } from "./extract.js";
 import { classifyPostsTask } from "./tasks/classify.js";
 import { registerBusyCounter } from "../../services/busy.js";
@@ -26,8 +31,12 @@ import {
   touchTopicCrawled,
   dropPostsUnderBar,
   postsWithDoubtfulCounts,
+  refileByTag,
+  dropEmptyTopics,
+  tagKey,
 } from "./repo.js";
 import { refreshPost } from "./refresh.js";
+import { rateVideosLater } from "./video-rating.js";
 
 /**
  * "Load more posts": reads new viral posts from Threads in the background and files them under their topics. A run is
@@ -164,12 +173,17 @@ async function runTopic(
   topicId: string,
   want: number,
   report: (patch: Partial<ThreadsLoadStatus>) => void,
+  minLikes?: number,
 ): Promise<ThreadsLoadResult> {
   const topic = getTopic(userId, topicId);
   if (!topic) throw new Error("Không tìm thấy chủ đề.");
   const sources = sourcesOf(topic);
+  const names = new Set(
+    [topic.name, ...topic.tags].map(tagKey).filter(Boolean),
+  );
   if (sources.length === 0)
     throw new Error("Chủ đề này chưa có hashtag hay từ khoá để đọc.");
+  const stats = emptyCrawlStats();
   const out = await loadTopic(
     userId,
     sources,
@@ -179,23 +193,44 @@ async function runTopic(
       report({
         step: `Đang đọc ${source.kind === "tag" ? "#" : ""}${source.value} của "${topic.name}" (${n}/${total})…`,
       }),
+    {
+      minLikes,
+      // Only the posts Threads files under this topic's own tag (1/12/2026, the user: "loading a category takes only
+      // the posts tagged with it, then filters"): a search also shows posts of other tags, or none.
+      accept: (post) => names.has(tagKey(post.topicTag ?? "")),
+      stats,
+    },
   );
   let postsAdded = 0;
   for (const { posts, source } of out)
     postsAdded += savePosts(userId, topic.id, source, posts);
   touchTopicCrawled(userId, topic.id);
-  return { fromSearchPage: 0, postsAdded, topicsAdded: 0, unsorted: 0 };
+  return {
+    fromSearchPage: 0,
+    postsAdded,
+    topicsAdded: 0,
+    unsorted: 0,
+    crawl: { ...stats, wanted: want },
+  };
 }
 
 async function runFeed(
   userId: string,
   want: number,
   report: (patch: Partial<ThreadsLoadStatus>) => void,
+  minLikes?: number,
 ): Promise<ThreadsLoadResult> {
   report({ step: "Đang đọc bảng tin Threads…" });
-  const { posts, trending } = await loadFeed(userId, knownCodes(userId), want);
+  const stats = emptyCrawlStats();
+  const { posts, trending } = await loadFeed(userId, knownCodes(userId), want, {
+    minLikes,
+    stats,
+  });
   report({ step: "Đang chia chủ đề…" });
-  return await keepFeed(userId, posts, trending);
+  return {
+    ...(await keepFeed(userId, posts, trending)),
+    crawl: { ...stats, wanted: want },
+  };
 }
 
 export interface StartLoadOptions {
@@ -205,12 +240,19 @@ export interface StartLoadOptions {
   want?: number;
   /** Started by the timer: after the feed, the hottest topics that have few posts are read too. */
   scheduled?: { maxTopics: number };
+  /** Only posts with at least this many hearts are taken (the list's "tối thiểu" choice; never under the bar). */
+  minLikes?: number;
 }
 
 /** Starts a run and returns at once; the page follows it with `loadStatus`. */
 export function startLoad(
   userId: string,
-  { topicId, want = THREADS_LOAD_STEP, scheduled }: StartLoadOptions = {},
+  {
+    topicId,
+    want = THREADS_LOAD_STEP,
+    scheduled,
+    minLikes,
+  }: StartLoadOptions = {},
 ): ThreadsLoadStatus {
   if (jobs.get(userId)?.running)
     throw new ThreadsBusyError("Đang tải bài, đợi xong rồi bấm lại.");
@@ -241,9 +283,9 @@ export function startLoad(
       dropPostsUnderBar(userId);
       let result: ThreadsLoadResult;
       if (topicId) {
-        result = await runTopic(userId, topicId, want, report);
+        result = await runTopic(userId, topicId, want, report, minLikes);
       } else {
-        result = await runFeed(userId, want, report);
+        result = await runFeed(userId, want, report, minLikes);
         if (scheduled) {
           // The hottest topics the app found that still have few posts get their first batch now.
           const thin = listTopics(userId)
@@ -279,7 +321,14 @@ export function startLoad(
           }),
         );
       }
-      if (doubtful.length > 0) dropPostsUnderBar(userId);
+      // Posts under the bar of hearts or that can't become a video leave once the run is in.
+      dropPostsUnderBar(userId);
+      // Posts kept under a topic that isn't their own tag move to it.
+      refileByTag(userId);
+      // A topic left with no post goes.
+      dropEmptyTopics(userId);
+      // Posts with comments read and no AI rating yet are rated as videos (tier 2), in the background.
+      rateVideosLater(userId);
       report({
         running: false,
         step: undefined,

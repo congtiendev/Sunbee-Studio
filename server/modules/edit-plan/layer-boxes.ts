@@ -10,34 +10,20 @@ import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../service
 import { logger } from "../../services/logger.js";
 import { editSkillRules } from "../script/edit-skill-rules.js";
 import { boxOf } from "../script/schema.js";
-import { gridFromDescription, isSpriteSheet, sheetGridInImage, type SpriteGrid } from "./sprites.js";
+import { isSpriteSheet } from "./sprites.js";
 import { placeLayersTask, type LayerShotInput } from "./tasks/place-layers.js";
 import { composeShotTask, type ComposeRelation, type ComposeShotDef } from "./tasks/compose-shot.js";
-import { runImageTool } from "../image-tools/eraser.js";
+import { againstBox, coverOf, gridOf, LOCATE_MAX_SHIFT, LOCATE_MIN_SCORE, LOCATE_AGREED_SCORE, ThumbnailLocator, type PickedPicture } from "./thumbnail-locate.js";
 
 type Caller = { id: string; role: string };
 type Scene = ScriptAnalysisRecord["scenes"][number];
 
-/** A picked picture on disk (`fileId` names it: a new pick is a new layout). */
-export interface PickedPicture {
-  fileId: string;
-  path: string;
-  /** Its size, to read a sprite sheet's grid off the picture when its words call it a single one. */
-  width?: number;
-  height?: number;
-}
-
-/** The grid of a picture's frames: from its words, else (a cutout) the one seen in it (`sheetGridInImage`). */
-async function gridOf(picture: PickedPicture, asset: RequiredAsset): Promise<SpriteGrid | null> {
-  if (isSpriteSheet(asset.description)) return gridFromDescription(asset.description);
-  if (asset.layer !== "cutout" || !picture.width || !picture.height) return null;
-  return sheetGridInImage(picture.path, picture.width, picture.height).catch(() => null);
-}
+export type { PickedPicture } from "./thumbnail-locate.js";
 
 /** The version the layouts of `editPlan.placeLayers` were cached under (read only now; don't change). */
 const BOXES_VERSION = 8;
 /** Bump when what's cached per shot by `editPlan.composeShot` changes. */
-const COMPOSE_VERSION = 1;
+const COMPOSE_VERSION = 2;
 /** How many layout calls (each a few scenes) run at the same time. */
 const PLACE_PARALLEL = 4;
 /** Scenes placed per AI call: enough to see the shots around each one, small enough to answer well. */
@@ -59,18 +45,22 @@ const SHOT_THUMB_PX = 768;
 
 export type ThumbnailFacing = "left" | "right" | "camera";
 
-/** Where each layer was found in its shot's scene thumbnail by its pixels (`locate`), per thumbnail + picture + box. */
-const locatedFile = () => join(dataDir(), "cache", "layer-boxes", "located.json");
-/** A pixel match this good is where the layer is (correlation of its outline's grey; a wrong place scores ~0.2–0.4). */
-const LOCATE_MIN_SCORE = 0.55;
-/** A match moved further than this from the AI's box (share of the frame) is another thing that looks alike: not taken. */
-const LOCATE_MAX_SHIFT = 0.15;
+// The pixel measure on the scene thumbnail (`locate`, its thresholds, the way it is asked and its cache) is shared with
+// step 2's picture check: `thumbnail-locate.ts`.
 
-interface Located {
-  found: boolean;
-  score?: number;
-  flipped?: boolean;
-  box?: [number, number, number, number];
+/**
+ * A layer measured on its shot's scene thumbnail by its pixels — the drawing as an engineer reads it: where its first
+ * frame's drawing is (shares of the FRAME: the thumbnail laid over the frame the way a background is, by cover), and
+ * whether it is drawn mirrored there. The builder lays the layer exactly by this (`shot-layout/drawing.ts`).
+ */
+export interface DrawingMeasure {
+  /** The first frame's drawn box in the thumbnail, as shares of the frame (may run past 0–1). */
+  box: AssetBox;
+  flipped: boolean;
+  /** The frame of the sheet whose drawing matched (0 for a single picture). */
+  frame: number;
+  /** The pixel match's correlation (0–1). */
+  score: number;
 }
 
 /** A surface of the backdrop a layer was put on, as the AI read it off the picture (shares of the frame's height). */
@@ -155,7 +145,10 @@ async function shotThumbnailImage(picture: PickedPicture): Promise<string | null
 /** A small PNG of a picture (a sprite sheet: its first cell) for the task to look at, cached; with its aspect. */
 async function thumbnailOf(picture: PickedPicture, asset: RequiredAsset): Promise<{ dataUrl: string; aspect: number } | null> {
   const grid = await gridOf(picture, asset);
-  const out = join(dataDir(), "cache", "layer-boxes", "thumbs", `${picture.fileId}_${grid ? `${grid.cols}x${grid.rows}` : "1"}.png`);
+  // Named by the file it is made from as well (2/12/2026: a copy of the picture made by the build under the same file id
+  // — the old desk-strip removal — was read back by later builds as the picture itself).
+  const from = createHash("sha1").update(picture.path).digest("hex").slice(0, 10);
+  const out = join(dataDir(), "cache", "layer-boxes", "thumbs", `${picture.fileId}_${from}_${grid ? `${grid.cols}x${grid.rows}` : "1"}.png`);
   if (!existsSync(out)) {
     await mkdir(dirname(out), { recursive: true });
     const crop = grid ? `crop=iw/${grid.cols}:ih/${grid.rows}:0:0,` : "";
@@ -215,6 +208,10 @@ export async function layerBoxesFor(
   fromThumbnail: Set<string>;
   /** Layers whose picture matches its thumbnail MIRRORED (found by pixels): the builder flips them. */
   mirrored: Set<string>;
+  /** Per shot layer ("scene/order/assetId"): measured on the shot's scene thumbnail by its pixels — the exact target. */
+  measured: Map<string, DrawingMeasure>;
+  /** Per shot layer ("scene/order/assetId"): a picture of a thumbnail shot that could NOT be measured on it, and why. */
+  unmeasured: Map<string, string>;
   /** A person's framing as the AI saw it in their picture (`composeShot` only). */
   framing: Map<string, "full" | "bust" | "closeup">;
   /** Per shot ("scene/order"), the layers that belong to another (`composeShot` only). */
@@ -230,7 +227,19 @@ export async function layerBoxesFor(
   const framing = new Map<string, "full" | "bust" | "closeup">();
   const relations = new Map<string, ComposedRelation[]>();
   const ruleRefs = new Map<string, string[]>();
-  const empty = (note: string) => ({ boxes, rests, facing, fromThumbnail, mirrored: new Set<string>(), framing, relations, ruleRefs, note });
+  const empty = (note: string) => ({
+    boxes,
+    rests,
+    facing,
+    fromThumbnail,
+    mirrored: new Set<string>(),
+    measured: new Map<string, DrawingMeasure>(),
+    unmeasured: new Map<string, string>(),
+    framing,
+    relations,
+    ruleRefs,
+    note,
+  });
   const laidOut = scenes.filter((s) => s.requiredAssets.some(isLayer));
   if (laidOut.length === 0) return empty("");
   const ctx = taskContextFor(caller.id);
@@ -384,7 +393,15 @@ export async function layerBoxesFor(
             if (!l) continue;
             const r = restOf.get(layer.id);
             entries[layer.id] = {
-              box: boxOf({ left: l.left, top: l.top, width: l.width, height: l.height }).box,
+              // As answered, past the frame's edges too (the answer check allows −1…1.5): a layer the scene thumbnail
+              // draws past an edge keeps that box (2/12/2026: `boxOf` clamped the three girls of s4/3 from 1.2 to 0.87
+              // high, and the fan of s5/3 from −6.7% to 0 at the top — both then laid smaller than the thumbnail).
+              box: ((b) => (shotThumbnail(shot.id) ? b : (boxOf(b).box ?? b)))({
+                left: Math.round(l.left * 1000) / 1000,
+                top: Math.round(l.top * 1000) / 1000,
+                width: Math.round(l.width * 1000) / 1000,
+                height: Math.round(l.height * 1000) / 1000,
+              }),
               ...(l.facing !== "none" ? { facing: l.facing } : {}),
               ...(l.framing !== "none" ? { framing: l.framing } : {}),
               ...(l.relation !== "none" && l.host ? { relation: l.relation, host: l.host } : {}),
@@ -482,59 +499,80 @@ export async function layerBoxesFor(
     failures.length ? ` AI dàn chưa được ${failed} cảnh (${failures[0]!.slice(0, 160)}) — các cảnh đó theo khung gợi ý của kế hoạch shot.` : ""
   }${seated.length ? ` Kéo về đúng mặt đặt: ${seated.join("; ")}.` : ""}`;
   // The AI's box of each picture of a thumbnail shot is made exact by finding the picture in the thumbnail by its
-  // pixels (OpenCV, `eraser.py locate`): its outline matched at sizes around the box, mirrored too. A person seated
-  // behind the backdrop's desk keeps the seating above (the desk edge of the real background wins).
+  // pixels (OpenCV, `eraser.py locate`): its outline matched at sizes around the box, mirrored too. The thumbnail is the
+  // drawing the shot is built to (2/12/2026, "ghép cảnh ảnh phải chính xác như ảnh mẫu"): a measured layer — seated
+  // behind a desk or not — goes exactly where it is drawn there; one that can't be measured is listed with the reason.
   const mirrored = new Set<string>();
-  const located = await readJson<Record<string, Located>>(locatedFile());
-  let measured = 0;
-  let locateFailed = false;
+  const measuredBoxes = new Map<string, DrawingMeasure>();
+  const unmeasured = new Map<string, string>();
+  const locator = await ThumbnailLocator.open();
   const matched: string[] = [];
+  const toolMissing = "không chạy được công cụ đo điểm ảnh (Python/OpenCV)";
+  const round = (v: number) => Math.round(v * 10000) / 10000;
   for (const scene of laidOut)
     for (const shot of shotsBy.get(scene.index)!) {
       const thumb = shotThumbnail(shot.id);
-      if (!thumb || locateFailed) continue;
+      if (!thumb) continue;
       for (const asset of shot.layerAssets) {
+        if (asset.text) continue;
+        const layerKey = `${shot.id}/${asset.id}`;
         const box = boxes.get(asset.id);
         const picture = pictures.get(asset.id);
-        if (asset.text || !box || !picture || seated.some((line) => line.startsWith(`${asset.id}:`))) continue;
-        const grid = await gridOf(picture, asset);
-        const key = hashOf([thumb.fileId, picture.fileId, grid, box]);
-        if (!(key in located)) {
-          try {
-            located[key] = await runImageTool<Located>({
-              cmd: "locate",
-              scene: thumb.path,
-              image: picture.path,
-              grid: grid ? [grid.cols, grid.rows] : [1, 1],
-              frame: 0,
-              box: [box.left, box.top, box.width, box.height],
-            });
-            measured += 1;
-          } catch (err) {
-            // No Python/OpenCV here: the AI's boxes stand.
-            locateFailed = true;
-            logger.warn("locate in scene thumbnail", { error: err instanceof Error ? err.message : String(err) });
-            break;
-          }
+        if (locator.failed) {
+          unmeasured.set(layerKey, toolMissing);
+          continue;
         }
-        const found = located[key]!;
-        if (!found.found || !found.box || (found.score ?? 0) < LOCATE_MIN_SCORE) continue;
-        const [left, top, width, height] = found.box;
-        const shift = Math.max(
-          Math.abs(left + width / 2 - (box.left + box.width / 2)),
-          Math.abs(top + height / 2 - (box.top + box.height / 2)),
-        );
-        if (shift > LOCATE_MAX_SHIFT) continue;
-        const round = (v: number) => Math.round(v * 1000) / 1000;
-        boxes.set(asset.id, { left: round(left), top: round(top), width: round(width), height: round(height) });
+        if (!picture) {
+          unmeasured.set(layerKey, "lớp chưa có ảnh");
+          continue;
+        }
+        if (!box) {
+          unmeasured.set(layerKey, "AI dàn khung chưa trả lời cho lớp này (không có chỗ để tìm)");
+          continue;
+        }
+        const grid = await gridOf(picture, asset);
+        // The thumbnail's size (read once, cached with the measurements): the AI's box goes in its shares.
+        const size = await locator.sizeOf(thumb);
+        if (size === null) {
+          unmeasured.set(layerKey, toolMissing);
+          continue;
+        }
+        const search = coverOf(canvas, size).toThumb(box);
+        // No Python/OpenCV here: the AI's boxes stand (reported per layer).
+        const found = await locator.locate(thumb, picture, grid, search);
+        if (!found) {
+          unmeasured.set(layerKey, toolMissing);
+          continue;
+        }
+        if (!found.found || !found.box) {
+          unmeasured.set(layerKey, "không tìm thấy hình này trong ảnh cảnh mẫu");
+          continue;
+        }
+        const [l, t, w, h] = found.box;
+        const at = coverOf(canvas, found.size ?? size).toFrame({ left: l, top: t, width: w, height: h });
+        const score = found.score ?? 0;
+        const { shift, sizeRatio, agreed } = againstBox(score, at, box);
+        if (score < LOCATE_MIN_SCORE && !agreed) {
+          unmeasured.set(
+            layerKey,
+            `hình trong ảnh cảnh mẫu khác ảnh lớp (khớp điểm ảnh ${score.toFixed(2)} < ${LOCATE_MIN_SCORE}${
+              score >= LOCATE_AGREED_SCORE ? `, và lệch khung AI dàn ${Math.round(shift * 100)}% / cỡ ×${sizeRatio.toFixed(2)}` : ""
+            })`,
+          );
+          continue;
+        }
+        if (shift > LOCATE_MAX_SHIFT) {
+          unmeasured.set(layerKey, `chỗ khớp nhất cách khung AI ${Math.round(shift * 100)}% khung hình — có thể là vật khác giống nó`);
+          continue;
+        }
+        const exact = { left: round(at.left), top: round(at.top), width: round(at.width), height: round(at.height) };
+        measuredBoxes.set(layerKey, { box: exact, flipped: found.flipped === true, frame: found.frame ?? 0, score: Math.round(score * 1000) / 1000 });
+        boxes.set(asset.id, exact);
         if (found.flipped) mirrored.add(asset.id);
         matched.push(asset.id);
       }
     }
-  if (measured > 0) {
-    await mkdir(dirname(locatedFile()), { recursive: true });
-    await writeFile(locatedFile(), JSON.stringify(located));
-  }
+  await locator.save();
   const thumbs = laidOut.flatMap((scene) => shotsBy.get(scene.index)!.filter((shot) => shotThumbnail(shot.id))).length;
   return {
     boxes,
@@ -542,6 +580,8 @@ export async function layerBoxesFor(
     facing,
     fromThumbnail,
     mirrored,
+    measured: measuredBoxes,
+    unmeasured,
     framing,
     relations,
     ruleRefs,

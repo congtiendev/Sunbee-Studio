@@ -1,7 +1,8 @@
+import type { FilmCriterionScore } from "./film-standard.js";
 import type { EditApplyReport } from "./edit-overrides.js";
 import type { EditRecipe } from "./edit-recipe.js";
 import type { Timeline } from "./timeline.js";
-import type { StyleTemplate } from "./types.js";
+import type { AssetBox, StyleTemplate } from "./types.js";
 
 /**
  * Something the edit plan couldn't do as the script asked — shown in step 3
@@ -21,7 +22,8 @@ export interface EditPlanDiagnostic {
   layerIds?: string[];
   atMs?: number;
   message: string;
-  owner: "builder" | "scene-prompt" | "image-prompt" | "asset" | "script";
+  /** `world` / `film`: a code video's painted world (step 2) / film plan (step 3). */
+  owner: "builder" | "scene-prompt" | "image-prompt" | "asset" | "script" | "world" | "film";
   autoFixed: boolean;
 }
 
@@ -43,6 +45,7 @@ export function fixStepOf(owner: EditPlanDiagnostic["owner"]): FixStep {
       return "shots";
     case "image-prompt":
     case "asset":
+    case "world":
       return "picture";
     default:
       return "edit";
@@ -50,7 +53,12 @@ export function fixStepOf(owner: EditPlanDiagnostic["owner"]): FixStep {
 }
 
 /** The order faults are shown in: upstream first (fixing a picture can make an edit fault go away, not the other way). */
-export const FIX_STEP_ORDER: readonly FixStep[] = ["script", "shots", "picture", "edit"];
+export const FIX_STEP_ORDER: readonly FixStep[] = [
+  "script",
+  "shots",
+  "picture",
+  "edit",
+];
 
 export interface EditPlanWarning {
   code:
@@ -63,7 +71,9 @@ export interface EditPlanWarning {
     /** A picture written as a single one came as a sprite sheet: cut into its frames by the grid seen in it. */
     | "spriteFromImage"
     | "realItemOpaque"
-    | "sfxMissing";
+    | "sfxMissing"
+    /** A code video: the film stops before this scene (not made yet, made from other words, or its take is gone). */
+    | "notRendered";
   sceneIndex?: number;
   shotOrder?: number;
   /** The asset's description, or a count / detail depending on `code`. */
@@ -120,6 +130,17 @@ export interface EditLayoutTrace {
   aiRules?: string[];
   /** Builder rules that changed it after its box was decided. */
   moves: string[];
+  /**
+   * Measured on the shot's scene thumbnail by its pixels (2/12/2026): its first frame's drawing there (shares of the frame),
+   * mirrored or not, and the match's score — the drawing the layer is laid to.
+   */
+  drawing?: { box: AssetBox; flipped: boolean; score: number };
+  /** Where that drawing ended in the build (shares of the frame), mirrored or not, and the largest edge gap to `drawing`. */
+  laid?: AssetBox;
+  laidFlipped?: boolean;
+  offBy?: number;
+  /** A picture of a thumbnail shot that could not be measured on it: why (laid by the AI's eye instead). */
+  notMeasured?: string;
 }
 
 /** One fix the AI proposes after looking at a build, waiting for the user's yes (the switch "AI tự sửa" is off). */
@@ -277,7 +298,11 @@ export interface EditReviewExportLive {
   totalSheets: number;
   sound?: { loudnessLufs?: number; silences: number };
   /** The AI calls, each over a few sheets. */
-  calls: { sheets: number[]; state: "waiting" | "working" | "done"; found: number }[];
+  calls: {
+    sheets: number[];
+    state: "waiting" | "working" | "done";
+    found: number;
+  }[];
   found: number;
   elapsedMs: number;
 }
@@ -292,6 +317,8 @@ export interface EditReviewExportResponse {
   found: number;
   loudnessLufs?: number;
   silences: { fromSec: number; toSec: number }[];
+  /** The "chuẩn phim" table (`shared/film-standard.ts`): the build's open faults and what the MP4 showed, per criterion. */
+  standard?: FilmCriterionScore[];
   /** The saved build is newer than the export: it may not be what was exported (the shots are matched by time). */
   planNewer: boolean;
   box: EditReviewIssuesResponse;
@@ -413,7 +440,13 @@ export interface FrameBox {
  */
 export type EditBuildEvent =
   | { seq: number; kind: "voice"; scene: number }
-  | { seq: number; kind: "scene"; scene: number; startMs: number; durationMs: number }
+  | {
+      seq: number;
+      kind: "scene";
+      scene: number;
+      startMs: number;
+      durationMs: number;
+    }
   | {
       seq: number;
       kind: "clip";
@@ -427,13 +460,31 @@ export type EditBuildEvent =
       /** A sprite frame: the part of the sheet's first cell it shows, in the cell's pixels (the box shows only that). */
       crop?: FrameBox;
     }
-  | { seq: number; kind: "audio"; role: "sfx" | "music" | "ambience"; name: string; startMs: number; durationMs: number }
-  | { seq: number; kind: "text"; text: string; startMs: number; durationMs: number; subtitle: boolean }
+  | {
+      seq: number;
+      kind: "audio";
+      role: "sfx" | "music" | "ambience";
+      name: string;
+      startMs: number;
+      durationMs: number;
+    }
+  | {
+      seq: number;
+      kind: "text";
+      text: string;
+      startMs: number;
+      durationMs: number;
+      subtitle: boolean;
+    }
   | { seq: number; kind: "review"; round: number }
   | { seq: number; kind: "done"; totalMs: number };
 
 /** An event before the store numbers it. */
-export type EditBuildEventInput = EditBuildEvent extends infer E ? (E extends { seq: number } ? Omit<E, "seq"> : never) : never;
+export type EditBuildEventInput = EditBuildEvent extends infer E
+  ? E extends { seq: number }
+    ? Omit<E, "seq">
+    : never
+  : never;
 
 /** POST /api/edit-plan/build: reads missing narration aloud (image videos), builds the whole video, saves it. */
 export interface EditPlanBuildRequest {
@@ -476,6 +527,34 @@ export interface CapcutExportResponse {
   note?: string;
   /** The MP4 CapCut exported (asked with `renderMp4`). */
   mp4?: { file: string; durationMs?: number };
+}
+
+/** "Xuất MP4" drawn by Sunbee's own renderer instead of CapCut (`POST /api/edit-plan/code-mp4`). */
+export interface CodeMp4ExportRequest {
+  videoId: string;
+  mp4Resolution?: Mp4Resolution;
+  /** Hand it over though the gate stopped it (`HANDOVER_BLOCKED`). */
+  force?: boolean;
+  fromScene?: number;
+  toScene?: number;
+}
+
+export interface CodeMp4ExportResponse {
+  /** Where the MP4 is (the project's videos folder). */
+  file: string;
+  /** Its name, as step 3's list of exports shows it ("V7_canh1-5_<video>_code.mp4"). */
+  name: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  encoder: "nvenc" | "x264";
+  /** Parts of the video: drawn now, or kept from an earlier render (unchanged shots). */
+  parts: { total: number; drawn: number; kept: number };
+  seconds: number;
+  /** What only CapCut draws and this MP4 leaves out (empty: nothing). */
+  capcutOnly: string[];
+  warnings: EditPlanWarning[];
+  note?: string;
 }
 
 /** What a recipe can pick from: CapCut built-ins (by catalog key) and the library's sound-effect categories. */

@@ -1,4 +1,9 @@
-import { SWARM_COLORS, SWARM_NAMES, seeded, type SwarmTuning } from "./swarm-motion.js";
+import {
+  SWARM_COLORS,
+  SWARM_NAMES,
+  seeded,
+  type SwarmTuning,
+} from "./swarm-motion.js";
 
 /**
  * "Bầy con trỏ dựng giả" — written for Sunbee from scratch, after watching how the swarm-cursors extension looks:
@@ -46,11 +51,39 @@ interface Point {
 }
 
 type Segment =
-  | { kind: "path"; start: number; end: number; points: Point[]; stepMs: number }
-  | { kind: "move"; start: number; end: number; from: Point; to: Point; ctrl: Point; shape: CursorShape }
-  | { kind: "drag"; start: number; end: number; from: Point; to: Point; shape: CursorShape }
+  | {
+      kind: "path";
+      start: number;
+      end: number;
+      points: Point[];
+      stepMs: number;
+    }
+  | {
+      kind: "move";
+      start: number;
+      end: number;
+      from: Point;
+      to: Point;
+      ctrl: Point;
+      shape: CursorShape;
+    }
+  | {
+      kind: "drag";
+      start: number;
+      end: number;
+      from: Point;
+      to: Point;
+      shape: CursorShape;
+    }
   | { kind: "hold"; start: number; end: number; at: Point; shape: CursorShape }
-  | { kind: "leave"; start: number; end: number; from: Point; to: Point; ctrl: Point };
+  | {
+      kind: "leave";
+      start: number;
+      end: number;
+      from: Point;
+      to: Point;
+      ctrl: Point;
+    };
 
 export interface BuildCursor {
   name: string;
@@ -96,22 +129,30 @@ export interface SwarmBuildPlan {
   elements: ElementTiming[];
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const clamp = (v: number, lo: number, hi: number) =>
+  Math.max(lo, Math.min(hi, v));
+const easeInOut = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const bezier = (a: Point, c: Point, b: Point, t: number): Point => ({
   x: (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,
   y: (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y,
 });
 /** Width of a typed line, near enough for a sans. */
-export const typedWidth = (text: string, fontPx: number) => text.length * fontPx * 0.56;
+export const typedWidth = (text: string, fontPx: number) =>
+  text.length * fontPx * 0.56;
 /** One "pixel" of the overlays: the look is tuned on a 1280-wide page. */
-export const overlayUnit = (canvas: { width: number; height: number }) => Math.max(canvas.width, canvas.height) / 1280;
+export const overlayUnit = (canvas: { width: number; height: number }) =>
+  Math.max(canvas.width, canvas.height) / 1280;
 /** The cursor's size (`swarmCursorLayout` units ×20) at this canvas size. */
-export const buildCursorPx = (canvas: { width: number; height: number }, tuning: SwarmTuning = {}) =>
-  overlayUnit(canvas) * 21 * (tuning.size ?? 1);
+export const buildCursorPx = (
+  canvas: { width: number; height: number },
+  tuning: SwarmTuning = {},
+) => overlayUnit(canvas) * 21 * (tuning.size ?? 1);
 
-const caretX = (e: BuildElement, chars: number) => e.x + Math.min(e.w, typedWidth((e.text ?? "").slice(0, chars), e.fontPx ?? 32));
+const caretX = (e: BuildElement, chars: number) =>
+  e.x +
+  Math.min(e.w, typedWidth((e.text ?? "").slice(0, chars), e.fontPx ?? 32));
 
 /**
  * The opening: cursors come in from the sides and circle the mark as two flocks on opposite sides of it, each cursor
@@ -209,9 +250,21 @@ export function planSwarmBuild(
   const introStart = 250;
   const introMs = introStart + 2200;
   const unit = overlayUnit(canvas);
-  const mark = { x: canvas.width / 2, y: canvas.height * 0.46, size: unit * 46 };
+  const mark = {
+    x: canvas.width / 2,
+    y: canvas.height * 0.46,
+    size: unit * 46,
+  };
   const stepMs = 40;
-  const flight = flockAround(canvas, opts.count, introMs - introStart, mark, rand, tuning, stepMs);
+  const flight = flockAround(
+    canvas,
+    opts.count,
+    introMs - introStart,
+    mark,
+    rand,
+    tuning,
+    stepMs,
+  );
   const names = seeded(`${opts.seed}|names`);
   const order = SWARM_NAMES.map((name) => ({ name, k: names() }))
     .sort((a, b) => a.k - b.k)
@@ -221,28 +274,50 @@ export function planSwarmBuild(
     color: SWARM_COLORS[i % SWARM_COLORS.length]!,
     sway: between(0, Math.PI * 2),
     segments: [
-      { kind: "hold", start: 0, end: introStart, at: points[0]!, shape: "arrow" },
+      {
+        kind: "hold",
+        start: 0,
+        end: introStart,
+        at: points[0]!,
+        shape: "arrow",
+      },
       { kind: "path", start: introStart, end: introMs, points, stepMs },
     ],
   }));
   const pace = cursors.map(() => between(0.8, 1.25) * speed);
-  const free = cursors.map((c, i) => ({ t: introMs + i * 25, at: { ...(c.segments[1] as Extract<Segment, { kind: "path" }>).points.at(-1)! } }));
+  const free = cursors.map((c, i) => ({
+    t: introMs + i * 25,
+    at: {
+      ...(c.segments[1] as Extract<Segment, { kind: "path" }>).points.at(-1)!,
+    },
+  }));
 
   const curve = (from: Point, to: Point): Point => {
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const d = Math.hypot(dx, dy) || 1;
-    const bend = between(0.05, 0.16) * Math.min(d, 600 * unit) * (rand() < 0.5 ? -1 : 1);
-    return { x: (from.x + to.x) / 2 + (-dy / d) * bend, y: (from.y + to.y) / 2 + (dx / d) * bend };
+    const bend =
+      between(0.05, 0.16) * Math.min(d, 600 * unit) * (rand() < 0.5 ? -1 : 1);
+    return {
+      x: (from.x + to.x) / 2 + (-dy / d) * bend,
+      y: (from.y + to.y) / 2 + (dx / d) * bend,
+    };
   };
   const travel = (from: Point, to: Point, i: number) =>
-    clamp(160 + Math.sqrt(Math.hypot(to.x - from.x, to.y - from.y) / unit) * 24, 200, 950) / pace[i]!;
+    clamp(
+      160 + Math.sqrt(Math.hypot(to.x - from.x, to.y - from.y) / unit) * 24,
+      200,
+      950,
+    ) / pace[i]!;
 
   const timings: ElementTiming[] = [];
   /** Nothing starts over the backdrop before the backdrop has started (the rest is built while it grows). */
   let backdropStarted = introMs;
   for (const [n, element] of elements.entries()) {
-    const startPoint = element.kind === "text" ? { x: element.x, y: element.y + element.h / 2 } : { x: element.x, y: element.y };
+    const startPoint =
+      element.kind === "text"
+        ? { x: element.x, y: element.y + element.h / 2 }
+        : { x: element.x, y: element.y };
     // Whoever gets there first takes it.
     let best = 0;
     let bestArrive = Infinity;
@@ -256,40 +331,139 @@ export function planSwarmBuild(
     const c = cursors[best]!;
     const f = free[best]!;
     const last = c.segments.at(-1)!.end;
-    if (f.t > last) c.segments.push({ kind: "hold", start: last, end: f.t, at: f.at, shape: "arrow" });
+    if (f.t > last)
+      c.segments.push({
+        kind: "hold",
+        start: last,
+        end: f.t,
+        at: f.at,
+        shape: "arrow",
+      });
     const moveEnd = f.t + travel(f.at, startPoint, best);
     const shape: CursorShape = element.kind === "text" ? "ibeam" : "cross";
-    c.segments.push({ kind: "move", start: f.t, end: moveEnd, from: f.at, to: startPoint, ctrl: curve(f.at, startPoint), shape });
+    c.segments.push({
+      kind: "move",
+      start: f.t,
+      end: moveEnd,
+      from: f.at,
+      to: startPoint,
+      ctrl: curve(f.at, startPoint),
+      shape,
+    });
     const ready = Math.max(moveEnd, n === 0 ? moveEnd : backdropStarted);
     const press = 70;
     const drawStart = ready + press;
-    c.segments.push({ kind: "hold", start: moveEnd, end: drawStart, at: startPoint, shape });
+    c.segments.push({
+      kind: "hold",
+      start: moveEnd,
+      end: drawStart,
+      at: startPoint,
+      shape,
+    });
     if (element.kind === "text") {
       // The I-beam drags the box open along the line, comes back to its start and types.
-      const dragMs = clamp(180 + (element.w / unit) * 0.35, 220, 560) / pace[best]!;
+      const dragMs =
+        clamp(180 + (element.w / unit) * 0.35, 220, 560) / pace[best]!;
       const drawEnd = drawStart + dragMs;
       const across = { x: element.x + element.w, y: startPoint.y };
-      c.segments.push({ kind: "drag", start: drawStart, end: drawEnd, from: startPoint, to: across, shape });
+      c.segments.push({
+        kind: "drag",
+        start: drawStart,
+        end: drawEnd,
+        from: startPoint,
+        to: across,
+        shape,
+      });
       const back = drawEnd + 140;
-      c.segments.push({ kind: "move", start: drawEnd, end: back, from: across, to: startPoint, ctrl: { x: (across.x + startPoint.x) / 2, y: startPoint.y - element.h * 0.3 }, shape });
+      c.segments.push({
+        kind: "move",
+        start: drawEnd,
+        end: back,
+        from: across,
+        to: startPoint,
+        ctrl: {
+          x: (across.x + startPoint.x) / 2,
+          y: startPoint.y - element.h * 0.3,
+        },
+        shape,
+      });
       const chars = (element.text ?? "").length;
       const typeStart = back + 80;
       const typeEnd = typeStart + (chars * between(30, 46)) / pace[best]!;
       const caret = { x: caretX(element, chars), y: startPoint.y };
-      c.segments.push({ kind: "hold", start: back, end: typeStart, at: startPoint, shape });
-      c.segments.push({ kind: "drag", start: typeStart, end: typeEnd, from: startPoint, to: caret, shape });
-      c.segments.push({ kind: "hold", start: typeEnd, end: typeEnd + 160, at: caret, shape });
+      c.segments.push({
+        kind: "hold",
+        start: back,
+        end: typeStart,
+        at: startPoint,
+        shape,
+      });
+      c.segments.push({
+        kind: "drag",
+        start: typeStart,
+        end: typeEnd,
+        from: startPoint,
+        to: caret,
+        shape,
+      });
+      c.segments.push({
+        kind: "hold",
+        start: typeEnd,
+        end: typeEnd + 160,
+        at: caret,
+        shape,
+      });
       free[best] = { t: typeEnd + 160, at: caret };
-      timings.push({ element, cursor: best, claimAt: f.t, drawStart, drawEnd, typeStart, typeEnd, doneAt: typeEnd, selectedUntil: typeEnd + 500, guides: [] });
+      timings.push({
+        element,
+        cursor: best,
+        claimAt: f.t,
+        drawStart,
+        drawEnd,
+        typeStart,
+        typeEnd,
+        doneAt: typeEnd,
+        selectedUntil: typeEnd + 500,
+        guides: [],
+      });
       if (n === 0) backdropStarted = drawStart + 250;
     } else {
-      const dragMs = clamp(260 + Math.sqrt((element.w * element.h) / (unit * unit)) * 1.1, 340, 1150) / pace[best]!;
+      const dragMs =
+        clamp(
+          260 + Math.sqrt((element.w * element.h) / (unit * unit)) * 1.1,
+          340,
+          1150,
+        ) / pace[best]!;
       const drawEnd = drawStart + dragMs;
       const corner = { x: element.x + element.w, y: element.y + element.h };
-      c.segments.push({ kind: "drag", start: drawStart, end: drawEnd, from: startPoint, to: corner, shape });
-      c.segments.push({ kind: "hold", start: drawEnd, end: drawEnd + 180, at: corner, shape });
+      c.segments.push({
+        kind: "drag",
+        start: drawStart,
+        end: drawEnd,
+        from: startPoint,
+        to: corner,
+        shape,
+      });
+      c.segments.push({
+        kind: "hold",
+        start: drawEnd,
+        end: drawEnd + 180,
+        at: corner,
+        shape,
+      });
       free[best] = { t: drawEnd + 180, at: corner };
-      timings.push({ element, cursor: best, claimAt: f.t, drawStart, drawEnd, typeStart: drawEnd, typeEnd: drawEnd, doneAt: drawEnd, selectedUntil: drawEnd + 700, guides: [] });
+      timings.push({
+        element,
+        cursor: best,
+        claimAt: f.t,
+        drawStart,
+        drawEnd,
+        typeStart: drawEnd,
+        typeEnd: drawEnd,
+        doneAt: drawEnd,
+        selectedUntil: drawEnd + 700,
+        guides: [],
+      });
       if (n === 0) backdropStarted = drawStart + 250;
     }
   }
@@ -301,13 +475,27 @@ export function planSwarmBuild(
     for (const o of timings.slice(1, k)) {
       const p = o.element;
       if (t.guides.length >= 2) break;
-      if (Math.abs(e.x - p.x) < 3) t.guides.push({ x1: e.x, y1: Math.min(e.y, p.y), x2: e.x, y2: Math.max(e.y + e.h, p.y + p.h) });
-      else if (Math.abs(e.y - p.y) < 3) t.guides.push({ x1: Math.min(e.x, p.x), y1: e.y, x2: Math.max(e.x + e.w, p.x + p.w), y2: e.y });
+      if (Math.abs(e.x - p.x) < 3)
+        t.guides.push({
+          x1: e.x,
+          y1: Math.min(e.y, p.y),
+          x2: e.x,
+          y2: Math.max(e.y + e.h, p.y + p.h),
+        });
+      else if (Math.abs(e.y - p.y) < 3)
+        t.guides.push({
+          x1: Math.min(e.x, p.x),
+          y1: e.y,
+          x2: Math.max(e.x + e.w, p.x + p.w),
+          y2: e.y,
+        });
     }
   }
 
   // Review: once a part is built, another cursor (whoever is free first) flies over, looks, and ticks it.
-  for (const timing of [...timings].slice(1).sort((a, b) => a.doneAt - b.doneAt)) {
+  for (const timing of [...timings]
+    .slice(1)
+    .sort((a, b) => a.doneAt - b.doneAt)) {
     const e = timing.element;
     const spot = { x: e.x + e.w, y: e.y };
     let who = -1;
@@ -326,10 +514,31 @@ export function planSwarmBuild(
     const f = free[who]!;
     const leaveAt = Math.max(f.t, timing.doneAt + 200);
     const last = c.segments.at(-1)!.end;
-    if (leaveAt > last) c.segments.push({ kind: "hold", start: last, end: leaveAt, at: f.at, shape: "arrow" });
-    c.segments.push({ kind: "move", start: leaveAt, end: arrive, from: f.at, to: spot, ctrl: curve(f.at, spot), shape: "arrow" });
+    if (leaveAt > last)
+      c.segments.push({
+        kind: "hold",
+        start: last,
+        end: leaveAt,
+        at: f.at,
+        shape: "arrow",
+      });
+    c.segments.push({
+      kind: "move",
+      start: leaveAt,
+      end: arrive,
+      from: f.at,
+      to: spot,
+      ctrl: curve(f.at, spot),
+      shape: "arrow",
+    });
     const checkAt = arrive + 420;
-    c.segments.push({ kind: "hold", start: arrive, end: checkAt + 120, at: spot, shape: "arrow" });
+    c.segments.push({
+      kind: "hold",
+      start: arrive,
+      end: checkAt + 120,
+      at: spot,
+      shape: "arrow",
+    });
     free[who] = { t: checkAt + 120, at: spot };
     timing.review = { cursor: who, arriveAt: arrive, checkAt };
   }
@@ -341,21 +550,48 @@ export function planSwarmBuild(
     const f = free[i]!;
     const start = Math.max(f.t, lastWork + 300 + i * 35);
     const last = c.segments.at(-1)!.end;
-    if (start > last) c.segments.push({ kind: "hold", start: last, end: start, at: f.at, shape: "arrow" });
+    if (start > last)
+      c.segments.push({
+        kind: "hold",
+        start: last,
+        end: start,
+        at: f.at,
+        shape: "arrow",
+      });
     const dx = f.at.x - canvas.width / 2;
     const dy = f.at.y - canvas.height / 2;
     const d = Math.hypot(dx, dy) || 1;
-    const out = { x: f.at.x + (dx / d) * canvas.width * 0.9, y: f.at.y + (dy / d) * canvas.width * 0.9 };
+    const out = {
+      x: f.at.x + (dx / d) * canvas.width * 0.9,
+      y: f.at.y + (dy / d) * canvas.width * 0.9,
+    };
     const end = start + between(650, 900);
-    c.segments.push({ kind: "leave", start, end, from: f.at, to: out, ctrl: curve(f.at, out) });
+    c.segments.push({
+      kind: "leave",
+      start,
+      end,
+      from: f.at,
+      to: out,
+      ctrl: curve(f.at, out),
+    });
     durationMs = Math.max(durationMs, end);
   }
-  return { durationMs: durationMs + 200, fadeMs, introMs, mark, rulersIn: introMs - 150, rulersOut: lastWork + 250, cursors, elements: timings };
+  return {
+    durationMs: durationMs + 200,
+    fadeMs,
+    introMs,
+    mark,
+    rulersIn: introMs - 150,
+    rulersOut: lastWork + 250,
+    cursors,
+    elements: timings,
+  };
 }
 
 /** The arrow's own direction (its tip points up-left). */
 const ARROW_HEADING = -135;
-const headingOf = (dx: number, dy: number) => (Math.atan2(dy, dx) * 180) / Math.PI;
+const headingOf = (dx: number, dy: number) =>
+  (Math.atan2(dy, dx) * 180) / Math.PI;
 const turn = (heading: number) => {
   let r = heading - ARROW_HEADING;
   while (r > 180) r -= 360;
@@ -379,14 +615,24 @@ export function cursorAt(c: BuildCursor, at: number): CursorFrame {
   const t = clamp((ms - seg.start) / Math.max(1, seg.end - seg.start), 0, 1);
   switch (seg.kind) {
     case "path": {
-      const k = clamp(Math.floor((ms - seg.start) / seg.stepMs), 0, seg.points.length - 1);
+      const k = clamp(
+        Math.floor((ms - seg.start) / seg.stepMs),
+        0,
+        seg.points.length - 1,
+      );
       const a = seg.points[k]!;
       const b = seg.points[Math.min(seg.points.length - 1, k + 1)]!;
       const f = clamp((ms - seg.start - k * seg.stepMs) / seg.stepMs, 0, 1);
       // The heading looks a few samples ahead, so a turn reads smoothly.
       const ahead = seg.points[Math.min(seg.points.length - 1, k + 3)]!;
       const behind = seg.points[Math.max(0, k - 1)]!;
-      return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, rotation: turn(headingOf(ahead.x - behind.x, ahead.y - behind.y)), shape: "arrow", press: 0 };
+      return {
+        x: a.x + (b.x - a.x) * f,
+        y: a.y + (b.y - a.y) * f,
+        rotation: turn(headingOf(ahead.x - behind.x, ahead.y - behind.y)),
+        shape: "arrow",
+        press: 0,
+      };
     }
     case "move": {
       const e = easeInOut(t);
@@ -394,21 +640,43 @@ export function cursorAt(c: BuildCursor, at: number): CursorFrame {
       const q = bezier(seg.from, seg.ctrl, seg.to, Math.min(1, e + 0.03));
       // Turned toward where it goes, straightening as it lands; it becomes the tool just before.
       const settle = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
-      return { ...p, rotation: turn(headingOf(q.x - p.x, q.y - p.y)) * settle, shape: t > 0.82 ? seg.shape : "arrow", press: 0 };
+      return {
+        ...p,
+        rotation: turn(headingOf(q.x - p.x, q.y - p.y)) * settle,
+        shape: t > 0.82 ? seg.shape : "arrow",
+        press: 0,
+      };
     }
     case "drag": {
       const e = seg.shape === "ibeam" ? t : easeInOut(t);
-      return { x: seg.from.x + (seg.to.x - seg.from.x) * e, y: seg.from.y + (seg.to.y - seg.from.y) * e, rotation: 0, shape: seg.shape, press: 1 };
+      return {
+        x: seg.from.x + (seg.to.x - seg.from.x) * e,
+        y: seg.from.y + (seg.to.y - seg.from.y) * e,
+        rotation: 0,
+        shape: seg.shape,
+        press: 1,
+      };
     }
     case "hold": {
       const s = (ms / 1000) * 2.1 + c.sway;
-      return { x: seg.at.x + Math.sin(s) * 1.5, y: seg.at.y + Math.cos(s * 1.3) * 1.2, rotation: 0, shape: seg.shape, press: 0 };
+      return {
+        x: seg.at.x + Math.sin(s) * 1.5,
+        y: seg.at.y + Math.cos(s * 1.3) * 1.2,
+        rotation: 0,
+        shape: seg.shape,
+        press: 0,
+      };
     }
     case "leave": {
       const e = easeInOut(t) * 0.5 + t * 0.5;
       const p = bezier(seg.from, seg.ctrl, seg.to, e);
       const q = bezier(seg.from, seg.ctrl, seg.to, Math.min(1, e + 0.03));
-      return { ...p, rotation: turn(headingOf(q.x - p.x, q.y - p.y)), shape: "arrow", press: 0 };
+      return {
+        ...p,
+        rotation: turn(headingOf(q.x - p.x, q.y - p.y)),
+        shape: "arrow",
+        press: 0,
+      };
     }
   }
 }
@@ -435,13 +703,41 @@ export interface ElementFrame {
 
 export function elementAt(e: ElementTiming, ms: number): ElementFrame {
   const el = e.element;
-  const none = { visible: false, box: { x: el.x, y: el.y, w: 0, h: 0 }, filled: 0, typed: 0, caret: false, selected: false, drawing: false, claimed: false, checked: 0, guides: [] };
+  const none = {
+    visible: false,
+    box: { x: el.x, y: el.y, w: 0, h: 0 },
+    filled: 0,
+    typed: 0,
+    caret: false,
+    selected: false,
+    drawing: false,
+    claimed: false,
+    checked: 0,
+    guides: [],
+  };
   if (ms < e.drawStart) return { ...none, claimed: ms >= e.claimAt + 120 };
-  const d = clamp((ms - e.drawStart) / Math.max(1, e.drawEnd - e.drawStart), 0, 1);
+  const d = clamp(
+    (ms - e.drawStart) / Math.max(1, e.drawEnd - e.drawStart),
+    0,
+    1,
+  );
   const grow = el.kind === "text" ? easeOut(d) : easeInOut(d);
-  const box = el.kind === "text" ? { x: el.x, y: el.y, w: el.w * grow, h: el.h } : { x: el.x, y: el.y, w: el.w * grow, h: el.h * grow };
+  const box =
+    el.kind === "text"
+      ? { x: el.x, y: el.y, w: el.w * grow, h: el.h }
+      : { x: el.x, y: el.y, w: el.w * grow, h: el.h * grow };
   const chars = (el.text ?? "").length;
-  const typed = el.kind === "text" ? Math.round(chars * clamp((ms - e.typeStart) / Math.max(1, e.typeEnd - e.typeStart), 0, 1)) : 0;
+  const typed =
+    el.kind === "text"
+      ? Math.round(
+          chars *
+            clamp(
+              (ms - e.typeStart) / Math.max(1, e.typeEnd - e.typeStart),
+              0,
+              1,
+            ),
+        )
+      : 0;
   return {
     visible: true,
     box,
@@ -457,7 +753,10 @@ export function elementAt(e: ElementTiming, ms: number): ElementFrame {
 }
 
 /** How many elements are built at `ms`, and the cursors busy most recently (for the status bar). */
-export function buildProgress(plan: SwarmBuildPlan, ms: number): { built: number; recent: number[] } {
+export function buildProgress(
+  plan: SwarmBuildPlan,
+  ms: number,
+): { built: number; recent: number[] } {
   const built = plan.elements.filter((e) => e.doneAt <= ms).length;
   const recent = [...plan.elements]
     .filter((e) => e.drawStart <= ms)
@@ -471,31 +770,60 @@ export function buildProgress(plan: SwarmBuildPlan, ms: number): { built: number
 export type CursorRole = "layout" | "copy" | "review";
 
 /** What a cursor is doing at `ms` (its tag shows it), or null while it only flies or waits. */
-export function cursorRole(plan: SwarmBuildPlan, cursor: number, ms: number): CursorRole | null {
+export function cursorRole(
+  plan: SwarmBuildPlan,
+  cursor: number,
+  ms: number,
+): CursorRole | null {
   for (const t of plan.elements) {
-    if (t.cursor === cursor && ms >= t.claimAt && ms < t.doneAt + 200) return t.element.kind === "text" ? "copy" : "layout";
-    if (t.review?.cursor === cursor && ms >= t.review.arriveAt - 150 && ms < t.review.checkAt + 150) return "review";
+    if (t.cursor === cursor && ms >= t.claimAt && ms < t.doneAt + 200)
+      return t.element.kind === "text" ? "copy" : "layout";
+    if (
+      t.review?.cursor === cursor &&
+      ms >= t.review.arriveAt - 150 &&
+      ms < t.review.checkAt + 150
+    )
+      return "review";
   }
   return null;
 }
 
-export type PartStage = "queued" | "claimed" | "drawing" | "typing" | "filling" | "review" | "done";
+export type PartStage =
+  "queued" | "claimed" | "drawing" | "typing" | "filling" | "review" | "done";
 
 /**
  * How far one part is at `ms`, for the progress panel: taken 0–10%, drawn up to 60% (a box with no words up to 85%),
  * typed up to 90%, coloured/filled, then checked up to 100%.
  */
-export function partProgress(e: ElementTiming, ms: number): { stage: PartStage; percent: number } {
-  const span = (from: number, to: number) => clamp((ms - from) / Math.max(1, to - from), 0, 1);
+export function partProgress(
+  e: ElementTiming,
+  ms: number,
+): { stage: PartStage; percent: number } {
+  const span = (from: number, to: number) =>
+    clamp((ms - from) / Math.max(1, to - from), 0, 1);
   const text = e.element.kind === "text";
   if (ms < e.claimAt) return { stage: "queued", percent: 0 };
-  if (ms < e.drawStart) return { stage: "claimed", percent: 10 * span(e.claimAt, e.drawStart) };
+  if (ms < e.drawStart)
+    return { stage: "claimed", percent: 10 * span(e.claimAt, e.drawStart) };
   const drawnTo = text ? 30 : 85;
-  if (ms < e.drawEnd) return { stage: "drawing", percent: 10 + (drawnTo - 10) * span(e.drawStart, e.drawEnd) };
-  if (text && ms < e.typeEnd) return { stage: "typing", percent: 30 + 60 * span(e.typeStart, e.typeEnd) };
+  if (ms < e.drawEnd)
+    return {
+      stage: "drawing",
+      percent: 10 + (drawnTo - 10) * span(e.drawStart, e.drawEnd),
+    };
+  if (text && ms < e.typeEnd)
+    return { stage: "typing", percent: 30 + 60 * span(e.typeStart, e.typeEnd) };
   const filledAt = text ? e.typeEnd : e.drawEnd + 530;
-  if (!text && ms < filledAt) return { stage: "filling", percent: 85 + 5 * span(e.drawEnd, filledAt) };
+  if (!text && ms < filledAt)
+    return { stage: "filling", percent: 85 + 5 * span(e.drawEnd, filledAt) };
   if (!e.review) return { stage: "done", percent: 100 };
-  if (ms < e.review.checkAt) return { stage: "review", percent: 90 + 10 * span(Math.max(filledAt, e.review.arriveAt - 400), e.review.checkAt) };
+  if (ms < e.review.checkAt)
+    return {
+      stage: "review",
+      percent:
+        90 +
+        10 *
+          span(Math.max(filledAt, e.review.arriveAt - 400), e.review.checkAt),
+    };
   return { stage: "done", percent: 100 };
 }

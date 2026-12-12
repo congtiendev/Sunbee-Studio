@@ -198,7 +198,8 @@ export interface ImageToolsSaveResponse {
  */
 const SURFACE_PART =
   /^(?:(?:dải|mẩu|mảnh|phần|mảng|cạnh|viền)\s+)*(?:mặt bàn|mép bàn|bàn(?!\s+(?:tay|chân|phím|chải))|sàn|nền nhà|tường|ghế|sofa|giường|kệ)(?:\s|$|,)/i;
-export const isSurfacePart = (part: string): boolean => SURFACE_PART.test(part.trim());
+export const isSurfacePart = (part: string): boolean =>
+  SURFACE_PART.test(part.trim());
 
 /** A picked picture that is an AI edit which took out a surface (GET /api/image-tools/surface-edits). */
 export interface ImageToolsSurfaceEdit {

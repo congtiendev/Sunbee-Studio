@@ -295,6 +295,11 @@ export default function PictureCheckDialog({
                               shot: item.shotOrder ?? 1,
                             })}
                           </span>
+                          {item.thumbnail && (
+                            <span className="absolute end-1.5 bottom-1.5 rounded bg-[#7C5CD6]/85 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {t("ws.thumbnailBadge")}
+                            </span>
+                          )}
                         </button>
                         <div className="min-w-0 flex-1 space-y-2 text-xs">
                           <ul className="space-y-1">

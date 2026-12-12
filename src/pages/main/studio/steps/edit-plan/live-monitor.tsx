@@ -1,35 +1,7 @@
-import type { ClipTransform, Timeline, TimelineKeyframe } from "@shared/timeline";
+import { createFrameAt } from "@shared/frame-at";
+import type { Timeline } from "@shared/timeline";
 import { useEffect, useMemo } from "react";
 import { mediaUrl } from "./editor-audio";
-
-type Key = "x" | "y" | "scale" | "opacity";
-
-/** A clip's value `t` ms into it: linear between its keyframes, its own transform when it has none. */
-function valueAt(clip: { transform: Pick<ClipTransform, Key>; keyframes?: TimelineKeyframe[] }, key: Key, t: number): number {
-  const points = (clip.keyframes ?? []).filter((k) => k[key] !== undefined).sort((a, b) => a.atMs - b.atMs);
-  const base = clip.transform[key];
-  if (points.length === 0) return base;
-  if (t <= points[0]!.atMs) return points[0]![key]!;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (t <= b.atMs) return a[key]! + (b[key]! - a[key]!) * ((t - a.atMs) / Math.max(1, b.atMs - a.atMs));
-  }
-  return points.at(-1)![key]!;
-}
-
-/** A picture adjustment `t` ms into a clip (0 = unchanged): linear between the keyframes that set it. */
-function adjustAt(clip: { keyframes?: TimelineKeyframe[] }, t: number): number {
-  const points = (clip.keyframes ?? []).filter((k) => k.brightness !== undefined).sort((a, b) => a.atMs - b.atMs);
-  if (points.length === 0) return 0;
-  if (t <= points[0]!.atMs) return points[0]!.brightness!;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (t <= b.atMs) return a.brightness! + (b.brightness! - a.brightness!) * ((t - a.atMs) / Math.max(1, b.atMs - a.atMs));
-  }
-  return points.at(-1)!.brightness!;
-}
 
 const preloaded = new Set<string>();
 /** Fetches pictures before they are shown (a sprite's frames swap fast; one not loaded yet would blink). */
@@ -66,72 +38,77 @@ export function LiveMonitor({ videoId, timeline, ms, words }: { videoId: string;
     );
   }, [ahead, visual, media, videoId]);
 
-  const on = visual.filter((c) => c.startMs <= ms && ms < c.startMs + c.durationMs).sort((a, b) => a.layer - b.layer);
-  const texts = (timeline.texts ?? []).filter((c) => c.startMs <= ms && ms < c.startMs + c.durationMs);
-  const cue = timeline.subtitles.find((c) => c.startMs <= ms && ms < c.startMs + c.durationMs);
-  const sub = timeline.subtitleStyle;
+  // What is on screen is worked out by the one shared function the code renderer draws from, so this preview and the
+  // MP4 never disagree (flip, brightness, stacking, easing); decoration layers are not part of the video.
+  const frameOf = useMemo(() => createFrameAt(timeline), [timeline]);
+  const frame = frameOf(ms);
+  const maxWidthOf = useMemo(() => new Map((timeline.texts ?? []).map((t) => [t.id, t.maxWidth])), [timeline]);
+  const seen = new Map<number, number>();
   return (
     <div className="absolute inset-0 flex items-center justify-center overflow-hidden bg-black">
       <div className="relative h-full max-w-full overflow-hidden" style={{ aspectRatio: `${cw} / ${ch}`, containerType: "size" }}>
-        {on.map((clip) => {
-          const m = media.get(clip.mediaId);
-          if (!m || m.kind !== "image" || !m.width || !m.height) return null;
-          const at = ms - clip.startMs;
-          const fit = clip.fit === "cover" ? Math.max(cw / m.width, ch / m.height) : clip.fit === "contain" ? Math.min(cw / m.width, ch / m.height) : 1;
-          const scale = valueAt(clip, "scale", at);
-          // The backdrop dimmed while illustrations are on (the builder's brightness keyframes, as CapCut plays them).
-          const brightness = adjustAt(clip, at);
+        {frame.layers.map((layer) => {
+          const m = layer.media;
+          if (!m.width || !m.height) return null;
+          const fit = layer.fit === "cover" ? Math.max(cw / m.width, ch / m.height) : layer.fit === "contain" ? Math.min(cw / m.width, ch / m.height) : 1;
+          const nth = seen.get(layer.layer) ?? 0;
+          seen.set(layer.layer, nth + 1);
           return (
             <img
               // One element per layer: a sprite's next frame swaps the picture in place instead of blinking.
-              key={`${clip.layer}-${clip.role}`}
+              key={`${layer.layer}-${nth}`}
               src={mediaUrl(videoId, m.path)}
               alt=""
               draggable={false}
               className="pointer-events-none absolute max-w-none select-none"
               style={{
-                width: `${((m.width * fit * scale) / cw) * 100}%`,
-                height: `${((m.height * fit * scale) / ch) * 100}%`,
-                left: `${((valueAt(clip, "x", at) + 1) / 2) * 100}%`,
-                top: `${((valueAt(clip, "y", at) + 1) / 2) * 100}%`,
-                transform: `translate(-50%, -50%) rotate(${clip.transform.rotation}deg)`,
-                opacity: valueAt(clip, "opacity", at),
-                ...(brightness ? { filter: `brightness(${Math.max(0, 1 + brightness)})` } : {}),
+                width: `${((m.width * fit * layer.scale) / cw) * 100}%`,
+                height: `${((m.height * fit * layer.scale) / ch) * 100}%`,
+                left: `${((layer.x + 1) / 2) * 100}%`,
+                top: `${((layer.y + 1) / 2) * 100}%`,
+                transform: `translate(-50%, -50%) rotate(${layer.rotation}deg)${layer.flipH ? " scaleX(-1)" : ""}`,
+                opacity: layer.opacity,
+                ...(layer.brightness ? { filter: `brightness(${Math.max(0, 1 + layer.brightness)})` } : {}),
               }}
             />
           );
         })}
-        {texts.map((clip) => (
-          <span
-            key={clip.id}
-            className="pointer-events-none absolute text-center leading-tight font-bold whitespace-pre-line text-white select-none [text-shadow:0_0_2px_#000,0_0_3px_#000]"
-            style={{
-              left: `${((valueAt(clip, "x", ms - clip.startMs) + 1) / 2) * 100}%`,
-              top: `${((valueAt(clip, "y", ms - clip.startMs) + 1) / 2) * 100}%`,
-              transform: "translate(-50%, -50%)",
-              width: `${clip.maxWidth * 100}%`,
-              fontSize: `${clip.style.size * 100}cqh`,
-              color: clip.style.color,
-              opacity: valueAt(clip, "opacity", ms - clip.startMs),
-            }}
-          >
-            {words?.[clip.id] ?? clip.text}
-          </span>
-        ))}
-        {cue && (
-          <span
-            className="pointer-events-none absolute inset-x-[8%] text-center leading-tight select-none"
-            style={{
-              top: `${((sub.y + 1) / 2) * 100}%`,
-              transform: "translateY(-50%)",
-              fontSize: `${sub.size * 100}cqh`,
-              fontWeight: sub.bold ? 700 : 500,
-              color: sub.color,
-              textShadow: sub.strokeColor ? `0 0 2px ${sub.strokeColor}, 0 0 3px ${sub.strokeColor}, 0 0 4px ${sub.strokeColor}` : "0 0 3px #000",
-            }}
-          >
-            {words?.[cue.id] ?? cue.text}
-          </span>
+        {frame.words.map((word) =>
+          word.kind === "text" ? (
+            <span
+              key={word.id}
+              className="pointer-events-none absolute text-center leading-tight font-bold whitespace-pre-line text-white select-none [text-shadow:0_0_2px_#000,0_0_3px_#000]"
+              style={{
+                left: `${((word.x + 1) / 2) * 100}%`,
+                top: `${((word.y + 1) / 2) * 100}%`,
+                transform: `translate(-50%, -50%) scale(${word.scale})`,
+                width: `${(maxWidthOf.get(word.id) ?? 0.8) * 100}%`,
+                fontSize: `${word.style.size * 100}cqh`,
+                color: word.style.color,
+                opacity: word.opacity,
+              }}
+            >
+              {words?.[word.id] ?? word.text}
+            </span>
+          ) : (
+            <span
+              key={word.id}
+              className="pointer-events-none absolute inset-x-[8%] text-center leading-tight select-none"
+              style={{
+                top: `${((word.y + 1) / 2) * 100}%`,
+                transform: "translateY(-50%)",
+                fontSize: `${word.style.size * 100}cqh`,
+                fontWeight: word.style.bold ? 700 : 500,
+                color: word.style.color,
+                opacity: word.opacity,
+                textShadow: word.style.strokeColor
+                  ? `0 0 2px ${word.style.strokeColor}, 0 0 3px ${word.style.strokeColor}, 0 0 4px ${word.style.strokeColor}`
+                  : "0 0 3px #000",
+              }}
+            >
+              {words?.[word.id] ?? word.text}
+            </span>
+          ),
         )}
       </div>
     </div>

@@ -4,6 +4,7 @@ import type {
   EditPlanResponse,
   EditReviewExportResponse,
 } from "../../../../shared/edit-plan.js";
+import { filmFaultsOf, filmScore, type FilmCriterion } from "../../../../shared/film-standard.js";
 import { VIDEO_GENRE_WORDS } from "../../../../shared/video-format.js";
 import { dataDir } from "../../../env.js";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../../services/ai/task.js";
 import { loadPlanSetup, type Caller } from "../plan-setup.js";
 import { approvedScenesOf, BUILD_RULES_VERSION } from "../build-inputs.js";
+import { VOICE_TARGET_LUFS } from "../audio-levels.js";
 import { loadSavedPlan } from "../saved-plans.js";
 import {
   reviewExportTask,
@@ -62,8 +64,8 @@ const SHEETS_PER_CALL = 6;
 /** Silences shorter than this are breaths between lines, not holes; the last stretch of the video is let be. */
 const SILENCE_ISSUE_SEC = 1.5;
 const TAIL_SEC = 1.0;
-/** Loudness further than this from the target (−16 LUFS) is a problem. */
-const LOUDNESS_TARGET = -16;
+/** Loudness further than this from the target (the voice's, `VOICE_TARGET_LUFS`) is a problem. */
+const LOUDNESS_TARGET = VOICE_TARGET_LUFS;
 const LOUDNESS_OFF = 4;
 /** Two problems this close in time on the same shot are one. */
 const SAME_SPOT_SEC = 1.6;
@@ -193,6 +195,9 @@ async function look(
     .map((h) => `${h.sceneIndex !== undefined ? `s${h.sceneIndex}/${h.shotOrder ?? 1}` : "cả video"}: ${h.problem}`);
   const findings: ExportFinding[] = [];
   const observations = [];
+  /** Faults seen in the MP4 per "chuẩn phim" criterion (the AI's findings, the sound measured). */
+  const viewer: Partial<Record<FilmCriterion, number>> = {};
+  const count = (key: FilmCriterion) => (viewer[key] = (viewer[key] ?? 0) + 1);
   for (let i = 0; i < sheets.length; i += SHEETS_PER_CALL) {
     live.callStarted(i / SHEETS_PER_CALL);
     const out = await runTask(
@@ -216,6 +221,7 @@ async function look(
   live.saving();
 
   // What was seen: the AI's findings, and the errors the code reads from its observations when no finding says so.
+  for (const f of findings) if (f.criterion && f.criterion !== "none") count(f.criterion);
   const seen: { at: number; problem: string }[] = findings.map((f) => ({
     at: f.at,
     problem: f.problem,
@@ -271,6 +277,7 @@ async function look(
       continue;
     const quietShot = shotAt(shots, q.fromSec + 0.1);
     if (quietShot && approved.has(quietShot.sceneIndex)) continue;
+    count("sound");
     add(
       q.fromSec + 0.1,
       `Im lặng ${(q.toSec - q.fromSec).toFixed(1)} s (${at(q.fromSec)}–${q.toSec.toFixed(1)}): không lời, không âm.`,
@@ -282,6 +289,7 @@ async function look(
     audio.loudnessLufs !== undefined &&
     Math.abs(audio.loudnessLufs - LOUDNESS_TARGET) > LOUDNESS_OFF
   ) {
+    count("sound");
     add(
       0,
       `Độ to tổng ${audio.loudnessLufs.toFixed(1)} LUFS, lệch xa đích ${LOUDNESS_TARGET} LUFS.`,
@@ -302,6 +310,7 @@ async function look(
     }
     const nameOf = (mediaId: string) =>
       (plan.timeline.media.find((m) => m.id === mediaId)?.path ?? mediaId).split(/[\\/]/).at(-1)!.replace(/\.[^.]+$/, "");
+    count("sound");
     for (const spot of spots.sort((a, b) => b.peakDb - a.peakDb).slice(0, 4)) {
       const ms = spot.atSec * 1000;
       const playing = plan.timeline.audio
@@ -351,6 +360,7 @@ async function look(
       ? { loudnessLufs: audio.loudnessLufs }
       : {}),
     silences: audio.silences,
+    standard: filmScore(filmFaultsOf(plan.diagnostics), viewer),
     planNewer: Boolean(
       plan.builtAt &&
       new Date(plan.builtAt).getTime() > new Date(file.modifiedAt).getTime(),

@@ -5,7 +5,7 @@ import {
   TextIcon,
   type IconProps,
 } from "@/icons";
-import type { ComponentType } from "react";
+import { type ComponentType } from "react";
 import type { VideoStudioStepKey } from "../types";
 import AssetsStep from "./assets";
 import EditPlanStep from "./edit-plan";
@@ -23,6 +23,10 @@ export interface StepComponentProps {
   onBusyChange?: (busy: boolean) => void;
   /** Report unsaved work and how to save it (via `useStepSave`); steps that never call it show as saved. */
   onSaveChange?: (handle: StepSaveHandle | null) => void;
+  /** The step renamed the video (e.g. "Dùng làm tên video" in step 1's packaging): the studio's header shows the new name. */
+  onVideoRenamed?: (name: string) => void;
+  /** A code video's drawing style (null for other formats); changes when the header picks another. */
+  codeStyle?: string | null;
 }
 
 /**

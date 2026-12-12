@@ -246,11 +246,22 @@ export default function ScenesList({
                           : t("sceneMusic")}
                       </Badge>
                     )}
-                    <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
-                      <CameraIcon className="size-3.5" />
-                      {t(`shotSizes.${scene.shotSize}`)} ·{" "}
-                      {t(`cameraMovements.${scene.cameraMovement}`)}
-                    </span>
+                    {scene.shotSize ? (
+                      <span className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
+                        <CameraIcon className="size-3.5" />
+                        {t(`shotSizes.${scene.shotSize}`)}
+                        {scene.cameraMovement &&
+                          ` · ${t(`cameraMovements.${scene.cameraMovement}`)}`}
+                      </span>
+                    ) : (
+                      (scene.place || scene.time) && (
+                        <span className="text-xs text-gray-500 dark:text-gray-400">
+                          {[scene.place, scene.time && t(`sceneTimes.${scene.time}`)]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )
+                    )}
                   </div>
                   <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-gray-500 dark:text-gray-400">
                     <ClockIcon className="size-3.5" />

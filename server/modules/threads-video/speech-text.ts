@@ -31,6 +31,11 @@ import { speechTextTask } from "./tasks/speech-text.js";
 /** Bump when the reading rules change (lines are read again). 2: mood and cues (30/11/2026). */
 const SPEECH_VERSION = 2;
 const AI_WAIT_MS = 120_000;
+/** A line asked about and not answered is not waited for again before this (2/12/2026: a voice changed on the timeline
+ * waited two minutes each time for the same unanswered lines). */
+const ASK_AGAIN_MS = 30 * 60_000;
+/** When each line not read by the AI yet was last asked about. */
+const askedAt = new Map<string, number>();
 
 /** How one line is read: its words (cues not placed yet), its mood, the cues the AI proposed. */
 export interface SpokenLine {
@@ -59,7 +64,12 @@ async function cached(line: string): Promise<SpokenLine | null> {
     };
     if (typeof raw.words !== "string" || !raw.words) return null;
     const voice = sceneVoiceOf(raw);
-    return { words: raw.words, mood: voice?.mood, cues: voice?.cues ?? [], ai: true };
+    return {
+      words: raw.words,
+      mood: voice?.mood,
+      cues: voice?.cues ?? [],
+      ai: true,
+    };
   } catch {
     return null;
   }
@@ -86,6 +96,12 @@ export async function spokenLines(
     }
   }
   if (!ai || todo.length === 0) return out;
+  // Lines asked about a short while ago are not waited for again: their answer is kept when it comes.
+  const now = Date.now();
+  for (let i = todo.length - 1; i >= 0; i--)
+    if (now - (askedAt.get(todo[i]!) ?? 0) < ASK_AGAIN_MS) todo.splice(i, 1);
+  if (todo.length === 0) return out;
+  for (const line of todo) askedAt.set(line, now);
 
   const ctx = taskContextFor(userId);
   const provider = firstAvailableProvider(ctx);
@@ -112,6 +128,7 @@ export async function spokenLines(
       if (!line || !sane(line, words)) continue;
       const spoken: SpokenLine = { words, mood: item.mood, cues: item.cues };
       read.set(line, { ...spoken, ai: true });
+      askedAt.delete(line);
       await writeFile(fileOf(line), JSON.stringify(spoken), "utf8").catch(
         () => undefined,
       );
@@ -153,13 +170,20 @@ export function readingsOf(
       const words = s?.words ?? line;
       const rules = autoVoice(words, { genre: "comedy" });
       const voice = s?.ai
-        ? mergeVoices({ mood: s.mood ?? "neutral", pace: "normal", cues: s.cues }, rules)
+        ? mergeVoices(
+            { mood: s.mood ?? "neutral", pace: "normal", cues: s.cues },
+            rules,
+          )
         : rules;
       return [line, { words, voice }] as const;
     }),
   );
   const kept = cuesWithinBudget(
-    order.map((line) => ({ key: line, text: voices.get(line)!.words, voice: voices.get(line)!.voice })),
+    order.map((line) => ({
+      key: line,
+      text: voices.get(line)!.words,
+      voice: voices.get(line)!.voice,
+    })),
     "comedy",
   );
   return new Map(

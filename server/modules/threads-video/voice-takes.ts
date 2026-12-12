@@ -8,6 +8,7 @@ import {
   type ThreadsVideo,
   type ThreadsVoiceStatus,
 } from "../../../shared/threads-video.js";
+import { fitsComedy, isLivelyVoice } from "../../../shared/voice-groups.js";
 import { dataDir } from "../../env.js";
 import { registerBusyCounter } from "../../services/busy.js";
 import { probeMedia } from "../../services/capcut/probe.js";
@@ -100,8 +101,13 @@ function autoReadersOf(
     (p) =>
       p.id !== video.settings.voiceProfileId &&
       (p.presetVoiceId || p.sampleFileId) &&
-      (!picked || picked.has(p.id)),
+      (!picked || picked.has(p.id)) &&
+      // A comedy never reads with a deep or slow voice (2/12/2026, `fitsComedy`).
+      (video.settings.videoGenre !== "comedy" || fitsComedy(p)),
   );
+  // A comedy's commenters get the liveliest voices first.
+  if (video.settings.videoGenre === "comedy")
+    others.sort((a, b) => Number(isLivelyVoice(b)) - Number(isLivelyVoice(a)));
   if (others.length === 0) return { main, of: own };
   const post = getPost(userId, video.postId);
   const byCode = new Map(
@@ -142,9 +148,18 @@ function autoReadersOf(
 
 export const voiceCacheDir = () => join(dataDir(), "cache", "threads-voice");
 
+/**
+ * How the engine is given the words: 2 = commas inside a line read as "..." (`spokenText`, 8/12/2026 — it paused at
+ * each and stopped stumbling); takes read before are read again.
+ */
+const SPOKEN_VERSION = 2;
+
 /** The name of the take of `speech` read by the voice `key`. */
 export const takeHash = (key: string, speech: string) =>
-  createHash("sha256").update(`${key}|${speech}`).digest("hex").slice(0, 32);
+  createHash("sha256")
+    .update(`${key}|${speech}|spoken${SPOKEN_VERSION}`)
+    .digest("hex")
+    .slice(0, 32);
 
 /** A take's length (seconds), measured once per run of the server. */
 const lengths = new Map<string, number>();

@@ -37,6 +37,7 @@ import {
   SoundRow,
 } from "@/pages/main/library/sound-effects/sound-row";
 import type { VoicePreset, VoiceProfile } from "@shared/types";
+import { fitsComedy, voiceGroupOf } from "@shared/voice-groups";
 import { useEffect, useRef, useState } from "react";
 
 type TabKey = "mine" | "presets";
@@ -106,6 +107,14 @@ export default function VoicesPage() {
   const [moodTarget, setMoodTarget] = useState<VoiceProfile | null>(null);
   const [adding, setAdding] = useState(false);
   const [installing, setInstalling] = useState<string | null>(null);
+  // Ready-made voices the user hid, kept in their settings (they stay in the model; "Hiện lại" brings them back).
+  const [hidden, setHidden] = useState<string[]>([]);
+  const saveHidden = (next: string[]) => {
+    setHidden(next);
+    void apiClient.settings
+      .set({ voicePresetsHidden: next })
+      .catch((err) => setError(errorMessage(err)));
+  };
 
   // Lines already read, by voice + text: tapping again replays instead of re-making.
   const [made, setMade] = useState<Map<string, string>>(() => new Map());
@@ -129,10 +138,12 @@ export default function VoicesPage() {
     Promise.all([
       apiClient.voiceover.list(),
       apiClient.voiceover.presets.list(),
+      apiClient.settings.get().catch(() => null),
     ])
-      .then(([mine, builtIn]) => {
+      .then(([mine, builtIn, settings]) => {
         setProfiles(mine);
         setPresets(builtIn);
+        setHidden(settings?.voicePresetsHidden ?? []);
         if (mine.length === 0) setTab("presets");
       })
       .catch((err) => setError(errorMessage(err)))
@@ -206,8 +217,10 @@ export default function VoicesPage() {
     ...list.filter((item) => !item.favorite),
   ];
   const mine = starredFirst(profiles.filter((p) => matches(p.name)));
+  const shownPresets = presets.filter((p) => !hidden.includes(p.id));
+  const hiddenCount = presets.length - shownPresets.length;
   const builtIn = starredFirst(
-    presets.filter((p) => matches(`${p.name} ${p.description ?? ""}`)),
+    shownPresets.filter((p) => matches(`${p.name} ${p.description ?? ""}`)),
   );
 
   /** Stars/unstars a voice; the catalog entry and the profile installed from it share one star. */
@@ -266,10 +279,23 @@ export default function VoicesPage() {
       )}
     </RowActionButton>
   );
+  /** How a built-in voice sounds (its group, measured) and whether a funny video may use it. */
+  const groupLabel = (voice: {
+    name: string;
+    presetId?: string;
+    presetVoiceId?: string;
+  }) => {
+    const group = voiceGroupOf(voice);
+    if (!group) return undefined;
+    return [
+      t(`groups.${group}`),
+      ...(fitsComedy(voice) ? [] : [t("groups.noComedy")]),
+    ].join(" · ");
+  };
   const mineSubtitle = (p: VoiceProfile) => {
     const moods = Object.keys(p.moodVoices ?? {}).length;
     return [
-      t("row.builtIn"),
+      groupLabel(p) ?? t("row.builtIn"),
       new Date(p.createdAt).toLocaleDateString(),
       ...(moods > 0 ? [t("moods.count", { count: moods })] : []),
     ].join(" · ");
@@ -367,9 +393,9 @@ export default function VoicesPage() {
               </TabsTrigger>
               <TabsTrigger value="presets" className="gap-1.5">
                 {t("presets.title")}
-                {presets.length > 0 && (
+                {shownPresets.length > 0 && (
                   <Badge variant="light" color="gray" size="sm">
-                    {presets.length}
+                    {shownPresets.length}
                   </Badge>
                 )}
               </TabsTrigger>
@@ -458,11 +484,34 @@ export default function VoicesPage() {
             </TabsContent>
 
             <TabsContent value="presets">
+              {hiddenCount > 0 && (
+                <div className="mb-2 flex items-center justify-end gap-2 text-xs text-gray-500 dark:text-gray-400">
+                  {t("presets.hiddenCount", { count: hiddenCount })}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() =>
+                      saveHidden(
+                        hidden.filter(
+                          (id) => !presets.some((p) => p.id === id),
+                        ),
+                      )
+                    }
+                  >
+                    {t("presets.showHidden")}
+                  </Button>
+                </div>
+              )}
               {loading ? (
                 <RowsSkeleton />
               ) : presets.length === 0 ? (
                 <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
                   {t("presets.empty")}
+                </p>
+              ) : shownPresets.length === 0 ? (
+                <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  {t("noMatch")}
                 </p>
               ) : builtIn.length === 0 ? (
                 <p className="py-10 text-center text-sm text-gray-500 dark:text-gray-400">
@@ -474,7 +523,12 @@ export default function VoicesPage() {
                     const track = trackOf(
                       `preset:${preset.id}`,
                       preset.name,
-                      preset.description ?? preset.license ?? t("row.builtIn"),
+                      [
+                        groupLabel({ name: preset.name, presetId: preset.id }),
+                        preset.description ?? preset.license,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || t("row.builtIn"),
                     );
                     return (
                       <SoundRow
@@ -516,6 +570,16 @@ export default function VoicesPage() {
                               ) : (
                                 <PlusIcon className="size-5" />
                               )}
+                            </RowActionButton>
+                            <RowActionButton
+                              label={t("presets.hideButton")}
+                              onClick={() => {
+                                if (player.getCurrent()?.id === track.id)
+                                  player.stop();
+                                saveHidden([...hidden, preset.id]);
+                              }}
+                            >
+                              <TrashBinIcon className="size-4" />
                             </RowActionButton>
                           </>
                         }
@@ -580,7 +644,16 @@ export default function VoicesPage() {
         onConfirm={async () => {
           if (!deleteTarget) return;
           await apiClient.voiceover.delete(deleteTarget.id);
-          setProfiles((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+          const left = profiles.filter((p) => p.id !== deleteTarget.id);
+          setProfiles(left);
+          // A ready-made voice whose added copy was deleted can be added again.
+          const presetId = deleteTarget.presetId;
+          if (presetId && !left.some((p) => p.presetId === presetId))
+            setPresets((prev) =>
+              prev.map((p) =>
+                p.id === presetId ? { ...p, installed: false } : p,
+              ),
+            );
         }}
       />
     </PreviewPlayerContext.Provider>

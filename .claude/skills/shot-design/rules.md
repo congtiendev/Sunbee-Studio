@@ -74,6 +74,7 @@ Không chia ba khi: lời giải thích hay ý trừu tượng (chia theo ý và
 - Nhịp giữa ngắn, nhịp kết giữ lâu nhất; không để mọi shot dài như nhau.
 - Ảnh tĩnh cần thời gian để nhìn: mỗi shot ≥ 2 s, trung bình ≥ 2,2 s; hình có chữ cần đọc ≥ 3 s.
 - Số shot của cảnh ≤ thời lượng lời ÷ 2,2 (tối thiểu 1; lời tính ở 17,7 ký tự/s): lời 4 s → 1–2 shot. Shot thừa bị bộ dựng bỏ, vẽ thừa là phí lượt ảnh.
+- Nhịp giữ phản ứng: sau câu chốt/câu đùa/cú sốc, shot CUỐI cảnh có thể là phản ứng giữ 2–2,5 s không lời (ngơ ngác, sững) — đánh dấu `holdReaction: true`, `purpose` "Phản ứng — giữ …", kèm một âm phản ứng. Shot này phát sau lời nên không tính vào số shot trên; mỗi cảnh được thêm đúng một. [PACE_HOLD_REACTION]
 - Lời đọc quyết định độ dài cảnh: không kéo dài lời để nhồi shot. Bộ dựng chỉ cắt ở chỗ nghỉ của giọng.
 - Shot toàn/viễn có hành động ≤ 4 s; cảnh ≥ 6 s không để một shot.
 - Mỗi shot cho thấy **một điều mới** (thông tin, hành động, phản ứng, câu chốt). Lời chào, giới thiệu kênh, lưu ý, câu cầu nối không có ý mới không thành shot riêng:
@@ -123,7 +124,8 @@ Luật tách lớp (skill `image-assets`) áp cho từng shot và thắng khi l�
 **Chi phí ảnh:**
 - Ba nhịp thường cần: nền toàn (hoặc dùng lại), nền cận cho chi tiết, sprite tay/đồ vật. Nhịp trung có thể là đẩy máy trên ảnh toàn nếu chi tiết đã rõ.
 - Cùng nơi, cùng góc → dùng lại nền (mô tả y hệt), theo bảng dùng chung. Góc lạ và khung tiền cảnh là ảnh riêng: chỉ dùng khi đáng.
-- Sprite 8 khung cần shot ≥ ~1,5 s; ngắn hơn dùng ảnh tĩnh, cutout trượt hoặc chuyển động máy.
+- Sprite động tác (phát một lượt: với tay, đứng dậy, cầm lên) cần shot ≥ 2,4 s mang trọn một câu: động tác chiếm ≤ 70% shot rồi dừng một nhịp; lời ngắn hơn thì gộp với câu kề bên. Ngắn hơn 1,5 s dùng ảnh tĩnh, cutout trượt hoặc chuyển động máy.
+- Cảnh không được đứng như ảnh chụp: shot > 2,5 s mà nền có thứ ngoài đời đang chuyển động (quạt, màn hình, đồng hồ, cây lá, nước, rèm, khói, xe, người xa) hoặc người đang làm việc tay (lăn chuột, cuộn màn hình, gõ phím) thì thứ đó là một sprite lặp riêng 8 khung (4×2) — chỉ vật/bàn tay, đúng chỗ của nó trên nền, nền vẽ chỗ đó giống khung 1 — vẽ đúng chỗ trong ảnh cảnh mẫu.
 - Đoạn người dẫn giải thích: không ba nhịp, không góc lạ; hình minh hoạ theo ý, bố cục A–D.
 
 ## 9. Viết prompt ảnh theo cỡ cảnh và góc máy
@@ -149,6 +151,10 @@ Mỗi ảnh vẽ đúng cỡ và góc của shot, ghi thành câu cụ thể v�
 - Nền và sprite của cùng một shot ghi CÙNG góc (cùng độ cao máy, hướng nhìn): nền góc thấp thì sprite cũng "seen from below".
 - Cảnh toàn không gánh chữ hay đồ nhỏ cần đọc: chúng ở ảnh cận.
 - Sprite tay/chân chỉ vẽ đúng bộ phận đó (cắt ở cổ tay/cổ chân tại mép khung), cùng tay áo, ống quần, màu da với nhân vật.
+- Shot có ảnh cảnh mẫu: khung 1 của sprite vẽ ĐÚNG tư thế, hướng quay, cỡ cảnh của người/vật đó trong ảnh mẫu; động tác đi tiếp từ tư thế ấy. Ghi kiểu: "frame 1 matches the pose in the scene thumbnail exactly".
+- Người ngồi không cắt ở mép (toàn/trung): vẽ cả ghế/ghế đẩu và chân xuống tới bàn chân chạm sàn, không cắt ở giữa đùi. Cắt ngang thì cắt ĐÚNG mép dưới khung, ghi rõ "cut at the bottom edge at the waist".
+- Dải mặt bàn ở nền: một băng thẳng chạy ngang hết mép dưới, mép trước song song mép khung — không bàn tròn, bàn oval hay góc bàn chéo.
+- Vật có chữ/số mà lời nhắc (lịch "11", biển, màn hình) vẽ ĐÚNG chữ/số đó, to rõ; không để trống.
 
 ## 10. Tự kiểm trước khi trả lời
 

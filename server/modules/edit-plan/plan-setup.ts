@@ -26,7 +26,7 @@ export interface PlanSetup {
 }
 
 /** The analyzed version a video works from (its pointer, else the newest analyzed one). */
-function workingVersion(caller: Caller, videoId: string, versionId: string | undefined): ScriptAnalysisRecord | null {
+export function workingVersion(caller: Caller, videoId: string, versionId: string | undefined): ScriptAnalysisRecord | null {
   const admin = caller.role === "admin";
   const pointed = versionId ? getScriptAnalysisById(caller.id, admin, versionId) : null;
   if (pointed?.kind === "analyzed") return pointed;

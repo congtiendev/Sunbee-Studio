@@ -19,7 +19,7 @@ export interface PickFontsInput {
   candidates: FontCandidate[];
   /** One picture: every candidate writing the same Vietnamese sample, numbered. */
   specimen: string;
-  /** The editing skill's rules for words on screen (`capcut-editing`: house rules, `text.md`), read whole. */
+  /** The editing skill's rules for words on screen (`video-craft` §2, §4, §5 + the format's own §2), read whole. */
   skillRules?: string;
   provider: ProviderKey;
   model?: string;
@@ -107,7 +107,7 @@ export const pickFontsTask = defineTask<PickFontsInput, PickFontsOutput>({
     const text = [
       `PHONG CÁCH ĐỒ HOẠ CỦA VIDEO: ${input.styleName}\n${input.styleText.trim() || "(không có mô tả — dựa vào ảnh mẫu)"}`,
       `ẢNH ĐÍNH KÈM: ${input.styleImages.length ? `${input.styleImages.length} ảnh mẫu phong cách, rồi ` : ""}ảnh mẫu chữ (cuối cùng).`,
-      ...(input.skillRules ? [`LUẬT CỦA SKILL DỰNG capcut-editing về CHỮ — đọc kỹ rồi áp dụng khi chọn phông và cách vẽ chữ; khi các mục lệch nhau thì SỐ CHUNG CỦA NHÀ (rules.md §2) thắng:\n${input.skillRules}`] : []),
+      ...(input.skillRules ? [`LUẬT CỦA SKILL DỰNG video-craft về CHỮ — đọc kỹ rồi áp dụng khi chọn phông và cách vẽ chữ; khi các mục lệch nhau thì SỐ CHUNG (video-craft §2, ghi đè bởi số riêng của dạng video) thắng:\n${input.skillRules}`] : []),
       `ỨNG VIÊN (số trên ảnh mẫu chữ → key):\n${input.candidates.map((c) => `${c.n}. ${c.name} → ${c.key}`).join("\n")}`,
     ].join("\n\n");
     const result = await providerFor(ctx, input.provider).generateStructured<PickFontsOutput>({

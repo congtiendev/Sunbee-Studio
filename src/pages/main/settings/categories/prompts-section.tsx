@@ -20,7 +20,7 @@ import {
   ALL_STUDIO_STEPS,
   type PromptGroup,
 } from "@/pages/main/studio/steps/registry";
-import { BrainIcon, BrushIcon, MicrophoneIcon, ThreadsIcon, type IconProps } from "@/icons";
+import { BrainIcon, BrushIcon, MicrophoneIcon, PlayIcon, ThreadsIcon, type IconProps } from "@/icons";
 import type {
   LocalizedText,
   PromptScope,
@@ -50,6 +50,11 @@ const FEATURE_PROMPT_TABS: PromptTab[] = [
     key: "threads-video",
     icon: ThreadsIcon,
     labelKey: "sidebar.items.threadsVideo",
+  },
+  {
+    key: "capcut-templates",
+    icon: PlayIcon,
+    labelKey: "sidebar.items.capcutTemplates",
   },
 ];
 

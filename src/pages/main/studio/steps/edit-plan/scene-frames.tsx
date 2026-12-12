@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useTranslations } from "@/i18n";
 import type { EditPlanScene } from "@shared/edit-plan";
-import type {
-  ClipTransform,
-  TextClip,
-  Timeline,
-  TimelineKeyframe,
-  VisualClip,
+import {
+  keyframeValue,
+  type ClipTransform,
+  type TextClip,
+  type Timeline,
+  type TimelineKeyframe,
+  type VisualClip,
 } from "@shared/timeline";
 import { mediaUrl } from "./editor-audio";
 
@@ -18,28 +19,13 @@ const LEAVING_LAYER = 100;
 
 type Key = "x" | "y" | "scale" | "opacity";
 
-/** A clip's value `t` ms into it: linear between its keyframes, its own transform when it has none. */
+/** A clip's value `t` ms into it (keyframes with their easing), its own transform when it has none. */
 function valueAt(
   clip: { transform: Pick<ClipTransform, Key>; keyframes?: TimelineKeyframe[] },
   key: Key,
   t: number,
 ): number {
-  const points = (clip.keyframes ?? [])
-    .filter((k) => k[key] !== undefined)
-    .sort((a, b) => a.atMs - b.atMs);
-  const base = clip.transform[key];
-  if (points.length === 0) return base;
-  if (t <= points[0]!.atMs) return points[0]![key]!;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1]!;
-    const b = points[i]!;
-    if (t <= b.atMs)
-      return (
-        a[key]! +
-        (b[key]! - a[key]!) * ((t - a.atMs) / Math.max(1, b.atMs - a.atMs))
-      );
-  }
-  return points.at(-1)![key]!;
+  return keyframeValue(clip.keyframes, key, t) ?? clip.transform[key];
 }
 
 interface Shot {

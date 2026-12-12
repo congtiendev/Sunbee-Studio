@@ -17,6 +17,8 @@ export interface PickedThumbnail {
   path: string;
   /** The pick (its file) — what a stored result made with it must match to still count. */
   url: string;
+  /** The URL the page shows it from. */
+  previewUrl: string;
 }
 
 export const thumbnailKey = (sceneIndex: number, shotOrder: number) => `${sceneIndex}/${shotOrder}`;
@@ -45,6 +47,7 @@ export function pickedThumbnails(
       fileId,
       path: file.absolutePath,
       url: pick.candidate.url,
+      previewUrl: pick.candidate.previewUrl ?? pick.candidate.url,
     });
   }
   return out;

@@ -493,12 +493,6 @@ Người dùng chốt ngày 18/11/2026: **theo review v33 (cách code đang làm
 - Chuyển động: kiểu vào theo vai trò, ý nghĩa và tính chất video (`entrances.ts`, 5–7 frame theo §9, chữ không nảy), easing `cubicOut`/`backOut`. **Còn thiếu:** motion blur, bộ đếm, thanh tiến trình, khoanh vùng.
 - Âm: nền căng và âm nền theo kế hoạch khi có; thư viện chưa có âm nền nơi chốn khớp (văn phòng, phòng ngủ, phòng khách…).
 
-## Giọng đọc cảm xúc (30/11/2026)
+## Giọng đọc cảm xúc
 
-Người dùng: "VieNeu hơi ít giọng và chưa có cảm xúc khi đọc" → làm ba việc: thẻ cảm xúc trong câu, giọng riêng theo cảm xúc, thông số đọc theo cảm xúc; "áp dụng cho tất cả các nơi sử dụng voice".
-- VieNeu-TTS v3 Turbo (gói `vieneu` 3.8.4) đổi `[cười]`/`[chuckle]` → `<|emotion_1|>`, `[thở dài]`/`[sigh]` → `<|emotion_2|>`, `[hắng giọng]`/`[clear throat]` → `<|emotion_3|>` (`vieneu_utils/phonemize_text.py`). Thử bộ tách câu: `[NHẠC NỀN VÀO]` bị phiên âm và đọc thành chữ, "haizz" đọc "ha-iz" → bộ đặt thẻ bỏ mọi ghi chú khác và đổi tiếng cười/thở gõ tay thành thẻ.
-- Tham số `style` của v3 Turbo đã bỏ: cách đọc lấy từ mẫu giọng → cảm xúc thật = giọng clone từ mẫu thu đúng cảm xúc (`VoiceProfile.moodVoices`). `temperature` mặc định 0,8; đặt theo cảm xúc (0,75–0,95).
-- Không có nhịp "nhanh" vì §2 giữ giọng 1,0×; nhịp chậm = 0,94× (§2: chậm hơn 5–8%).
-- Code: `shared/voice-delivery.ts` (thuật toán + giới hạn), `voiceover.planDelivery` (lời cảnh), `threadsVideo.speechText` (dòng Threads), `voiceover/speaker.ts` (mọi chỗ đọc).
-- Người dùng: "cảm xúc phải được chèn theo thuật toán vì văn bản sẽ không chứa sẵn" → `shared/voice-rules.ts` (`autoVoice`) nhận cảm xúc từ chữ, chạy cho mọi lời được đọc, không cần AI; kế hoạch của AI (khi trả lời) chồng lên và được gộp thêm thẻ của bộ luật. "Train lại skill kịch bản chèn thêm cảm xúc" → tài liệu training `docs/training/viet-loi-co-cam-xuc.md` (viết cảm xúc bằng chữ, không viết thẻ) cho các skill kịch bản.
-- Người dùng: "đoạn cuối cảnh có cảm xúc nhưng đang hay bị cắt ngang chuyển cảnh" → đo bản dựng 28/11 của V4: mọi cảnh cắt hình đúng 0,5 s sau tiếng cuối, giọng cảnh sau vào sau 0,62 s. Sửa: câu cuối mang cảm xúc (`endsOnFeeling`: tiếng cười/thở dài cuối câu, "!", "?!", "…") giữ hình 1 s [PACE_SCENE_HOLD]; đuôi file giọng cắt nhẹ hơn (−55 dB, giữ 0,15 s) để tiếng cười/thở dài cuối câu không bị xén. BUILD_RULES_VERSION 63. Với V4: 9/100 cảnh được giữ thêm.
+Đã chuyển sang `audio-mix/notes.md` (luật giọng đọc ở audio-mix §13).

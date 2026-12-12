@@ -17,6 +17,8 @@ export interface DraftSegment {
   /** Audio segments. */
   volume: number;
   materialId: string;
+  /** Where in its file the segment starts (CapCut's source range), when it has one. */
+  sourceStartMs?: number;
 }
 
 export interface DraftRead {
@@ -44,6 +46,7 @@ interface RawDraft {
       material_id?: string;
       volume?: number;
       target_timerange?: { start: number; duration: number };
+      source_timerange?: { start: number; duration: number } | null;
     }[];
   }[];
 }
@@ -94,6 +97,7 @@ export async function readDraft(folderPath: string): Promise<DraftRead | null> {
         durationMs: Math.round(range.duration / 1000),
         volume: typeof segment.volume === "number" ? segment.volume : 1,
         materialId: segment.material_id ?? "",
+        ...(typeof segment.source_timerange?.start === "number" ? { sourceStartMs: Math.round(segment.source_timerange.start / 1000) } : {}),
       });
     }
   }

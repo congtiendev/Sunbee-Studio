@@ -21,7 +21,7 @@ import { SceneInspector } from "./scene-inspector";
 import { MenuButton, type MenuItem } from "./menu-button";
 import { LiveMonitor } from "./live-monitor";
 import { Mp4ExportButton } from "./mp4-export-button";
-import { loadMp4AutoReview, loadMp4Resolution, saveMp4AutoReview, saveMp4Resolution } from "./mp4-resolution";
+import { loadMp4AutoReview, loadMp4Engine, loadMp4Resolution, saveMp4AutoReview, saveMp4Engine, saveMp4Resolution, type Mp4Engine } from "./mp4-resolution";
 import { useSoundEdits } from "./use-sound-edits";
 import VoiceTab from "./voice-tab";
 
@@ -57,8 +57,8 @@ export function EditWorkspace({
   canExport: boolean;
   onSaved: () => void;
   onExport: () => void;
-  /** Export to CapCut and from there to MP4 at this quality (CapCut works in the background). */
-  onExportMp4: (resolution: Mp4Resolution) => void;
+  /** An MP4 at this quality: drawn by CapCut (from a new draft, in the background) or by Sunbee's own renderer. */
+  onExportMp4: (resolution: Mp4Resolution, engine: Mp4Engine) => void;
   onOpenSettings: () => void;
   /** The voice picker is reading scenes: the step is busy. */
   onBusyChange?: (busy: boolean) => void;
@@ -134,6 +134,12 @@ export function EditWorkspace({
     const tick = (stamp: number) => {
       if (stamp - last >= 32) {
         last = stamp;
+        // Paused from outside (another sound started somewhere: `lib/sound-focus.ts`).
+        if (!player.playing) {
+          setPlaying(false);
+          setLevel(0);
+          return;
+        }
         // At the edge of the CapCut export the other source takes over.
         player.sync();
         const now = player.now();
@@ -209,6 +215,11 @@ export function EditWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [resolution, setResolution] = useState<Mp4Resolution>(loadMp4Resolution);
   const [autoReview, setAutoReview] = useState(loadMp4AutoReview);
+  const [engine, setEngine] = useState<Mp4Engine>(loadMp4Engine);
+  const chooseEngine = (e: Mp4Engine) => {
+    setEngine(e);
+    saveMp4Engine(e);
+  };
   /** The bin's tabs: 0 scenes, 1 sound effects, 2 music. */
   const [binTab, setBinTab] = useState(0);
   const chooseResolution = (r: Mp4Resolution) => {
@@ -410,9 +421,11 @@ export function EditWorkspace({
         <Mp4ExportButton
           value={resolution}
           onChange={chooseResolution}
-          onExport={() => onExportMp4(resolution)}
+          onExport={(e) => onExportMp4(resolution, e)}
+          engine={engine}
+          onEngine={chooseEngine}
           disabled={busy || exporting || !canExport || edits.count > 0}
-          title={edits.count > 0 ? tp("saveFirst") : t("exportMp4Hint")}
+          title={edits.count > 0 ? tp("saveFirst") : t(engine === "code" ? "exportMp4CodeHint" : "exportMp4Hint")}
           autoReview={autoReview}
           onAutoReview={chooseAutoReview}
           words={{
@@ -422,6 +435,10 @@ export function EditWorkspace({
             hints: Object.fromEntries(MP4_RESOLUTIONS.map((r) => [r, t(`mp4Hints.${r}`)])) as Record<Mp4Resolution, string>,
             autoReview: t("mp4AutoReview"),
             autoReviewHint: t("mp4AutoReviewHint"),
+            engine: t("mp4Engine"),
+            engineShort: { capcut: t("mp4EngineCapcutShort"), code: t("mp4EngineCodeShort") },
+            engines: { capcut: t("mp4EngineCapcut"), code: t("mp4EngineCode") },
+            engineHints: { capcut: t("mp4EngineCapcutHint"), code: t("mp4EngineCodeHint") },
           }}
         />
         <PanelButton title={tp("settings")} onClick={onOpenSettings}>

@@ -8,7 +8,7 @@ import type {
   User,
   VoiceoverLine,
 } from "../../../shared/types.js";
-import { VIDEO_GENRE_WORDS, type VideoGenre } from "../../../shared/video-format.js";
+import { VIDEO_GENRE_WORDS, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { autoVoice, mergeVoices } from "../../../shared/voice-rules.js";
 import {
   PACE_TEMPO,
@@ -27,7 +27,7 @@ import {
 } from "../../services/db/videos-repo.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { probeMedia } from "../../services/capcut/probe.js";
-import { editSkillRules } from "../script/edit-skill-rules.js";
+import { rulesFor } from "../script/edit-skill-rules.js";
 import { getScriptAnalysisById, listVersionsForVideo, updateAnalyzedScenes } from "../script/repo.js";
 import { getVoiceProfile } from "./repo.js";
 import { speakerOf } from "./speaker.js";
@@ -206,7 +206,7 @@ export async function generateNarration(
     (scene) => inRange(scene) && scene.narration?.trim() && !scene.voice && !keeps(scene),
   );
   const allScenes = unplanned.length
-    ? await planDeliveries(user, version, unplanned, video.videoGenre)
+    ? await planDeliveries(user, version, unplanned, video.videoGenre, video.videoFormat)
     : version.scenes;
   // The cues the genre's budget keeps, counted over the whole video (so a range read alone gets the same cues).
   const cues = cuesWithinBudget(
@@ -285,8 +285,9 @@ async function planDeliveries(
   version: ScriptAnalysisRecord,
   scenes: ScriptScene[],
   genre: VideoGenre | undefined,
+  format: VideoFormat | undefined,
 ): Promise<ScriptScene[]> {
-  const ai = await aiDeliveries(user, version, scenes, genre);
+  const ai = await aiDeliveries(user, version, scenes, genre, format);
   // Saved onto the version as it is now (the scenes may have been edited meanwhile), by scene id.
   const admin = user.role === "admin";
   const current = getScriptAnalysisById(user.id, admin, version.id);
@@ -301,18 +302,25 @@ async function planDeliveries(
   return updateAnalyzedScenes(user.id, admin, version.id, next)?.scenes ?? version.scenes;
 }
 
+/**
+ * The rules the reading is planned with: the shared numbers, the video's own format's (a code video's are not an image
+ * video's) and the voice's section. A video from before formats is an image video.
+ */
+export const deliveryRules = (format: VideoFormat | undefined): string | null => rulesFor("voice", format ?? "image");
+
 /** The AI's plans of the scenes it answered in time (by scene index); none without a provider, a worker or on error. */
 async function aiDeliveries(
   user: User,
   version: ScriptAnalysisRecord,
   scenes: ScriptScene[],
   genre: VideoGenre | undefined,
+  format: VideoFormat | undefined,
 ): Promise<Map<number, SceneVoice>> {
   const plans = new Map<number, SceneVoice>();
   const ctx = taskContextFor(user.id);
   const provider = firstAvailableProvider(ctx);
   if (!provider && ctx.aiSource !== "desktop") return plans;
-  const skillRules = editSkillRules("voice");
+  const skillRules = deliveryRules(format);
   const order = version.scenes.map((s) => s.index);
   const batches: ScriptScene[][] = [];
   for (let k = 0; k < scenes.length; k += DELIVERY_BATCH) batches.push(scenes.slice(k, k + DELIVERY_BATCH));

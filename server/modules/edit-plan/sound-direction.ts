@@ -1,6 +1,7 @@
 import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
 import { logger } from "../../services/logger.js";
-import { editSkillRules } from "../script/edit-skill-rules.js";
+import type { VideoFormat } from "../../../shared/video-format.js";
+import { rulesFor } from "../script/edit-skill-rules.js";
 import { addToItemCache, itemKey, readItemCache } from "./item-cache.js";
 import { reviewSoundPicks, type PickedMoment } from "./sound-picks-review.js";
 import { BED_MEANINGS, SOUND_MEANINGS, type LibrarySound, type SoundMeaning } from "./sound-library.js";
@@ -18,7 +19,8 @@ export interface MomentSound {
 }
 
 /** Bump when what's cached per scene changes. */
-const PICKS_VERSION = 3;
+// 4 (2/12/2026): each pick also says which sound the library lacks (`need`), told to the person instead of a silent none.
+const PICKS_VERSION = 4;
 const CACHE_DIR = "sound-picks";
 
 /** Where a moment belongs: its scene, and when that scene starts (seconds into the video). */
@@ -42,6 +44,9 @@ function toneOf(s: LibrarySound): string {
  * start), so a rebuild asks only about new or changed scenes. Empty when there's
  * no key or the AI fails (the rules apply).
  */
+/** The rules the sound step reads: the shared sound rules and the video format's own numbers (image when unknown). */
+export const soundRules = (format?: VideoFormat) => rulesFor("sound", format ?? "image");
+
 export async function soundPicksFor(
   caller: Caller,
   moments: SoundMomentItem[],
@@ -50,8 +55,9 @@ export async function soundPicksFor(
   videoGenre?: string,
   /** How close two meme accents may come (closer in a comedy video). */
   memeGapMs?: number,
-): Promise<{ picks: Map<string, MomentSound>; note: string }> {
-  const empty = (note: string) => ({ picks: new Map<string, MomentSound>(), note });
+  format?: VideoFormat,
+): Promise<{ picks: Map<string, MomentSound>; note: string; wanted: string[] }> {
+  const empty = (note: string) => ({ picks: new Map<string, MomentSound>(), note, wanted: [] as string[] });
   const sounds = library.filter((s) => s.meanings.length > 0);
   if (moments.length === 0 || sounds.length === 0) return empty("");
   const ctx = taskContextFor(caller.id);
@@ -76,7 +82,7 @@ export async function soundPicksFor(
     groups.set(scene.sceneIndex, group);
   }
   // The sound rules are read each time; a change to them is a change to every cached answer.
-  const skillRules = editSkillRules("sound");
+  const skillRules = soundRules(format);
   const base = [PICKS_VERSION, options, itemKey(promptOf(ctx, pickSoundsTask, "system")), videoGenre ?? null, itemKey(skillRules ?? "")];
   const keyOf = (group: { startSec: number; moments: SoundMomentItem[] }) =>
     itemKey([...base, group.moments.map(({ id: _id, atSec, ...m }) => ({ ...m, atSec: Math.round((atSec - group.startSec) * 10) / 10 }))]);
@@ -134,8 +140,11 @@ export async function soundPicksFor(
   const memes = used.filter((p) => SOUND_MEANINGS[p.meaning].comedy).length;
   const leadIns = [...out.values()].filter((p) => p.leadInId).length;
   const beds = used.filter((p) => BED_MEANINGS.has(p.meaning)).length;
+  // Sounds the library lacks: told to the person (they add them by hand), never a silent none.
+  const wanted = [...new Set(picks.filter((p) => p.need?.trim() && !known.has(p.sound)).map((p) => p.need!.trim()))];
   return {
     picks: out,
+    wanted,
     note: `Âm thanh (AI chọn theo cảm giác → nghĩa): ${used.length}/${moments.length} khoảnh khắc có âm, ${memes} âm meme, ${leadIns} riser dẫn vào, ${beds} nền dưới cảnh.${reviewed.review.dropped.length ? ` Xem lại theo skill: bỏ ${reviewed.review.dropped.length} (${[...new Set(reviewed.review.dropped.map((d) => d.why))].join("; ")}).` : ""}`,
   };
 }

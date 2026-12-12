@@ -4,13 +4,12 @@ import { useTranslations } from "@/i18n";
 import { MenuTwoIcon, XIcon } from "@/icons";
 import { cn } from "@/utils";
 import { Link } from "react-router";
-import SidebarSearch from "@/components/layout/app-layout/sidebar/sidebar-search";
 
 interface AppSidebarHeaderProps {
   showContent: boolean;
 }
 
-/** The sidebar's top: the logo, the button that folds the sidebar (it was the header's), and the search. */
+/** The sidebar's top: the logo, the button that folds the sidebar (it was the header's). */
 export default function AppSidebarHeader({ showContent }: AppSidebarHeaderProps) {
   const t = useTranslations("header");
   const { toggleSidebar, isMobile } = useSidebar();
@@ -34,7 +33,6 @@ export default function AppSidebarHeader({ showContent }: AppSidebarHeaderProps)
         </Link>
         {toggle}
       </div>
-      <SidebarSearch showContent={showContent} />
     </SidebarHeader>
   );
 }

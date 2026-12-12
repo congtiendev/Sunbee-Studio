@@ -1,5 +1,6 @@
+import { CodeStylePicker } from "@/components/shared/code-style-picker";
 import { SkeletonLines } from "@/components/shared/skeleton-blocks";
-import { VideoFormatField, VideoGenreSelect } from "@/components/shared/video-kind";
+import { VideoFormatField, VideoGenreSelect, VideoSettingSelect } from "@/components/shared/video-kind";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,6 +23,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import { studioUrl } from "@/lib/paths";
+import { DEFAULT_CODE_STYLE } from "@shared/code-styles";
 import type { Category, Project } from "@shared/types";
 import { DEFAULT_VIDEO_FORMAT, type VideoFormat, type VideoGenre } from "@shared/video-format";
 import { useEffect, useState } from "react";
@@ -48,7 +50,8 @@ export default function NewVideoDialog({
 }: NewVideoDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      {/* Wide, in two columns: what the video is on the left, how it looks on the right; only the middle scrolls. */}
+      <DialogContent className="flex max-h-[min(92dvh,56rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
         {/* Mounted only while open, so each opening starts fresh. */}
         {open && (
           <NewVideoForm onClose={() => onOpenChange(false)} {...props} />
@@ -76,6 +79,7 @@ function NewVideoForm({
   const t = useTranslations("projects.newVideo");
   const tCommon = useTranslations("common");
   const tKind = useTranslations("videoKind");
+  const tCode = useTranslations("codeVideo");
   const navigate = useNavigate();
 
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -93,7 +97,11 @@ function NewVideoForm({
   });
   const [videoName, setVideoName] = useState("");
   const [videoFormat, setVideoFormat] = useState<VideoFormat>(DEFAULT_VIDEO_FORMAT);
+  /** A code video's drawing style (only sent for the code format). */
+  const [codeStyle, setCodeStyle] = useState<string>(DEFAULT_CODE_STYLE);
   const [videoGenre, setVideoGenre] = useState<VideoGenre | null>(null);
+  /** The setting picked here; undefined = the project's last one (offered first). */
+  const [pickedSetting, setPickedSetting] = useState<string | null | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -158,8 +166,14 @@ function NewVideoForm({
         ? loadedCategories.list
         : null;
 
+  const settingDocumentId =
+    pickedSetting !== undefined
+      ? pickedSetting
+      : (projects?.find((p) => p.id === project.id)?.settingDocumentId ?? null);
+
   const handleProjectChange = (next: PickOrCreate) => {
     setProject(next);
+    setPickedSetting(undefined);
     // A new project needs a new category too.
     if (next.id === null) setCategory({ id: null, newName: "" });
   };
@@ -196,7 +210,9 @@ function NewVideoForm({
           : category.id!;
       const video = await apiClient.videos.create(categoryId, videoName.trim(), {
         videoFormat,
+        ...(videoFormat === "code" ? { codeStyle } : {}),
         videoGenre: videoGenre!,
+        ...(settingDocumentId ? { settingDocumentId } : {}),
       });
       onClose();
       void navigate(studioUrl(video.id));
@@ -208,69 +224,94 @@ function NewVideoForm({
 
   if (!projects) {
     return error ? (
-      <div className="flex justify-center py-10">
+      <div className="flex justify-center px-6 py-10">
         <p className="text-sm text-red-500 dark:text-red-400">{error}</p>
       </div>
     ) : (
-      <div className="space-y-4 py-2">
+      <div className="space-y-4 p-6">
         <SkeletonLines count={3} />
       </div>
     );
   }
 
+  const sectionTitle = "text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400";
+
   return (
     <form
-      className="grid gap-4"
+      className="flex min-h-0 flex-1 flex-col"
       onSubmit={(e) => {
         e.preventDefault();
         void handleSubmit();
       }}
     >
-      <DialogHeader>
+      <DialogHeader className="border-b border-gray-100 px-6 pt-6 pb-4 pe-14 dark:border-gray-800">
         <DialogTitle>{t("title")}</DialogTitle>
         <DialogDescription>{t("description")}</DialogDescription>
       </DialogHeader>
 
-      <PickOrCreateField
-        label={t("project")}
-        items={projects}
-        value={project}
-        onChange={handleProjectChange}
-        newPlaceholder={t("newProjectPlaceholder")}
-      />
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,19rem)_minmax(0,1fr)]">
+          <section className="space-y-4">
+            <h3 className={sectionTitle}>{t("details")}</h3>
+            <Field>
+              <FieldLabel>{t("name")}</FieldLabel>
+              <Input
+                autoFocus
+                value={videoName}
+                onChange={(e) => setVideoName(e.target.value)}
+                placeholder={t("namePlaceholder")}
+              />
+            </Field>
 
-      {categories === null ? (
-        <SkeletonLines count={1} />
-      ) : (
-        <PickOrCreateField
-          label={t("category")}
-          items={categories}
-          value={category}
-          onChange={setCategory}
-          newPlaceholder={t("newCategoryPlaceholder")}
-        />
-      )}
+            <PickOrCreateField
+              label={t("project")}
+              items={projects}
+              value={project}
+              onChange={handleProjectChange}
+              newPlaceholder={t("newProjectPlaceholder")}
+            />
 
-      <Field>
-        <FieldLabel>{t("name")}</FieldLabel>
-        <Input
-          value={videoName}
-          onChange={(e) => setVideoName(e.target.value)}
-          placeholder={t("name")}
-        />
-      </Field>
+            {categories === null ? (
+              <SkeletonLines count={1} />
+            ) : (
+              <PickOrCreateField
+                label={t("category")}
+                items={categories}
+                value={category}
+                onChange={setCategory}
+                newPlaceholder={t("newCategoryPlaceholder")}
+              />
+            )}
 
-      <VideoFormatField value={videoFormat} onChange={setVideoFormat} />
+            <Field>
+              <FieldLabel>{tKind("genre")}</FieldLabel>
+              <VideoGenreSelect value={videoGenre} onChange={setVideoGenre} />
+              <p className="text-xs text-gray-500 dark:text-gray-400">{tKind("genreHint")}</p>
+            </Field>
 
-      <Field>
-        <FieldLabel>{tKind("genre")}</FieldLabel>
-        <VideoGenreSelect value={videoGenre} onChange={setVideoGenre} />
-        <p className="text-xs text-gray-500 dark:text-gray-400">{tKind("genreHint")}</p>
-      </Field>
+            <Field>
+              <FieldLabel>{tKind("setting")}</FieldLabel>
+              <VideoSettingSelect value={settingDocumentId} onChange={setPickedSetting} />
+              <p className="text-xs text-gray-500 dark:text-gray-400">{tKind("settingHint")}</p>
+            </Field>
+          </section>
 
-      {error && <p className="text-sm text-red-500 dark:text-red-400">{error}</p>}
+          <section className="min-w-0 space-y-5 lg:border-s lg:border-gray-100 lg:ps-6 dark:lg:border-gray-800">
+            <h3 className={sectionTitle}>{t("look")}</h3>
+            <VideoFormatField value={videoFormat} onChange={setVideoFormat} />
 
-      <DialogFooter>
+            {videoFormat === "code" && (
+              <Field>
+                <FieldLabel>{tCode("style")}</FieldLabel>
+                <CodeStylePicker value={codeStyle} onChange={setCodeStyle} fill />
+              </Field>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <DialogFooter className="mx-0 mb-0 items-center rounded-none border-t border-gray-100 px-6 py-4 dark:border-gray-800">
+        {error && <p className="me-auto text-sm text-red-500 dark:text-red-400">{error}</p>}
         <Button
           type="button"
           variant="outline"

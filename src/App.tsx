@@ -16,6 +16,7 @@ import SkillsPage from "@/pages/main/library/skills";
 import SoundEffectsPage from "@/pages/main/library/sound-effects";
 import TrainingPage from "@/pages/main/library/training";
 import ImageToolsPage from "@/pages/main/library/image-tools";
+import CapcutTemplatesPage from "@/pages/main/capcut-templates";
 import SwarmTestPage from "@/pages/main/library/swarm-test";
 import VoicesPage from "@/pages/main/library/voices";
 import ProjectsPage from "@/pages/main/projects";
@@ -69,6 +70,7 @@ export default function App() {
         <Route path={paths.librarySkills} element={<SkillsPage />} />
         <Route path={paths.libraryTraining} element={<TrainingPage />} />
         <Route path={paths.libraryImageTools} element={<ImageToolsPage />} />
+        <Route path={paths.capcutTemplates} element={<CapcutTemplatesPage />} />
         <Route path={paths.librarySwarmTest} element={<SwarmTestPage />} />
         <Route path={paths.libraryVoices} element={<VoicesPage />} />
         <Route path={paths.librarySoundEffects} element={<SoundEffectsPage />} />

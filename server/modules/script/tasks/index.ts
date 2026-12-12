@@ -11,6 +11,8 @@ import { verifyTranscriptTask } from "./verify-transcript.js";
 import { planEditTask } from "./plan-edit.js";
 import { planReuseTask } from "./plan-reuse.js";
 import { planShotsTask } from "./plan-shots.js";
+import { pickSettingDetailsTask } from "./pick-setting-details.js";
+import { packageScriptTask } from "./package.js";
 
 /** Every AI task of the script step, in pipeline order (drives Settings → Prompts). */
 export const scriptTasks = [
@@ -24,9 +26,11 @@ export const scriptTasks = [
   describeCharactersTask,
   analyzeScriptTask,
   planReuseTask,
+  pickSettingDetailsTask,
   planShotsTask,
   planEditTask,
   extractNarrationTask,
+  packageScriptTask,
 ];
 
 export {
@@ -35,6 +39,7 @@ export {
   describeFramesTask,
   extractCharactersTask,
   extractNarrationTask,
+  packageScriptTask,
   planEditTask,
   scriptFromDocumentTask,
   scriptFromIdeaTask,

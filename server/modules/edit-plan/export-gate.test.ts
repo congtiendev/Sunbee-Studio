@@ -30,3 +30,13 @@ void test("a scene with a shot missing its picture ends the export", () => {
   assert.deepEqual(range, { fromScene: 1, toScene: 3 });
   assert.match(readyNote(plan, range!), /bỏ qua cảnh 4–5/);
 });
+
+void test("a code video's export says at which scene its film stops, and why", () => {
+  const plan = {
+    scenes: scenes(9).slice(0, 2),
+    warnings: [{ code: "notRendered", sceneIndex: 3, detail: "chưa có giọng đọc" }] as EditPlanWarning[],
+  };
+  const range = readyRange(plan);
+  assert.deepEqual(range, { fromScene: 1, toScene: 2 });
+  assert.match(readyNote(plan, range!), /Dừng trước cảnh 3: chưa có giọng đọc/);
+});

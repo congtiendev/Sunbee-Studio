@@ -15,6 +15,13 @@ export interface ContextInput {
   examples?: ScriptAnalysisRecord[];
   /** Reference documents (skill + project knowledge). */
   documents?: DocumentRecord[];
+  /** The video's setting (things typical of where it happens), sent whole. */
+  setting?: DocumentRecord;
+  /**
+   * Whole scripts the skill was learned from ("Kịch bản mẫu: …" documents of the skill), for writing a script only:
+   * a voice is learned from the text itself, so they are never shortened.
+   */
+  scriptSamples?: DocumentRecord[];
 }
 
 const BUDGET = {
@@ -88,13 +95,38 @@ function documentsBlock(documents: DocumentRecord[]): string | null {
   );
 }
 
+/**
+ * The video's setting, whole (a list of things typical of a place is read in full or its last parts are lost): the
+ * script and the scenes draw on it where it fits the story, never as a list, never what ties the video to the state.
+ */
+function settingBlock(setting: DocumentRecord): string | null {
+  const text = setting.textContent.trim();
+  if (!text) return null;
+  return (
+    `BỐI CẢNH CỦA VIDEO "${setting.title}" — câu chuyện diễn ra trong bối cảnh này. Khi viết lời và mô tả hình/cảnh, dùng TỰ NHIÊN vài chi tiết đặc trưng trong tư liệu dưới đây hợp với nơi chốn và câu chuyện (đồ vật, kiến trúc, món ăn, xe cộ, trang phục, âm thanh): cụ thể, đúng chỗ, làm người xem nhận ra nơi đó — không liệt kê, không nhồi, không đổi nội dung câu chuyện để chen chi tiết. Một nơi đã tả thì các cảnh sau ở nơi đó giữ đúng các chi tiết ấy. BỎ QUA mọi mục gắn với nhà nước, chính trị hay lực lượng công quyền (cờ, ảnh lãnh tụ, khẩu hiệu, công an, cảnh sát, bộ đội, cột mốc biên giới, bảng tổ dân phố…).\n\n` +
+    text
+  );
+}
+
+/** The skill's sample scripts, whole: how the voice sounds, not what to retell. */
+function scriptSamplesBlock(samples: DocumentRecord[]): string | null {
+  const withText = samples.filter((d) => d.textContent.trim());
+  if (withText.length === 0) return null;
+  return (
+    "KỊCH BẢN MẪU của skill (nguyên văn, chép từ video thật — phụ đề tự động nên dấu câu có chỗ sai): đọc để nghe GIỌNG — nhịp câu, cách kể ngôi thứ hai, cách gài chi tiết rồi gọi lại, cách đặt câu đùa và chỗ lặng, cách dẫn tới cú lật. KHÔNG chép nhân vật, năng lực, tình tiết, con số hay câu văn của mẫu: viết câu chuyện MỚI theo ý tưởng được giao, chỉ mượn cách kể.\n\n" +
+    withText.map((doc, i) => `### Mẫu ${i + 1}: ${doc.title}\n${doc.textContent.trim()}`).join("\n\n")
+  );
+}
+
 /** Context blocks, each prefixed with a blank line, ready to append to a system prompt. */
 export function buildContext(input: ContextInput): string {
   const blocks = [
     input.skill ? skillStyleLine(input.skill) : null,
     input.skill ? skillInstructionsBlock(input.skill) : null,
+    scriptSamplesBlock(input.scriptSamples ?? []),
     examplesBlock(input.examples ?? []),
     documentsBlock(input.documents ?? []),
+    input.setting ? settingBlock(input.setting) : null,
   ].filter((block): block is string => Boolean(block));
   return blocks.map((block) => `\n\n${block}`).join("");
 }

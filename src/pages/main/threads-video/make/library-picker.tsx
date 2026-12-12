@@ -6,7 +6,7 @@ import {
 } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
-import { CheckIcon, MusicIcon, PlusIcon, TrashBinIcon } from "@/icons";
+import { CheckIcon, PlusIcon, TrashBinIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
 import {
@@ -18,8 +18,8 @@ import {
 } from "@shared/threads-video";
 import type { LibraryAsset } from "@shared/types";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { MusicLibrary } from "@/components/shared/music-library";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { GlassPauseIcon, GlassPlayIcon } from "../player-icons";
 
 /** What the picker chooses: a looping clip behind the cards, or the music under the voice. */
 export type PickerKind = "background" | "music";
@@ -269,30 +269,22 @@ export function LibraryPicker({
               )}
             </div>
           ) : (
-            <div className="flex flex-col gap-1.5">
-              <TrackRow
-                name={t("none")}
-                picked={!value}
-                onClick={() => pick(undefined)}
-              />
-              {items.map((track) => (
-                <TrackRow
-                  key={track.id}
-                  name={track.name}
-                  src={`/api/files/${track.fileId}`}
-                  picked={value === track.fileId}
-                  onClick={() => pick(track.fileId)}
-                  listen={t("music.listen")}
-                />
-              ))}
-              <AddTile
-                busy={uploading}
-                label={t("music.upload")}
-                onClick={() => input.current?.click()}
+            // The shared background-music library (the CapCut templates' too), forced dark like this dialog.
+            <div className="dark">
+              <MusicLibrary
+                value={value}
+                noneLabel={t("none")}
+                className="max-h-none"
+                onPick={(asset) => pick(asset?.fileId)}
+                onAdded={onUploaded}
+                onRemoved={(asset) => {
+                  if (value === asset.fileId) onPick(undefined);
+                  onRemoved(asset);
+                }}
               />
             </div>
           )}
-          {items && items.length === 0 && (
+          {kind === "background" && items && items.length === 0 && (
             <p className="mt-3 text-center text-xs text-[#8A8A8A]">
               {t(`${kind}.empty`)}
             </p>
@@ -369,24 +361,33 @@ function ClipTile({
   picked: boolean;
   onClick: () => void;
 }) {
-  const ref = useRef<HTMLVideoElement>(null);
+  // A still until the pointer is on it: a <video> per tile held the browser's few connections to the server, and the
+  // clip the phone had to play waited behind them (2/12/2026: it played black).
+  const [hover, setHover] = useState(false);
   return (
     <button
       type="button"
       onClick={onClick}
-      onPointerEnter={() => void ref.current?.play().catch(() => undefined)}
-      onPointerLeave={() => ref.current?.pause()}
+      onPointerEnter={() => setHover(true)}
+      onPointerLeave={() => setHover(false)}
       className={cn(TILE, tileBorder(picked), "aspect-[9/16] bg-black")}
     >
-      <video
-        ref={ref}
-        src={`/api/files/${clip.fileId}#t=0.5`}
-        muted
-        loop
-        playsInline
-        preload="metadata"
+      <img
+        src={`/api/files/${clip.fileId}/poster`}
+        alt=""
+        loading="lazy"
         className="absolute inset-0 size-full object-cover"
       />
+      {hover && (
+        <video
+          src={`/api/files/${clip.fileId}#t=0.5`}
+          autoPlay
+          muted
+          loop
+          playsInline
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
       {picked && <PickedMark />}
       <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 to-transparent px-2 pt-6 pb-1.5 text-start text-[11px] font-medium text-white">
         {clip.name}
@@ -512,79 +513,5 @@ function AddTile({
       {busy ? <Spinner className="size-4" /> : <PlusIcon className="size-4" />}
       {label}
     </button>
-  );
-}
-
-/** A track: listen to it with the round button, pick it with the row. */
-function TrackRow({
-  name,
-  src,
-  picked,
-  onClick,
-  listen,
-}: {
-  name: string;
-  src?: string;
-  picked: boolean;
-  onClick: () => void;
-  listen?: string;
-}) {
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => () => audio.current?.pause(), []);
-  return (
-    <div
-      className={cn(
-        "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors",
-        picked
-          ? "border-[#4BA3FF] bg-[#4BA3FF]/10"
-          : "border-[#2E2E2E] hover:border-[#4A4A4A] hover:bg-white/[0.03]",
-      )}
-    >
-      {src ? (
-        <button
-          type="button"
-          title={listen}
-          aria-label={listen}
-          onClick={() => {
-            const el = audio.current;
-            if (!el) return;
-            if (el.paused) void el.play().catch(() => undefined);
-            else el.pause();
-          }}
-          className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full bg-white/10 text-white transition-colors hover:bg-white/20"
-        >
-          {playing ? (
-            <GlassPauseIcon className="size-3.5" />
-          ) : (
-            <GlassPlayIcon className="ms-px size-3.5" />
-          )}
-          <audio
-            ref={audio}
-            src={src}
-            preload="none"
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => setPlaying(false)}
-          />
-        </button>
-      ) : (
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/5 text-[#8A8A8A]">
-          <MusicIcon className="size-3.5" />
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={onClick}
-        className="min-w-0 flex-1 cursor-pointer truncate text-start text-[13px] text-[#E5E5E5] outline-none"
-      >
-        {name}
-      </button>
-      {picked && (
-        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#4BA3FF] text-white">
-          <CheckIcon className="size-3" />
-        </span>
-      )}
-    </div>
   );
 }

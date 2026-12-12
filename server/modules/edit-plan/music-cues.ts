@@ -1,10 +1,11 @@
-import { editSkillRules } from "../script/edit-skill-rules.js";
+import { rulesFor } from "../script/edit-skill-rules.js";
 import { reviewMusicPicks } from "./music-picks-review.js";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AudioClip, MusicCue } from "../../../shared/timeline.js";
 import type { SceneMusic } from "../../../shared/types.js";
+import type { VideoFormat } from "../../../shared/video-format.js";
 import { dataDir } from "../../env.js";
 import { isFreshBuild } from "./fresh-build.js";
 import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
@@ -82,6 +83,9 @@ function plannedStretches(sorted: MusicCueScene[]): { fromScene: number; toScene
 }
 
 /** The video's music cues (none when nothing needs music), with a note for the QA report. */
+/** The rules the music step reads: the shared sound rules and the video format's own numbers (image when unknown). */
+export const musicRules = (format?: VideoFormat) => rulesFor("music", format ?? "image");
+
 export async function musicCuesFor(
   caller: Caller,
   scenes: MusicCueScene[],
@@ -89,6 +93,7 @@ export async function musicCuesFor(
   totalMs: number,
   targetLufs: number,
   videoGenre?: string,
+  format?: VideoFormat,
 ): Promise<{ cues: MusicCue[]; note: string; missing: boolean }> {
   const tracks = getSystemSoundLibrary().sounds.filter((s) => s.category === "music" && s.duration >= MIN_TRACK_SEC && !NOVELTY.test(s.name));
   if (tracks.length === 0) return { cues: [], missing: true, note: "Thư viện hệ thống chưa có nhạc nền." };
@@ -111,7 +116,7 @@ export async function musicCuesFor(
   }));
   const options = tracks.map((t) => ({ id: t.id, name: t.name, durationSec: t.duration, ...(t.use ? { use: t.use } : {}) }));
   // The music rules are read each time; a change to them is a change to the cached answer.
-  const skillRules = editSkillRules("music");
+  const skillRules = musicRules(format);
   const key = createHash("sha1")
     .update(JSON.stringify([PICKS_VERSION, input, planned, options, promptOf(ctx, pickMusicCuesTask, "system"), videoGenre ?? null, skillRules ?? ""]))
     .digest("hex")

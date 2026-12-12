@@ -64,42 +64,6 @@ export type { Speak } from "./voice-takes.js";
 const errorMessage = (err: unknown) =>
   err instanceof Error ? err.message : String(err);
 
-/** Rebuilds waiting for the settings to stop changing, by video. */
-const rebuildTimers = new Map<string, ReturnType<typeof setTimeout>>();
-/** How long the settings must rest before a built video is built again on its own. */
-const REBUILD_AFTER_MS = 4000;
-
-/**
- * A built video whose settings changed is built again on its own (30/11/2026, the user: "changes that need no AI are
- * saved and the video is ready to download, no rebuild by hand"): once the settings rest a few seconds, so a slider
- * dragged around builds once. Nothing is asked of the AI again (the picks, the readings and the voice are kept), so
- * it is the picture and sound put together again. A build already running is waited for, then this one runs.
- */
-export function scheduleRebuild(userId: string, videoId: string): void {
-  const timer = rebuildTimers.get(videoId);
-  if (timer) clearTimeout(timer);
-  rebuildTimers.set(
-    videoId,
-    setTimeout(() => {
-      rebuildTimers.delete(videoId);
-      if (jobs.get(videoId)?.running) {
-        scheduleRebuild(userId, videoId);
-        return;
-      }
-      const video = getVideo(userId, videoId);
-      if (!video?.result || video.status !== "ready") return;
-      try {
-        startBuild(userId, videoId);
-      } catch (err) {
-        logger.warn("threads auto rebuild failed", {
-          videoId,
-          error: errorMessage(err),
-        });
-      }
-    }, REBUILD_AFTER_MS),
-  );
-}
-
 export function startBuild(
   userId: string,
   videoId: string,
@@ -170,18 +134,25 @@ export async function prepareBuild(
   const memes: MemeSource[] = [];
   let memeFor: Map<string, MemeSource> | undefined;
   /** The sound effect the AI put on a card's moment (a card with no meme, or whose meme has its own sound). */
-  const cardSounds = new Map<string, { path: string; volume: number }>();
+  const cardSounds = new Map<
+    string,
+    { path: string; volume: number; seconds?: number }
+  >();
   // Every video asks: a comedy for its memes and sounds, any video for the sounds on its pictures' pauses.
   {
     status.step = "Chọn meme và tiếng hiệu ứng theo tình huống";
-    if (memePool(userId, video.settings).length > 0) memeFor = new Map();
+    status.stage = "sounds";
     const moments = await memePicksFor(userId, video, { refresh: true });
+    // A comedy's memes, and memes put on cards of any video by hand (or with "AI chọn meme").
+    if (memePool(userId, video.settings).length > 0 || moments.picks.length > 0)
+      memeFor = new Map();
     for (const pick of moments.sounds) {
       const sfx = findSystemSound(pick.soundId);
       if (sfx)
         cardSounds.set(pick.cardId, {
           path: systemSoundPath(sfx),
           volume: pick.volume,
+          seconds: sfx.duration,
         });
     }
     for (const pick of moments.picks) {
@@ -217,11 +188,13 @@ export async function prepareBuild(
   // What each line is read as: abbreviations and teencode by their meaning (the AI, kept per line; the dictionary
   // when it does not answer in time).
   status.step = "Chuẩn bị lời đọc (viết tắt theo ngữ cảnh)";
+  status.stage = "words";
   const readings = readingsOf(
     lines,
     await spokenLines(userId, lines, { ai: true }),
   );
   status.step = "Đọc lời cho từng thẻ";
+  status.stage = "voice";
   const readingOf = (speech: string) =>
     readings.get(speech) ?? { words: speech };
   /** Every part to read, with the voice of whoever wrote it. */

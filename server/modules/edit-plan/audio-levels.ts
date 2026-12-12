@@ -38,7 +38,7 @@ export const BED_HANDOVER_MS = 750;
 export const PLAIN_POP_GAP_MS = 5000;
 
 /** The voice is brought to about this loudness (the mix is the voice), its true peak under this… */
-export const VOICE_TARGET_LUFS = -16;
+export const VOICE_TARGET_LUFS = -14;
 
 export const VOICE_PEAK_CEILING_DB = -2;
 
@@ -115,12 +115,19 @@ export const TIME_PRESSURE = /đếm ngược|hạn chót|deadline|hết giờ|c
 export const AMBIENCE_UNDER_VOICE_DB = 20;
 
 /** The whole mix: no 100 ms window above this sample peak (an effect making it run hotter is turned down by at most this much)… */
-export const MIX_PEAK_CEILING_DB = -1.5;
+export const MIX_PEAK_CEILING_DB = -1;
 
 export const MIX_MAX_CUT_DB = 6;
 
 /** …and its loudness within this of the voice's target. */
 export const MIX_LUFS_TOLERANCE = 2;
+
+/** The whole mix under the target by more than this is lifted (every clip by one gain)… */
+export const MIX_MAKEUP_MIN_DB = 0.5;
+/** …by at most this… */
+export const MIX_MAKEUP_MAX_DB = 6;
+/** …keeping its true peak this far under MIX_PEAK_CEILING_DB. */
+export const MIX_MAKEUP_MARGIN_DB = 0.3;
 
 /** A moment a sound could go with, and what it would mean (null: only if the AI finds one). */
 export interface SoundEvent {
@@ -132,6 +139,8 @@ export interface SoundEvent {
   sceneIndex: number;
   priority: number;
   planned?: PlannedSound;
+  /** The sound of a held reaction (`shared/hold-reaction.ts`): never thinned, and reported when none fits — the shot has no words. */
+  mustSound?: boolean;
 }
 
 /** A planned sound that is a comic accent (it may be a meme sound; it lands after the words it closes). */

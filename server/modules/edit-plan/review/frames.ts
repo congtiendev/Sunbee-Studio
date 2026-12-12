@@ -3,6 +3,8 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   DECOR_LAYER,
+  keyframeValue,
+  transformAt as timelineTransformAt,
   type ClipTransform,
   type Timeline,
   type TimelineKeyframe,
@@ -33,44 +35,14 @@ export interface FrameJob {
   crop?: [number, number, number, number];
 }
 
-/** A clip's transform at a moment: its keyframes, linear, each property on its own. */
-function transformAt(
-  clip: {
-    startMs: number;
-    transform: ClipTransform;
-    keyframes?: TimelineKeyframe[];
-  },
-  ms: number,
-): ClipTransform {
-  const rel = ms - clip.startMs;
-  const value = { ...clip.transform };
-  for (const key of ["x", "y", "scale", "rotation", "opacity"] as const) {
-    const points = (clip.keyframes ?? [])
-      .filter((k) => k[key] !== undefined)
-      .sort((a, b) => a.atMs - b.atMs);
-    if (points.length === 0) continue;
-    if (rel <= points[0]!.atMs) value[key] = points[0]![key]!;
-    else if (rel >= points.at(-1)!.atMs) value[key] = points.at(-1)![key]!;
-    else {
-      const k = points.findIndex((p) => p.atMs > rel);
-      const [a, b] = [points[k - 1]!, points[k]!];
-      value[key] =
-        a[key]! + ((b[key]! - a[key]!) * (rel - a.atMs)) / (b.atMs - a.atMs);
-    }
-  }
-  return value;
+/** A clip's transform at a moment (absolute `ms`): its keyframes with their easing — the Timeline's one interpolation. */
+function transformAt(clip: { startMs: number; transform: ClipTransform; keyframes?: TimelineKeyframe[] }, ms: number): ClipTransform {
+  return timelineTransformAt(clip, ms - clip.startMs);
 }
 
 /** A clip's brightness at a moment (0 = as drawn, -1..1): the backdrop dimmed while illustrations are on. */
 function brightnessAt(clip: { startMs: number; keyframes?: TimelineKeyframe[] }, ms: number): number {
-  const rel = ms - clip.startMs;
-  const points = (clip.keyframes ?? []).filter((k) => k.brightness !== undefined).sort((a, b) => a.atMs - b.atMs);
-  if (points.length === 0) return 0;
-  if (rel <= points[0]!.atMs) return points[0]!.brightness!;
-  if (rel >= points.at(-1)!.atMs) return points.at(-1)!.brightness!;
-  const k = points.findIndex((p) => p.atMs > rel);
-  const [a, b] = [points[k - 1]!, points[k]!];
-  return a.brightness! + ((b.brightness! - a.brightness!) * (rel - a.atMs)) / (b.atMs - a.atMs);
+  return keyframeValue(clip.keyframes, "brightness", ms - clip.startMs) ?? 0;
 }
 
 const esc = (s: string) =>

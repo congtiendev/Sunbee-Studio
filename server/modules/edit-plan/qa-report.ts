@@ -9,6 +9,8 @@ const OWNER: Record<EditPlanDiagnostic["owner"], string> = {
   "image-prompt": "Prompt ảnh",
   asset: "Ảnh / tài nguyên",
   script: "Kịch bản",
+  world: "Thế giới (video code)",
+  film: "Kế hoạch phim (video code)",
 };
 const SEVERITY: Record<EditPlanDiagnostic["severity"], string> = { error: "Lỗi", warning: "Cảnh báo", info: "Ghi chú" };
 

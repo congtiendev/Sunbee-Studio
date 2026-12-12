@@ -49,8 +49,8 @@ void test("a plan that follows the rules is left exactly as it is, and the input
 
 void test("the skill's rules are read from its files, whole sections only, without the notes about the code", () => {
   const rules = editSkillRules();
-  assert.ok(rules, "the capcut-editing folder is in the repo");
-  // (capcut-editing/rules.md, giai đoạn 8: the plan reads §1, 2, 6, 7, 9, 10.)
+  assert.ok(rules, "the editing skills (video-craft, audio-mix, capcut-editing) are in the repo");
+  // (the plan reads video-craft §1, 2, 6 + capcut-editing §2 + audio-mix §7, 9, 10.)
   assert.ok(rules!.includes("## 2. Số chung của nhà"), "the house numbers are in");
   assert.ok(rules!.includes("## 6. Chuyển cảnh"), "how a transition is chosen is in");
   assert.ok(rules!.includes("## 7. Chọn âm thanh"), "how a sound is chosen is in");

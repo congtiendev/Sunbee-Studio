@@ -11,6 +11,9 @@ import {
   THREADS_VIDEO_LENGTHS,
   rankThreads,
   type ThreadsComment,
+  type ThreadsCrawlStats,
+  THREADS_VIDEO_SCORE_MIN,
+  videoScore,
   type ThreadsSourceKind,
 } from "../../../shared/threads-video.js";
 import { dataDir } from "../../env.js";
@@ -114,7 +117,12 @@ async function scrollForMore(page: Page): Promise<void> {
   const before = new Set(
     (await page.evaluate(POST_CODES_ON_PAGE).catch(() => [])) as string[],
   );
+  // The wheel scrolls what is under the pointer: it goes to the middle of the page first. The page is also scrolled
+  // itself, to its last post (2/12/2026: the feed showed the same few posts on every pass — the wheel scrolled nothing).
+  const size = page.viewportSize();
+  if (size) await page.mouse.move(size.width / 2, size.height / 2);
   await page.mouse.wheel(0, 3200);
+  await page.evaluate(SCROLL_TO_LAST_POST).catch(() => undefined);
   const start = Date.now();
   let count = before.size;
   let changedAt = 0;
@@ -131,6 +139,16 @@ async function scrollForMore(page: Page): Promise<void> {
     } else if (Date.now() - changedAt >= SETTLE_MS) return;
   }
 }
+
+/** Brings the page's last post into view and a bit past it, so the page asks for the next ones. */
+const SCROLL_TO_LAST_POST = `(() => {
+  const links = document.querySelectorAll('a[href*="/post/"]');
+  const last = links[links.length - 1];
+  if (last) last.scrollIntoView({ block: "end" });
+  window.scrollBy(0, 1200);
+  const doc = document.scrollingElement || document.documentElement;
+  doc.scrollTop = doc.scrollHeight;
+})()`;
 
 /** How long the page must stay unchanged after new posts came before the next scroll. */
 const SETTLE_MS = 400;
@@ -375,37 +393,88 @@ export async function crawlPost(
   );
 }
 
+/** A run's counts, filled in as it scrolls (`ThreadsCrawlStats`). */
+export function emptyCrawlStats(): ThreadsCrawlStats {
+  return {
+    seen: 0,
+    lowLikes: 0,
+    known: 0,
+    otherTag: 0,
+    notVideo: 0,
+    scrolls: 0,
+    stop: "full",
+  };
+}
+
 /**
- * Scrolls until `want` posts that are not in `known` and have at least `THREADS_MIN_LIKES` hearts have been seen. A page that keeps no more posts (a feed that
- * ended, a wall for the signed-out) stops it after three scrolls with nothing new on the page at all.
+ * Whether a post read from a page passes the filter its row meets once saved (`dropPostsUnderBar`: the video score
+ * without the AI, from its words and numbers, at least `THREADS_VIDEO_SCORE_MIN`).
+ */
+function canBecomeVideo(p: PagePost): boolean {
+  return (
+    videoScore({
+      text: p.text,
+      likes: p.likes,
+      replies: p.replies,
+      imageUrls: p.imageUrls,
+      media: p.media.map((m) => ({ kind: m.kind, url: m.url })),
+    }).score >= THREADS_VIDEO_SCORE_MIN
+  );
+}
+
+/** Scrolls with nothing new on the page at all before the page counts as ended (a feed that ended, a wall). */
+const STALE_SCROLLS = 4;
+
+/**
+ * Scrolls until `want` posts that are not in `known` and have at least `THREADS_MIN_LIKES` hearts have been seen. A
+ * page that keeps no more posts (a feed that ended, a wall for the signed-out) stops it after `STALE_SCROLLS` scrolls
+ * with nothing new on the page at all. `stats` counts what was seen and why it stopped.
  */
 async function collectFresh(
   page: Page,
   known: ReadonlySet<string>,
   want: number,
   maxScrolls: number,
+  minLikes: number = THREADS_MIN_LIKES,
+  /** Only posts this accepts count (a topic takes only posts with its own tag). */
+  accept: (post: PagePost) => boolean = () => true,
+  stats: ThreadsCrawlStats = emptyCrawlStats(),
 ): Promise<PagePost[]> {
   const fresh = new Map<string, PagePost>();
   const seen = new Set<string>();
+  const bar = Math.max(THREADS_MIN_LIKES, minLikes);
   let stale = 0;
+  stats.stop = "limit";
   for (let i = 0; i <= maxScrolls; i++) {
     const posts = (await page.evaluate(EXTRACT_POSTS_SCRIPT)) as PagePost[];
     const before = seen.size;
     for (const p of posts) {
+      const first = !seen.has(p.code);
       seen.add(p.code);
       const had = fresh.get(p.code);
       if (had) had.likes = Math.min(had.likes, p.likes);
-      if (
-        !known.has(p.code) &&
-        !fresh.has(p.code) &&
-        p.likes >= THREADS_MIN_LIKES
-      )
-        fresh.set(p.code, p);
+      if (!first) continue;
+      stats.seen++;
+      if (known.has(p.code)) stats.known++;
+      else if (p.likes < bar) stats.lowLikes++;
+      else if (!accept(p)) stats.otherTag++;
+      // A post that can't become a video (foreign words, selling, too few comments…) would be dropped once saved:
+      // it does not count, so the run looks on until `want` posts that stay (2/12/2026, the user: "20 after the
+      // filter").
+      else if (!canBecomeVideo(p)) stats.notVideo++;
+      else fresh.set(p.code, p);
     }
-    if (fresh.size >= want) break;
+    if (fresh.size >= want) {
+      stats.stop = "full";
+      break;
+    }
     stale = seen.size === before ? stale + 1 : 0;
-    if (stale >= 3) break;
+    if (stale >= STALE_SCROLLS) {
+      stats.stop = "end";
+      break;
+    }
     await scrollForMore(page);
+    stats.scrolls++;
   }
   return [...fresh.values()].slice(0, want);
 }
@@ -628,7 +697,11 @@ export async function loadFeed(
   userId: string,
   known: ReadonlySet<string>,
   want: number,
-  { maxScrolls = 30 }: { maxScrolls?: number } = {},
+  {
+    maxScrolls = 80,
+    minLikes,
+    stats,
+  }: { maxScrolls?: number; minLikes?: number; stats?: ThreadsCrawlStats } = {},
 ): Promise<FeedResult> {
   return withBrowser(userId, "đọc bảng tin Threads", async (context, page) => {
     let trending: string[] = [];
@@ -642,15 +715,66 @@ export async function loadFeed(
     } catch {
       // The trending list is a bonus: the feed below is what counts.
     }
-    await page.goto("https://www.threads.com/", {
-      waitUntil: "domcontentloaded",
-      timeout: GOTO_TIMEOUT_MS,
-    });
-    await waitForPosts(page);
-    const posts = await collectFresh(page, known, want, maxScrolls);
+    // Threads has posts without end (2/12/2026, the user: "there's no such thing as not enough posts"): when one pass
+    // of the feed ends short, the feed is opened again (it serves new posts each time) until there are `want`, for as
+    // long as a run may take.
+    const posts: PagePost[] = [];
+    const have = new Set(known);
+    const until = Date.now() + LOAD_BUDGET_MS;
+    for (let pass = 0; pass < LOAD_PASSES; pass++) {
+      if (posts.length >= want || (pass > 0 && Date.now() > until)) break;
+      await page.goto("https://www.threads.com/", {
+        waitUntil: "domcontentloaded",
+        timeout: GOTO_TIMEOUT_MS,
+      });
+      await waitForPosts(page);
+      const one = emptyCrawlStats();
+      const more = await collectFresh(
+        page,
+        have,
+        want - posts.length,
+        maxScrolls,
+        minLikes,
+        undefined,
+        one,
+      );
+      addStats(stats, one);
+      for (const p of more) have.add(p.code);
+      posts.push(...more);
+    }
     await keepImages(context, userId, posts);
     return { posts, trending };
   });
+}
+
+/** How long a run keeps looking for posts, and the most times it opens its pages again, before it stops short. */
+const LOAD_BUDGET_MS = 6 * 60_000;
+const LOAD_PASSES = 8;
+
+/** Adds one pass's counts to a run's. */
+function addStats(
+  into: ThreadsCrawlStats | undefined,
+  one: ThreadsCrawlStats,
+): void {
+  if (!into) return;
+  into.seen += one.seen;
+  into.lowLikes += one.lowLikes;
+  into.known += one.known;
+  into.otherTag += one.otherTag;
+  into.notVideo += one.notVideo;
+  into.scrolls += one.scrolls;
+  into.stop = one.stop;
+}
+
+/**
+ * The pages of a topic's source, one per pass: its tag page or search, then the newest posts of a search for it, then
+ * its first page again (Threads serves it anew).
+ */
+function sourceUrl(source: TopicSource, pass: number): string {
+  const word = source.value.trim().replace(/^#/, "");
+  return pass % 2 === 1
+    ? `https://www.threads.com/search?q=${encodeURIComponent(word)}&serp_type=default&filter=recent`
+    : listingUrl(source.kind, source.value);
 }
 
 export interface TopicSource {
@@ -668,28 +792,56 @@ export async function loadTopic(
   known: ReadonlySet<string>,
   want: number,
   onSource: (source: TopicSource, n: number, total: number) => void,
-  { maxScrolls = 25 }: { maxScrolls?: number } = {},
+  {
+    maxScrolls = 60,
+    minLikes,
+    accept,
+    stats,
+  }: {
+    maxScrolls?: number;
+    minLikes?: number;
+    accept?: (post: PagePost) => boolean;
+    /** Filled in across every source. */
+    stats?: ThreadsCrawlStats;
+  } = {},
 ): Promise<{ posts: PagePost[]; source: string }[]> {
   return withBrowser(userId, "đọc bài của chủ đề", async (context, page) => {
     const have = new Set(known);
     const out: { posts: PagePost[]; source: string }[] = [];
     let got = 0;
-    for (const [i, source] of sources.entries()) {
-      if (got >= want) break;
-      onSource(source, i + 1, sources.length);
-      await page.goto(listingUrl(source.kind, source.value), {
-        waitUntil: "domcontentloaded",
-        timeout: GOTO_TIMEOUT_MS,
-      });
-      await waitForPosts(page);
-      const posts = await collectFresh(page, have, want - got, maxScrolls);
-      await keepImages(context, userId, posts);
-      for (const p of posts) have.add(p.code);
-      got += posts.length;
-      out.push({
-        posts,
-        source: `${source.kind === "tag" ? "tag" : "search"}:${source.value}`,
-      });
+    // Every source, then every source again by its newest posts, and so on until `want` posts are in (2/12/2026: a run
+    // stopped short while Threads had plenty), for as long as a run may take.
+    const until = Date.now() + LOAD_BUDGET_MS;
+    for (let pass = 0; pass < LOAD_PASSES; pass++) {
+      if (got >= want || (pass > 0 && Date.now() > until)) break;
+      for (const [i, source] of sources.entries()) {
+        if (got >= want || (pass > 0 && Date.now() > until)) break;
+        onSource(source, i + 1, sources.length);
+        await page.goto(sourceUrl(source, pass), {
+          waitUntil: "domcontentloaded",
+          timeout: GOTO_TIMEOUT_MS,
+        });
+        await waitForPosts(page);
+        const one = emptyCrawlStats();
+        const posts = await collectFresh(
+          page,
+          have,
+          want - got,
+          maxScrolls,
+          minLikes,
+          accept,
+          one,
+        );
+        addStats(stats, one);
+        await keepImages(context, userId, posts);
+        for (const p of posts) have.add(p.code);
+        got += posts.length;
+        if (posts.length > 0)
+          out.push({
+            posts,
+            source: `${source.kind === "tag" ? "tag" : "search"}:${source.value}`,
+          });
+      }
     }
     return out;
   });

@@ -42,3 +42,12 @@ export const VISUAL_PLAN_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
 
 /** A short structured pick (a few keys and a sentence of reason), plus thinking. */
 export const SHORT_PICK_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
+
+/** A painter script (Python, ~6k characters: a place drawn element by element, or a figures module) plus thinking. */
+export const PAINTER_SCRIPT_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
+
+/** A few scenes' film plans (~1.1k characters each: layers, camera keys, acts, words on screen) plus thinking. */
+export const FILM_PLAN_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;
+
+/** The AI's look at a code video's film (a contact sheet of ≤ 10 scenes): its findings, with thinking. */
+export const FILM_REVIEW_OUTPUT_TOKENS = MAX_MODEL_OUTPUT_TOKENS;

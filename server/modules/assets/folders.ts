@@ -1,16 +1,20 @@
 import type { LibraryAsset } from "../../../shared/types.js";
+import { INSTAGRAM_LIBRARY_CATEGORY } from "../../../shared/capcut-templates.js";
+import { PHOTO_LIBRARY_CATEGORY } from "../../../shared/photo-catalog.js";
 import { getDb } from "../../services/db/client.js";
 
 /**
  * The folders of the media library, so it never shows everything in one heap: the background clips (tagged
- * `video-nen`, the looping backdrops of the Threads videos), the memes (stickers and reaction pictures
+ * `video-nen`, the looping backdrops of the Threads videos), the background photos (the free photo catalog's and the
+ * pictures downloaded from Instagram — the templates' slot pictures), the background music, the memes (stickers and reaction pictures
  * tagged `meme-ghep`), one folder per project for the pictures its videos were made with (found through the scene
  * resources that list them), the audio, and what is left.
  */
 
 export interface LibraryFolder {
   key: string;
-  kind: "background" | "music" | "meme" | "project" | "audio" | "other";
+  kind:
+    "background" | "photo" | "music" | "meme" | "project" | "audio" | "other";
   /** A project's name; the other kinds are named by the page. */
   name?: string;
   count: number;
@@ -26,6 +30,14 @@ export const MUSIC_TAG = "nhac-nen";
 const isMusic = (a: Pick<LibraryAsset, "tags" | "mediaType" | "category">) =>
   a.mediaType === "audio" &&
   (a.tags.includes(MUSIC_TAG) || /nhạc|music/i.test(a.category ?? ""));
+
+/** A background photo: the free photo catalog's ("Ảnh nền") or a picture downloaded from an Instagram post. */
+const isPhoto = (a: Pick<LibraryAsset, "tags" | "mediaType" | "category">) =>
+  a.mediaType === "image" &&
+  (a.tags.includes("anh-nen") ||
+    a.tags.includes("instagram") ||
+    a.category === PHOTO_LIBRARY_CATEGORY ||
+    a.category === INSTAGRAM_LIBRARY_CATEGORY);
 
 const isMeme = (a: Pick<LibraryAsset, "tags" | "category">) =>
   a.category === "meme" || a.tags.includes("meme-ghep");
@@ -84,6 +96,32 @@ function projectsOfAssets(
   return out;
 }
 
+/**
+ * Tags of pictures the studio made or brought in for a video (imported prompt packs, image tools, found real photos,
+ * scratch pictures): they belong to their projects, not to a template's slot picker (4/12/2026).
+ */
+const STUDIO_TAGS = [
+  "batch-import",
+  "cong-cu-anh",
+  "tim-tu-dong",
+  "anh-tam",
+  "item-anh-that",
+  "nen-anh-that",
+];
+
+/** The items that are not a studio project's pictures (none of the project folders, none of the studio's tags). */
+export function withoutStudioPictures(
+  userId: string,
+  assets: readonly LibraryAsset[],
+): LibraryAsset[] {
+  const keys = folderKeys(userId, assets);
+  return assets.filter(
+    (a) =>
+      !keys.get(a.id)?.startsWith("project:") &&
+      !a.tags.some((t) => STUDIO_TAGS.includes(t)),
+  );
+}
+
 /** The folder key of each item, by asset id. */
 export function folderKeys(
   userId: string,
@@ -92,12 +130,17 @@ export function folderKeys(
   const projects = projectsOfAssets(
     userId,
     assets.filter(
-      (a) => a.mediaType !== "audio" && !isMeme(a) && !isBackground(a),
+      (a) =>
+        a.mediaType !== "audio" &&
+        !isMeme(a) &&
+        !isBackground(a) &&
+        !isPhoto(a),
     ),
   );
   const out = new Map<string, string>();
   for (const a of assets) {
     if (isBackground(a)) out.set(a.id, "background");
+    else if (isPhoto(a)) out.set(a.id, "photo");
     else if (isMusic(a)) out.set(a.id, "music");
     else if (isMeme(a)) out.set(a.id, "meme");
     else if (a.mediaType === "audio") out.set(a.id, "audio");
@@ -109,7 +152,11 @@ export function folderKeys(
   return out;
 }
 
-/** The folders that hold something, in the order the page shows them: memes, the projects (biggest first), audio, the rest. */
+/**
+ * The folders in the order the page shows them: backdrops, background photos, music, memes, the projects (biggest
+ * first), audio, the rest. Only the ones that hold something — but the background photos and the music always, as
+ * the page adds to them there (Instagram, a video's sound).
+ */
 export function libraryFolders(
   userId: string,
   assets: readonly LibraryAsset[],
@@ -133,11 +180,18 @@ export function libraryFolders(
       name: names.get(key),
       count,
     }));
-  const one = (key: string, kind: LibraryFolder["kind"]): LibraryFolder[] =>
-    counts.get(key) ? [{ key, kind, count: counts.get(key)! }] : [];
+  const one = (
+    key: string,
+    kind: LibraryFolder["kind"],
+    always = false,
+  ): LibraryFolder[] =>
+    counts.get(key) || always
+      ? [{ key, kind, count: counts.get(key) ?? 0 }]
+      : [];
   return [
     ...one("background", "background"),
-    ...one("music", "music"),
+    ...one("photo", "photo", true),
+    ...one("music", "music", true),
     ...one("meme", "meme"),
     ...projectFolders,
     ...one("audio", "audio"),

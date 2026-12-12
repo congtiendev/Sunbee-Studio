@@ -30,6 +30,9 @@ import {
   END_AFTER_SOUND_MS,
   SOUND_PLAYOUT_MAX_MS,
   MIX_LUFS_TOLERANCE,
+  MIX_MAKEUP_MARGIN_DB,
+  MIX_MAKEUP_MAX_DB,
+  MIX_MAKEUP_MIN_DB,
   MIX_MAX_CUT_DB,
   MIX_PEAK_CEILING_DB,
   MUSIC_UNDER_VOICE_MAX_DB,
@@ -67,7 +70,7 @@ import { effectDips, pausesBetween } from "./music-bed.js";
 import { musicCueClips, musicCuesFor } from "./music-cues.js";
 import { soundPicksFor, type MomentScene } from "./sound-direction.js";
 import { VIDEO_GENRE_WORDS } from "../../../shared/video-format.js";
-import { BED_MEANINGS, LEAD_IN_MEANINGS, ONCE_PER_VIDEO, SOUND_MEANINGS, soundLibrary, type LibrarySound, type SoundMeaning } from "./sound-library.js";
+import { BED_MEANINGS, LEAD_IN_MEANINGS, ONCE_PER_VIDEO, SOUND_MEANINGS, soundForMeaning, soundLibrary, type LibrarySound, type SoundMeaning } from "./sound-library.js";
 import { textDirectionFor } from "./text-direction.js";
 import type { TextFonts } from "./text-fonts.js";
 import { finishTexts, isHeadingText, speechText, withSubtitleKeys, type TextRole } from "./text-motion.js";
@@ -170,7 +173,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
   const sentAudio = new Set<string>();
   // The recipe's effect level is how far under the voice's loudness an effect sits while it speaks (default 9 dB).
   const underVoiceDb = Math.max(SFX_IN_PAUSE_UNDER_DB, -recipe.sfx.volumeDb || SFX_UNDER_VOICE_DB);
-  // ---- the voice: about −16 LUFS with its true peak under −2 dBTP (room for the effects) ----
+  // ---- the voice: about −14 LUFS with its true peak under −2 dBTP (room for the effects) ----
   let voicePeakDb = -Infinity;
   const voiceGains: number[] = [];
   for (const clip of voiceClips) {
@@ -246,7 +249,8 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       // never right next to a sound that does say something — eighteen identical pops are noise, not design.
       const crowdedPop =
         event.priority === 0 && kept.some((k) => (k.priority === 0 ? Math.abs(k.atMs - event.atMs) < PLAIN_POP_GAP_MS : Math.abs(k.atMs - event.atMs) < 1500));
-      if (!tooClose && !crowdedPop && inMinute < recipe.sfx.maxPerMinute) kept.push(event);
+      // (A held reaction's sound is never thinned: the shot has no words, its sound is all there is — 2/12/2026.)
+      if (event.mustSound || (!tooClose && !crowdedPop && inMinute < recipe.sfx.maxPerMinute)) kept.push(event);
     }
     kept.sort((a, b) => a.atMs - b.atMs);
     let library: LibrarySound[] = [];
@@ -300,16 +304,25 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       momentScene,
       video.videoGenre ? VIDEO_GENRE_WORDS[video.videoGenre] : undefined,
       memeGapFor(video.videoGenre),
+      video.videoFormat,
     );
     if (ai.note) {
       diag({ ruleId: ai.picks.size ? "AUD_SFX_PICKED" : "AUD_SFX_RULES", severity: ai.picks.size ? "info" : "warning", message: ai.note, owner: "builder" });
+      if (ai.wanted.length > 0)
+        diag({
+          ruleId: "AUD_LIBRARY_GAP",
+          severity: "warning",
+          message: `Thư viện chưa có âm hợp cho ${ai.wanted.length} khoảnh khắc nên đang để im: ${ai.wanted.join("; ")}. Thêm các âm này vào Thư viện → Âm thanh rồi dựng lại.`,
+          owner: "builder",
+          autoFixed: false,
+        });
     }
     const byId = new Map(library.map((sound) => [sound.id, sound]));
     /** The meaning each sound serves, and each meaning's sound (one family per meaning). */
     const owner = new Map<string, SoundMeaning>();
     const family = new Map<SoundMeaning, LibrarySound>();
     const soundFor = (meaning: SoundMeaning) =>
-      family.get(meaning) ?? library.find((sound) => sound.meanings.includes(meaning) && !owner.has(sound.id));
+      family.get(meaning) ?? soundForMeaning(library, meaning, new Set(owner.keys()));
     let lastComedyAt = -Infinity;
     const lastOf = new Map<SoundMeaning, number>();
     const usedOnce = new Set<SoundMeaning>();
@@ -385,15 +398,28 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         at += len - BED_LOOP_CROSSFADE_MS;
       }
     };
+    /** Held reactions left without a sound (the library has none that fits): reported, never silently skipped. */
+    const silentHolds: string[] = [];
+    /** Held reactions whose chosen sound could not sound on the face (riser/bed/spent braam), given another. */
+    const holdFixed: string[] = [];
     for (const [n, event] of kept.entries()) {
       const pick = ai.picks.get(`m${n + 1}`);
+      const unsounded = () => {
+        if (event.mustSound) silentHolds.push(`${event.about.slice(0, 80)} (cảnh ${event.sceneIndex}, ${(event.atMs / 1000).toFixed(1)} s)`);
+      };
       // RULE (22/11/2026, "video hài thì sound nên ưu tiên dùng sound meme"): in a comedy video a planned reaction of a
       // character (a feeling, not an object's noise) takes the meme of that feeling, whatever the AI chose — silence
       // or a real sound. Spacing (`memeGapFor`) still thins them.
-      const meme = video.videoGenre === "comedy" && event.kind === "planned" && event.planned ? memeMeaningFor(event.planned) : null;
+      const meme =
+        video.videoGenre === "comedy" && event.kind === "planned" && event.planned
+          ? (memeMeaningFor(event.planned) ?? (event.mustSound ? "gag" : null))
+          : null;
       const memeFirst = meme !== null && !(pick?.soundId && SOUND_MEANINGS[pick.meaning]?.comedy);
       // The AI chose silence: nothing beats a wrong sound.
-      if (pick && !pick.soundId && !memeFirst) continue;
+      if (pick && !pick.soundId && !memeFirst) {
+        unsounded();
+        continue;
+      }
       let meaning = memeFirst ? meme : (pick?.meaning ?? event.meaning);
       let pickedId = memeFirst ? undefined : (pick?.soundId ?? undefined);
       // A meme accent goes on a comedic beat (a punchline, the scene's big event), never on a thing that
@@ -403,22 +429,41 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         meaning = event.meaning && !SOUND_MEANINGS[event.meaning].comedy ? event.meaning : null;
         pickedId = undefined;
       }
-      if (!meaning) continue;
+      // RULE (12/12/2026, giai đoạn 6): a held reaction's sound is a beat ON the face — never a riser building into
+      // something else, a bed, or a once-a-video braam already spent (each of those could drop it silently: V1's
+      // 1.8 s hole after "đừng gửi thư lên Liên Hợp Quốc"). It takes the meme of its feeling (comedy) or its own meaning.
+      if (event.mustSound && meaning && (LEAD_IN_MEANINGS.has(meaning) || BED_MEANINGS.has(meaning) || (ONCE_PER_VIDEO.has(meaning) && usedOnce.has(meaning)))) {
+        meaning =
+          video.videoGenre === "comedy"
+            ? ((event.planned && memeMeaningFor(event.planned)) ?? "gag")
+            : event.meaning && !LEAD_IN_MEANINGS.has(event.meaning) && !BED_MEANINGS.has(event.meaning)
+              ? event.meaning
+              : null;
+        pickedId = undefined;
+        holdFixed.push(`cảnh ${event.sceneIndex}, ${(event.atMs / 1000).toFixed(1)} s → ${meaning ?? "không có"}`);
+      }
+      if (!meaning) {
+        unsounded();
+        continue;
+      }
       let sound = pickedId ? byId.get(pickedId) : undefined;
       // One sound, one meaning: the notification ping never comes back on a chart or the end card.
       if (sound && owner.has(sound.id) && owner.get(sound.id) !== meaning) sound = undefined;
       sound ??= soundFor(meaning);
       if (!sound) {
         warnings.push({ code: "sfxMissing", detail: meaning });
+        unsounded();
         continue;
       }
       // A braam the second time is boring: once a video.
       if (ONCE_PER_VIDEO.has(meaning) && usedOnce.has(meaning)) continue;
       const comedy = SOUND_MEANINGS[meaning].comedy;
-      if (comedy && event.atMs - lastComedyAt < memeGapFor(video.videoGenre)) continue;
-      if (ONCE_IN_A_WHILE.has(meaning) && event.atMs - (lastOf.get(meaning) ?? -Infinity) < SAME_MEANING_GAP_MS) continue;
-      // …nor right on a hand-picked sound that already says it.
-      if (pickedSfx.some((p) => p.meaning === meaning && Math.abs(p.atMs - event.atMs) < SAME_MEANING_GAP_MS)) continue;
+      if (!event.mustSound) {
+        if (comedy && event.atMs - lastComedyAt < memeGapFor(video.videoGenre)) continue;
+        if (ONCE_IN_A_WHILE.has(meaning) && event.atMs - (lastOf.get(meaning) ?? -Infinity) < SAME_MEANING_GAP_MS) continue;
+        // …nor right on a hand-picked sound that already says it.
+        if (pickedSfx.some((p) => p.meaning === meaning && Math.abs(p.atMs - event.atMs) < SAME_MEANING_GAP_MS)) continue;
+      }
       lastOf.set(meaning, event.atMs);
       if (comedy) lastComedyAt = event.atMs;
       owner.set(sound.id, meaning);
@@ -465,6 +510,22 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         fadeOutMs: Math.max(20, Math.min(300, Math.floor(length / 3))),
       });
     }
+    if (holdFixed.length > 0)
+      diag({
+        ruleId: "AUD_HOLD_SOUNDS",
+        severity: "info",
+        message: `Nhịp giữ phản ứng được AI chọn âm dẫn/âm nền/âm đã dùng (không kêu đúng lúc mặt phản ứng) nên đổi sang âm phản ứng: ${holdFixed.join("; ")}.`,
+        owner: "builder",
+        autoFixed: true,
+      });
+    if (silentHolds.length > 0)
+      diag({
+        ruleId: "AUD_LIBRARY_GAP",
+        severity: "warning",
+        message: `Nhịp giữ phản ứng chưa có âm hợp trong thư viện nên đang im: ${silentHolds.join("; ")}. Thêm âm phản ứng (meme đúng sắc thái với video hài, âm nhỏ của việc đang thấy với thể loại khác) vào Thư viện → Âm thanh rồi dựng lại.`,
+        owner: "builder",
+        autoFixed: false,
+      });
     // The beds under whole scenes (most scenes have none): what the AI chose, else ticking where the words
     // say time is running out.
     for (const moment of moodMoments) {
@@ -517,6 +578,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       cursor,
       VOICE_TARGET_LUFS - under,
       video.videoGenre ? VIDEO_GENRE_WORDS[video.videoGenre] : undefined,
+      video.videoFormat,
     );
     const pauses = pausesBetween(spoken, cursor);
     // Where the effects pile up (or one long one rings) the music steps down ~3 dB, or the stack clips.
@@ -582,14 +644,19 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       caller,
       placed.map((s) => {
         const scene = version.scenes.find((v) => v.index === s.sceneIndex);
+        // What the project's setting says this place sounds like (tiếng loa phường, mưa trên mái tôn…).
+        const heard = version.visualPlan?.setting?.places.find((p) => p.scenes.includes(s.sceneIndex))?.sounds ?? [];
+        const where = scene?.place !== undefined ? `Nơi chốn (kế hoạch dựng): ${scene.place}` : (scene?.visualDescription ?? "");
         return {
           index: s.sceneIndex,
           startMs: s.startMs,
           durationMs: s.durationMs,
-          setting: scene?.place !== undefined ? `Nơi chốn (kế hoạch dựng): ${scene.place}` : (scene?.visualDescription ?? ""),
+          // First: the ambience step keeps only the first 300 characters of this.
+          setting: heard.length > 0 ? `Nơi này nghe: ${heard.join("; ")}. ${where}` : where,
           said: scene?.narration ?? scene?.content ?? "",
         };
       }),
+      video.videoFormat,
     );
     for (const [n, segment] of ambience.segments.entries()) {
       let mediaId = media.get(segment.path)?.id;
@@ -598,6 +665,16 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         media.set(segment.path, { id: mediaId, kind: "audio", path: segment.path, durationMs: segment.durationMs });
       }
       audio.push(...ambienceClips(segment, mediaId, VOICE_TARGET_LUFS - AMBIENCE_UNDER_VOICE_DB, n + 1));
+    }
+    // Places whose sound the library lacks: the person adds a recording by hand (Library → Sounds), then builds again.
+    for (const { need, scenes: at } of ambience.wanted) {
+      diag({
+        ruleId: "AUD_LIBRARY_GAP",
+        severity: "warning",
+        message: `Thư viện chưa có âm nền hợp cho cảnh ${at.join(", ")}: cần ${need}. Thêm bản âm này vào Thư viện → Âm thanh (âm nền nơi chốn) rồi dựng lại.`,
+        owner: "builder",
+        autoFixed: false,
+      });
     }
     if (ambience.note) {
       diag({
@@ -764,6 +841,28 @@ export async function checkMix(audio: AudioClip[], media: TimelineMedia[], curso
     for (const [clip, db] of cuts) clip.volume = Math.round(clip.volume * 10 ** (-db / 20) * 1000) / 1000;
     const before = mix;
     if (cuts.size) mix = (await measureMix(audio, (id) => pathOf.get(id), cursor, MIX_PEAK_CEILING_DB)) ?? mix;
+    // RULE (12/12/2026, giai đoạn 6 — V1 −16.4 LUFS with 2.9 dB of headroom): each line is levelled to the target, but
+    // the pauses between them pull the whole mix under it. The whole mix goes up together (every clip by the same gain,
+    // so the balance stays) as far as the target, never past the peak ceiling (MIX_MAKEUP_MARGIN_DB kept under it).
+    const makeupDb =
+      fix && audio.some((a) => a.role === "voice") && mix.lufs < VOICE_TARGET_LUFS - MIX_MAKEUP_MIN_DB
+        ? Math.min(VOICE_TARGET_LUFS - mix.lufs, MIX_PEAK_CEILING_DB - MIX_MAKEUP_MARGIN_DB - mix.truePeakDb, MIX_MAKEUP_MAX_DB)
+        : 0;
+    if (makeupDb >= MIX_MAKEUP_MIN_DB) {
+      const gain = 10 ** (makeupDb / 20);
+      for (const clip of audio) clip.volume = Math.round(clip.volume * gain * 1000) / 1000;
+      const lifted = await measureMix(audio, (id) => pathOf.get(id), cursor, MIX_PEAK_CEILING_DB);
+      if (lifted) {
+        diag({
+          ruleId: "AUD_MIX_MAKEUP",
+          severity: "info",
+          message: `Cả bản trộn nâng đều +${makeupDb.toFixed(1)} dB (${mix.lufs.toFixed(1)} → ${lifted.lufs.toFixed(1)} LUFS, true peak ${lifted.truePeakDb.toFixed(1)} dBTP) — các câu đã đúng mức nhưng chỗ nghỉ kéo độ to tổng xuống.`,
+          owner: "builder",
+          autoFixed: true,
+        });
+        mix = lifted;
+      }
+    }
     const hotTimes = [...new Set(before.hot.map((h) => (h.atMs / 1000).toFixed(1)))].slice(0, 6).join("s, ");
     diag({
       ruleId: "AUD_MIX_LEVEL",

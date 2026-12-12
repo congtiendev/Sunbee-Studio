@@ -1,3 +1,4 @@
+import { codeStyleProblem } from "../../shared/code-styles.js";
 import { Router } from "express";
 import { requireAuth } from "../middleware/require-auth.js";
 import { getCategory } from "../services/db/categories-repo.js";
@@ -16,6 +17,8 @@ import {
 } from "../services/db/videos-repo.js";
 import { getDb } from "../services/db/client.js";
 import { getTemplateById } from "../services/db/style-templates-repo.js";
+import { getDocument } from "../services/db/documents-repo.js";
+import { setProjectSetting } from "../services/db/projects-repo.js";
 import { getScriptAnalysisById } from "../modules/script/repo.js";
 import { isFrameRatio } from "../../shared/frame-ratio.js";
 import type { VideoCreateRequest, VideoUpdateRequest } from "../../shared/types.js";
@@ -81,15 +84,31 @@ router.post("/", requireAuth, (req, res) => {
     res.status(400).json({ error: "Thể loại video không hợp lệ." });
     return;
   }
+  // A code video's drawing style (absent = the default); other formats have none, so it is ignored for them.
+  const codeStyleError = videoFormat === "code" && body.codeStyle !== undefined ? codeStyleProblem("code", body.codeStyle) : null;
+  if (codeStyleError) {
+    res.status(400).json({ error: codeStyleError });
+    return;
+  }
   // Only inside a live category the user may work in — not someone else's by id.
-  if (!getCategory(req.user!.id, req.user!.role === "admin", body.categoryId)) {
+  const category = getCategory(req.user!.id, req.user!.role === "admin", body.categoryId);
+  if (!category) {
     res.status(404).json({ error: "Không tìm thấy danh mục." });
     return;
   }
+  const settingDocumentId = typeof body.settingDocumentId === "string" && body.settingDocumentId ? body.settingDocumentId : null;
+  if (settingDocumentId && !getDocument(req.user!.id, req.user!.role === "admin", settingDocumentId)) {
+    res.status(404).json({ error: "Không tìm thấy tài liệu bối cảnh." });
+    return;
+  }
+  // The project remembers it: the next new video there is offered the same setting first.
+  setProjectSetting(category.projectId, settingDocumentId);
   res.json(
     createVideo(req.user!.id, body.categoryId, name, {
       videoFormat: videoFormat as VideoFormat,
+      ...(videoFormat === "code" && typeof body.codeStyle === "string" ? { codeStyle: body.codeStyle } : {}),
       ...(isVideoGenre(body.videoGenre) ? { videoGenre: body.videoGenre } : {}),
+      ...(settingDocumentId ? { settingDocumentId } : {}),
     }),
   );
 });
@@ -157,6 +176,19 @@ function pipelinePatch(
   if (body.videoGenre !== undefined) {
     if (body.videoGenre !== null && !isVideoGenre(body.videoGenre)) return { error: "Thể loại video không hợp lệ." };
     patch.videoGenre = body.videoGenre;
+  }
+  if (body.codeStyle !== undefined) {
+    const problem = codeStyleProblem(videoFormat, body.codeStyle);
+    if (problem) return { error: problem };
+    patch.codeStyle = body.codeStyle as string;
+  }
+  if (body.settingDocumentId !== undefined) {
+    if (body.settingDocumentId !== null) {
+      const document =
+        typeof body.settingDocumentId === "string" ? getDocument(userId, isAdmin, body.settingDocumentId) : null;
+      if (!document) return { error: "Không tìm thấy tài liệu bối cảnh." };
+    }
+    patch.settingDocumentId = body.settingDocumentId as string | null;
   }
   if (body.realBackgrounds !== undefined) {
     if (typeof body.realBackgrounds !== "boolean") return { error: "Giá trị nền ảnh thật không hợp lệ." };
@@ -251,6 +283,10 @@ router.patch("/:id", requireAuth, (req, res) => {
   if (name) renameVideo(req.user!.id, isAdmin, id, name);
   if (isFrameRatio(body.frameRatio)) setVideoFrameRatio(req.user!.id, isAdmin, id, body.frameRatio);
   updateVideoPipeline(id, pipeline.patch);
+  // Another drawing style: every world painted so far is to be painted again; its picture stays until then.
+  if (pipeline.patch.settingDocumentId !== undefined && video.projectId) {
+    setProjectSetting(video.projectId, pipeline.patch.settingDocumentId);
+  }
   res.json(getVideo(req.user!.id, isAdmin, id));
 });
 

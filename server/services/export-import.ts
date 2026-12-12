@@ -1,3 +1,4 @@
+import { codeStyleOf } from "../../shared/code-styles.js";
 import { getDb } from "./db/client.js";
 import { listProjects, createProject } from "./db/projects-repo.js";
 import { createCategory } from "./db/categories-repo.js";
@@ -37,6 +38,7 @@ interface VideoRow {
   created_at: string;
   updated_at: string;
   video_format: string | null;
+  code_style: string | null;
   video_genre: string | null;
 }
 
@@ -61,7 +63,7 @@ function listAllCategoriesForUser(userId: string): Category[] {
 function listAllVideosForUser(userId: string): Video[] {
   const rows = getDb()
     .prepare(
-      `SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.video_format, v.video_genre
+      `SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.video_format, v.code_style, v.video_genre
        FROM videos v
        JOIN categories c ON c.id = v.category_id AND c.deleted_at IS NULL
        JOIN projects p ON p.id = c.project_id AND p.deleted_at IS NULL
@@ -75,6 +77,7 @@ function listAllVideosForUser(userId: string): Video[] {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     videoFormat: isVideoFormat(row.video_format) ? row.video_format : DEFAULT_VIDEO_FORMAT,
+    codeStyle: row.video_format === "code" ? codeStyleOf(row.code_style).id : null,
     ...(isVideoGenre(row.video_genre) ? { videoGenre: row.video_genre } : {}),
   }));
 }
@@ -250,6 +253,8 @@ export function importBundle(
       // A backup from before formats existed: an image video, no genre.
       const id = createVideo(userId, categoryId, video.name, {
         videoFormat: isVideoFormat(video.videoFormat) ? video.videoFormat : DEFAULT_VIDEO_FORMAT,
+        // A style that no longer exists comes back as the default (createVideo reads it through codeStyleOf).
+        ...(typeof video.codeStyle === "string" ? { codeStyle: video.codeStyle } : {}),
         ...(isVideoGenre(video.videoGenre) ? { videoGenre: video.videoGenre } : {}),
       }).id;
       videoIdMap.set(video.id, id);

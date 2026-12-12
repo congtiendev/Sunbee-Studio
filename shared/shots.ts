@@ -54,12 +54,17 @@ export function describeShotForAi(shot: SceneShot, total?: number): string {
   ].join(" · ");
   // The camera/transition technique decides how the image is framed and composed.
   return `${head} — ${shot.subject}${shot.purpose ? ` (mục đích: ${shot.purpose})` : ""}${
-    shot.technique?.trim() ? ` [kỹ thuật quay/chuyển cảnh: ${shot.technique.trim()}]` : ""
+    shot.technique?.trim()
+      ? ` [kỹ thuật quay/chuyển cảnh: ${shot.technique.trim()}]`
+      : ""
   }`;
 }
 
 /** The shot an image of `scene` belongs to, if the scene was broken into shots. */
-export function shotOf(scene: ScriptScene, shotOrder: number | undefined): SceneShot | undefined {
+export function shotOf(
+  scene: ScriptScene,
+  shotOrder: number | undefined,
+): SceneShot | undefined {
   if (!shotOrder) return undefined;
   return scene.shots?.find((shot) => shot.order === shotOrder);
 }

@@ -21,11 +21,31 @@ export interface PickMemesInput {
   /** The memes to choose from: their name, the situation they are for, their feeling tags. */
   memes: { index: number; name: string; description: string; tags: string[] }[];
   /** The sound effects to choose from: their name and what they are for. */
-  sounds: { index: number; name: string; use: string; seconds?: number }[];
+  /** `meme`: a meme sound (Vine boom, Bruh…) — a card with a meme takes one of these, a card without takes a plain one. */
+  sounds: {
+    index: number;
+    name: string;
+    use: string;
+    seconds?: number;
+    meme?: boolean;
+  }[];
   /** The most memes the video may have (one for every two cards); fewer when fewer moments call for one. 0: no memes. */
   wanted: number;
   /** The pictures of the cards that show some (the card's screenshot, as a data URL), for the AI to look at. */
   images?: { card: number; image: string }[];
+  /** The video is cut "fast" (sample 2): short cards one into the next, a meme right after each punchline. */
+  fast?: boolean;
+  /**
+   * The user asked for a meme on this one card ("AI chọn meme", 2/12/2026): one meme and one sound for it only, the
+   * other cards are there for the story around it.
+   */
+  focus?: number;
+  /**
+   * Only these cards are picked for (cards new to the video): the others keep what they have (`fixed`, told to the AI
+   * so it does not repeat a meme or sound right next to them) — 2/12/2026, the user: "a change never picks again".
+   */
+  only?: number[];
+  fixed?: { card: number; meme?: string; sound?: string }[];
   provider: ProviderKey;
 }
 
@@ -56,18 +76,72 @@ function mustSound(cards: PickMemesInput["cards"]): number[] {
   ];
 }
 
+/** What an answer is checked against: the cards that must sound, and which sounds are meme sounds. */
+interface PickCheck {
+  must: number[];
+  memeSounds: number[];
+}
+
 registerAnswerCheck("threadsVideo.pickMemes", (data, value) => {
   const items = (value as PickMemesResult | null)?.items ?? [];
+  // Requests queued before 2/12/2026 carry only the cards that must sound.
+  const check: PickCheck = Array.isArray(data)
+    ? { must: data as number[], memeSounds: [] }
+    : (data as PickCheck);
+  const out: string[] = [];
   const sounded = new Set(
     items.filter((i) => typeof i.sound === "number").map((i) => i.card),
   );
-  const silent = (data as number[]).filter((card) => !sounded.has(card));
-  return silent.length > 0
-    ? [
-        `Thẻ có ảnh và các thẻ nhiều tim nhất phải có tiếng hiệu ứng, còn thiếu ở thẻ: ${silent.map((c) => `[${c}]`).join(", ")}.`,
-      ]
-    : [];
+  const silent = check.must.filter((card) => !sounded.has(card));
+  if (silent.length > 0)
+    out.push(
+      `Thẻ có ảnh và các thẻ nhiều tim nhất phải có tiếng hiệu ứng, còn thiếu ở thẻ: ${silent.map((c) => `[${c}]`).join(", ")}.`,
+    );
+  if (check.memeSounds.length > 0) {
+    const memeSound = new Set(check.memeSounds);
+    const plainWithMeme = items.filter(
+      (i) =>
+        typeof i.meme === "number" &&
+        typeof i.sound === "number" &&
+        !memeSound.has(i.sound),
+    );
+    const memeWithout = items.filter(
+      (i) =>
+        typeof i.meme !== "number" &&
+        typeof i.sound === "number" &&
+        memeSound.has(i.sound),
+    );
+    if (plainWithMeme.length > 0)
+      out.push(
+        `Thẻ có meme phải dùng tiếng MEME (ghi [meme] trong danh sách tiếng), sai ở thẻ: ${plainWithMeme.map((i) => `[${i.card}]`).join(", ")}.`,
+      );
+    if (memeWithout.length > 0)
+      out.push(
+        `Thẻ không có meme chỉ dùng tiếng thường (không ghi [meme]), sai ở thẻ: ${memeWithout.map((i) => `[${i.card}]`).join(", ")}.`,
+      );
+  }
+  return out;
 });
+
+/** The request line of a pick for only the cards new to the video. */
+function onlyLine(input: PickMemesInput): string {
+  const fixed = (input.fixed ?? [])
+    .map(
+      (f) =>
+        `[${f.card}]` +
+        (f.meme ? ` meme "${f.meme}"` : "") +
+        (f.sound ? ` tiếng "${f.sound}"` : ""),
+    )
+    .join("; ");
+  const only = (input.only ?? []).map((i) => `[${i}]`).join(", ");
+  return (
+    `Các thẻ khác đã có meme/tiếng từ trước và GIỮ NGUYÊN (không trả lại): ${fixed || "không có"}. ` +
+    `CHỈ chọn cho các thẻ mới: ${only}. ` +
+    (input.wanted > 0
+      ? `Cần thêm tối đa ${input.wanted} meme cho các thẻ mới (đừng lặp meme hay tiếng của thẻ liền kề).`
+      : "Không thêm meme: chỉ chọn tiếng hiệu ứng nếu cần.")
+  );
+}
 
 const SCHEMA = {
   type: "object",
@@ -96,8 +170,8 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Đặt theo TÌNH HUỐNG, không theo thời gian: chỉ chèn ở chỗ thật sự cần (câu chốt, câu sốc, vô lý, cà khịa, than thở, tức giận, khoe khoang…). Thẻ bình thường thì bỏ qua.\n" +
   "- ƯU TIÊN meme cho các bình luận NHIỀU TIM nhất (số tim ghi ở mỗi thẻ): đó là những khoảnh khắc người xem thích nhất. Dùng suất meme cho thẻ nhiều tim trước, thẻ ít tim chỉ khi còn suất và thật đáng. 4 thẻ nhiều tim nhất LUÔN có tiếng hiệu ứng (kể cả khi không có meme vì đứng liền thẻ có meme).\n" +
   "- KHÔNG LẠC QUẺ: chỉ đặt meme khi nó hợp NGAY với câu của thẻ và mạch chuyện của bài (đọc cả bài gốc và các thẻ quanh nó). Meme có tình huống dùng khác ý câu (câu khen mà meme khinh, câu đùa nhẹ mà meme kinh dị, câu không nói tới bỏ đi mà meme lái xe bỏ đi…) thì KHÔNG dùng; không có meme nào thật hợp thì để thẻ đó không meme, chỉ chọn tiếng hiệu ứng.\n" +
-  "- Meme phải ĐÚNG cảm xúc của câu (đọc kỹ tình huống dùng của meme): sốc → meme sốc; vô lý → cạn lời/ngơ ngác; khoe → khinh/phán xét; buồn → buồn/tủi thân; buồn cười → cười lớn. Không đặt meme ở hai thẻ liền nhau, không vượt số meme tối đa, không dùng lại một meme trừ khi bắt buộc. Thẻ dưới 3 giây thì không chèn meme.\n" +
-  "- Tiếng hiệu ứng vang ngay sau khi đọc xong câu của thẻ (câu chốt rơi xuống rồi mới có tiếng). Chọn tiếng đúng tình huống (đọc kỹ 'dùng khi'): sốc → tiếng sốc, ngượng/im lặng → tiếng ngượng, thất bại/thất vọng → tiếng thất bại, câu đùa → tiếng gag… Thẻ có meme thì nên có tiếng hợp với meme. Thẻ không có meme vẫn có thể có tiếng nếu câu đó là khoảnh khắc đáng nhấn. Đừng rải tiếng ở mọi thẻ: chỉ chỗ đáng nhấn, tránh hai thẻ liền nhau cùng có tiếng trừ khi rất hợp, và đổi tiếng để không lặp lại nhàm.\n" +
+  "- Meme phải ĐÚNG cảm xúc của câu (đọc kỹ tình huống dùng của meme): sốc → meme sốc; vô lý → cạn lời/ngơ ngác; khoe → khinh/phán xét; buồn → buồn/tủi thân; buồn cười → cười lớn. Không để BA thẻ liền nhau cùng có meme (hai thẻ liền nhau thì được), chọn ĐỦ số meme cần, không dùng lại một meme trừ khi bắt buộc. Thẻ dưới 3 giây thì không chèn meme.\n" +
+  "- Tiếng hiệu ứng vang ngay sau khi đọc xong câu của thẻ (câu chốt rơi xuống rồi mới có tiếng). Chọn tiếng đúng tình huống (đọc kỹ 'dùng khi'): sốc → tiếng sốc, ngượng/im lặng → tiếng ngượng, thất bại/thất vọng → tiếng thất bại, câu đùa → tiếng gag… Thẻ CÓ meme thì tiếng của nó PHẢI là tiếng MEME (ghi [meme] trong danh sách tiếng) hợp với meme đó; thẻ KHÔNG có meme chỉ dùng tiếng thường (không ghi [meme]), và vẫn có thể có tiếng nếu câu đó là khoảnh khắc đáng nhấn. Đừng rải tiếng ở mọi thẻ: chỉ chỗ đáng nhấn, tránh hai thẻ liền nhau cùng có tiếng trừ khi rất hợp, và đổi tiếng để không lặp lại nhàm.\n" +
   "- Tiếng hiệu ứng là một cú nhấn NGẮN, không phải bài nhạc: ưu tiên tiếng dưới 2,5 giây (độ dài ghi cạnh tên). Tiếng dài bị cắt khi thẻ sau hiện ra, nên đừng chọn tiếng mà phần hay nằm ở giữa hay cuối; tiếng dài hơn 4 giây chỉ dùng khi thật hợp và phần đầu của nó đã đủ ý.\n" +
   "- Thẻ CÓ ẢNH: đọc xong, video dừng thêm 1–2 giây cho người xem nhìn ảnh; thẻ CHỈ CÓ ẢNH thì không có lời đọc. Các khoảng lặng đó KHÔNG được im: MỌI thẻ có ảnh đều phải có tiếng hiệu ứng, chọn theo những gì NHÌN THẤY trong ảnh gửi kèm (ảnh chat, meme, ảnh khoe, ảnh dễ thương, cảnh bất ngờ…) và câu của thẻ, kể cả khi đứng liền thẻ khác có tiếng.\n" +
   "Chỉ trả danh sách {card, meme?, sound?}, không giải thích.";
@@ -133,11 +207,24 @@ export const pickMemesTask = defineTask<PickMemesInput, PickMemesResult>({
       model: defaultModelFor(input.provider),
       system: promptOf(ctx, this, "system"),
       text:
-        (input.wanted > 0
-          ? `Tối đa ${input.wanted} meme (ít hơn nếu ít chỗ thật sự cần)`
-          : "Video này KHÔNG chèn meme: chỉ chọn tiếng hiệu ứng (bỏ trống `meme`).") +
+        (input.focus !== undefined
+          ? `Người dựng muốn chèn meme vào thẻ [${input.focus}]. Chỉ trả MỘT mục cho đúng thẻ [${input.focus}]: MỘT meme hợp nhất với câu của thẻ (ở đây bỏ qua luật số meme, luật thẻ dưới 3 giây và luật ba thẻ liền nhau) và MỘT tiếng hiệu ứng hợp với meme đó. Các thẻ khác chỉ để hiểu mạch chuyện, không trả.`
+          : input.only
+            ? onlyLine(input)
+            : input.wanted > 0
+              ? `Cần ${input.wanted} meme (khoảng 60% số thẻ): chọn đủ, chỉ ít hơn khi thật không meme nào hợp với các thẻ còn lại`
+              : "Video này KHÔNG chèn meme: chỉ chọn tiếng hiệu ứng (bỏ trống `meme`).") +
+        (input.fast &&
+        input.wanted > 0 &&
+        input.focus === undefined &&
+        input.only === undefined
+          ? "\nKiểu dựng NHANH: thẻ ngắn nối nhau không nghỉ; meme bật lên 1,2 giây NGAY SAU câu chốt nên thẻ dưới 3 giây vẫn được chèn meme, và hai thẻ liền nhau được có meme nếu cả hai đều có câu chốt. Thẻ [0] (bài gốc, đọc như câu đề) LUÔN có một meme mở màn hợp chủ đề."
+          : "") +
         (input.images?.length
           ? '\nẢnh chụp của các thẻ có ảnh gửi kèm, mỗi ảnh ghi "ẢNH CỦA THẺ [n]": NHÌN ảnh để chọn tiếng hợp với nội dung ảnh.'
+          : "") +
+        (input.sounds.some((x) => x.meme)
+          ? "\nTiếng đi cùng meme PHẢI là tiếng MEME (ghi [meme]); thẻ không có meme chỉ dùng tiếng thường (không ghi [meme])."
           : "") +
         "\n\nTHẺ:\n" +
         input.cards
@@ -157,7 +244,7 @@ export const pickMemesTask = defineTask<PickMemesInput, PickMemesResult>({
         input.sounds
           .map(
             (s) =>
-              `[${s.index}] ${s.name}${s.seconds ? ` (${s.seconds.toLocaleString("vi-VN")} giây)` : ""} — dùng khi: ${s.use}`,
+              `[${s.index}]${s.meme ? " [meme]" : ""} ${s.name}${s.seconds ? ` (${s.seconds.toLocaleString("vi-VN")} giây)` : ""} — dùng khi: ${s.use}`,
           )
           .join("\n"),
       ...(input.images?.length
@@ -169,7 +256,15 @@ export const pickMemesTask = defineTask<PickMemesInput, PickMemesResult>({
       // Every card with pictures and the most liked ones must get a sound: an answer that leaves one silent is sent back.
       check: {
         kind: "threadsVideo.pickMemes",
-        data: mustSound(input.cards),
+        data: {
+          must:
+            input.focus !== undefined
+              ? [input.focus]
+              : input.only
+                ? mustSound(input.cards).filter((c) => input.only!.includes(c))
+                : mustSound(input.cards),
+          memeSounds: input.sounds.filter((x) => x.meme).map((x) => x.index),
+        } satisfies PickCheck,
       },
       effort: "low",
       schema: SCHEMA,

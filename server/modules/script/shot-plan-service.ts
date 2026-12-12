@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   SPOKEN_CHARS_PER_SECOND,
   defaultModelFor,
@@ -14,6 +14,7 @@ import { drawsLargeObject } from "../../../shared/real-items.js";
 import type {
   RequiredAsset,
   ScriptAnalysisRecord,
+  ScriptPlanSharedRequest,
   ScriptPlanShotsRequest,
   ScriptPlanShotsResponse,
   ScriptScene,
@@ -32,13 +33,14 @@ import { logger } from "../../services/logger.js";
 import { clearSceneResources } from "../assets/repo.js";
 import { resolvePictureIssuesOfScenes } from "../edit-plan/review/issues-repo.js";
 import {
+  settingDocumentFor,
   videoFrameRatioFor,
   videoGenreWordsFor,
   visualStyleFor,
 } from "./context-loader.js";
 import { editSkillRules } from "./edit-skill-rules.js";
 import { furnitureFaultText, furnitureFaults } from "./furniture-check.js";
-import { detachedHandsFaults, detachedHandsText } from "./hands-check.js";
+import { detachedHandsFaults, detachedHandsText, limbBesideBodyFaults, limbBesideBodyText } from "./hands-check.js";
 import { planEditForVideo } from "./plan-edit-service.js";
 import {
   getScriptAnalysisById,
@@ -52,6 +54,8 @@ import {
   realSwitchesOf,
 } from "./real-backgrounds-service.js";
 import { planShotsTask } from "./tasks/plan-shots.js";
+import { pickSettingDetailsTask } from "./tasks/pick-setting-details.js";
+import { holdReactionOrder, type HoldShotLike } from "../../../shared/hold-reaction.js";
 
 type Caller = Pick<User, "id" | "role">;
 
@@ -138,6 +142,13 @@ function softSprites(
   });
 }
 
+/**
+ * A background with no depth to blur: plain paper/colour, a screen filling the frame. A close-up on it needs no
+ * soft-focus copy (1/12/2026: flagged anyway, the planner "fixed" it by relabelling the close-up a medium shot).
+ */
+const FLAT_BACKGROUND =
+  /nền (?:giấy|trơn|màu|phẳng)|giấy be|giấy kraft|màu trơn|trơn, không đồ vật|màn hình (?:điện thoại )?phóng to|chỉ một màu/i;
+
 /** Close-up shots whose character cutout sits on a background that isn't a soft-focus one made for the close-up. */
 function closeOnSharp(
   scene: {
@@ -160,12 +171,75 @@ function closeOnSharp(
       return (
         person &&
         bg !== undefined &&
+        !FLAT_BACKGROUND.test(bg.description) &&
         !/xoá phông|xóa phông|bokeh|mờ mạnh|hậu cảnh mờ/i.test(
           `${bg.description} ${bg.placement ?? ""}`,
         )
       );
     })
     .map((shot) => shot.order);
+}
+
+/**
+ * Shots of a redo that only changed their size label to slip past a size-based check (1/12/2026: a close-up on a sharp
+ * background came back as "medium" with the very same pictures). A shot flagged by such a check must be fixed in its
+ * pictures; the same pictures under a new label still count as the fault.
+ */
+function relabelledShots(
+  before: { shots: { order: number; shotSize?: string }[]; requiredAssets: RequiredAsset[] },
+  after: { shots: { order: number; shotSize?: string }[]; requiredAssets: RequiredAsset[] },
+  flagged: readonly number[],
+): number[] {
+  const picturesOf = (s: typeof before, order: number) =>
+    s.requiredAssets
+      .filter((a) => a.shot === order)
+      .map((a) => `${a.layer}|${a.description}`)
+      .sort()
+      .join("\n");
+  return flagged.filter((order) => {
+    const was = before.shots.find((s) => s.order === order);
+    const now = after.shots.find((s) => s.order === order);
+    return (
+      was !== undefined &&
+      now !== undefined &&
+      was.shotSize !== now.shotSize &&
+      picturesOf(before, order) === picturesOf(after, order)
+    );
+  });
+}
+
+/** Words that are the viewer/narrator, not a character to draw ("bạn" in "cuộc đời bạn sẽ ra sao?"). */
+const PRONOUN_NAMES = new Set(["bạn", "tôi", "mình", "chúng ta", "các bạn"]);
+
+/**
+ * Characters the scene's narration names whom no picture of the scene draws (1/12/2026, "Nếu - Thì" s3: "gánh xôi
+ * của mẹ ở đầu ngõ" planned with the stall and no mother — the breakdown read it as an object). Shown or said absent:
+ * a shot whose subject says the person is away passes.
+ */
+function namedButNotDrawn(
+  scene: { shots: readonly object[]; requiredAssets: RequiredAsset[] },
+  narration: string,
+  characters: readonly string[],
+): string[] {
+  const said = (text: string, name: string) =>
+    new RegExp(`(?<![\\p{L}])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(text);
+  const drawn = scene.requiredAssets
+    .filter((a) => a.type === "image" || a.type === "graphic")
+    .map((a) => a.description)
+    .join("\n");
+  return characters.filter(
+    (name) =>
+      !PRONOUN_NAMES.has(name.toLowerCase()) &&
+      said(narration, name) &&
+      // "Gánh xôi của mẹ", "Điện thoại của mẹ" name a thing of hers, not her: those don't count as drawing her.
+      !said(drawn.replace(new RegExp(`của\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "giu"), ""), name) &&
+      !scene.shots.some((shot) => {
+        // The planned shot's own words (the plan-shots schema has a subject; the review type doesn't carry it).
+        const raw = (shot as { subject?: unknown }).subject;
+        const subject = typeof raw === "string" ? raw : "";
+        return said(subject, name) && /vắng|không có mặt|đi vắng|không xuất hiện/i.test(subject);
+      }),
+  );
 }
 
 /** Sprite sheets with more frames than their shot can play (≈ 8 frames per 1.5 s). */
@@ -213,8 +287,30 @@ function sharedPlanFor(
           `- SPRITE ${s.character} — ${s.pose}, ${s.motion} (cảnh ${s.scenes.join(", ")}): mô tả giống hệt nhau ở mọi cảnh này`,
       ),
     ...(plan.notes ? [`Lưu ý: ${plan.notes}`] : []),
+    ...settingLinesFor(plan, touches),
   ];
   return lines.length ? lines.join("\n") : undefined;
+}
+
+/**
+ * The setting's details of the places these scenes happen in: drawn into their backgrounds (the same ones for every
+ * picture of one place), only where they fit the shot.
+ */
+function settingLinesFor(
+  plan: VisualPlan,
+  touches: (scenes: number[]) => boolean,
+): string[] {
+  const places = (plan.setting?.places ?? []).filter(
+    (p) => p.details.length > 0 && touches(p.scenes),
+  );
+  if (places.length === 0) return [];
+  return [
+    `CHI TIẾT BỐI CẢNH "${plan.setting!.title}" — vẽ vào NỀN (và đồ vật đứng yên) của đúng nơi đó, cùng các chi tiết ở mọi ảnh của nơi đó; chỉ những chi tiết hợp với góc máy của shot, không nhồi hết vào một khung, không thêm chi tiết bối cảnh nào ngoài danh sách:`,
+    ...places.map(
+      (p) =>
+        `- NƠI "${p.place}" (cảnh ${p.scenes.join(", ")}): ${p.details.join("; ")}`,
+    ),
+  ];
 }
 
 /** Pictures already planned in other scenes — backgrounds and sprites first, nearest scenes first — with where and how often. */
@@ -265,6 +361,110 @@ function libraryFor(
       `Tên BỘ đã dùng (\`sets\` — ảnh thấy lại bộ nào thì ghi ĐÚNG tên đó): ${[...setNames].join("; ")}`,
     );
   return lines.join("\n");
+}
+
+/**
+ * The pictures shared across the whole breakdown (`script.planReuse`) and the setting details of each place
+ * (`script.pickSettingDetails`), made once and kept on the version. The prompt step asks for them on their own first
+ * (POST /api/script/plan-shared), so every range of scenes can then be planned at the same time; a range planned
+ * without them makes them first.
+ */
+async function ensureSharedPlan(
+  caller: Caller,
+  videoId: string,
+  version: ScriptAnalysisRecord,
+  opts: { rebuild?: boolean; lightModel?: boolean },
+): Promise<VisualPlan | undefined> {
+  const admin = caller.role === "admin";
+  const ctx = taskContextFor(caller.id);
+  const provider = "claude" as const;
+  const model = opts.lightModel ? { model: defaultModelFor(provider) } : {};
+  const videoGenre = videoGenreWordsFor(caller, videoId);
+  const visualStyle = visualStyleFor(caller, videoId);
+  const frameRatio = videoFrameRatioFor(caller, videoId);
+  const roster = version.characterRoster ?? [];
+  const objects = version.objectRoster ?? [];
+  // Read the whole breakdown once for what its pictures can share (later batches reuse the same plan).
+  const reuseRules = editSkillRules("reuse");
+  let visualPlan = opts.rebuild ? undefined : version.visualPlan;
+  if (!visualPlan) {
+    try {
+      visualPlan = await runTask(
+        planReuseTask,
+        {
+          scenes: version.scenes,
+          rosterNames: [
+            ...roster.map((c) => c.name),
+            ...objects.map((o) => o.name),
+          ],
+          ...(videoGenre ? { videoGenre } : {}),
+          ...(visualStyle ? { visualStyle } : {}),
+          frameRatio,
+          ...(reuseRules ? { skillRules: reuseRules } : {}),
+          provider,
+          ...model,
+        },
+        ctx,
+      );
+      setVisualPlan(caller.id, admin, version.id, visualPlan);
+    } catch (err) {
+      // Without it the batches still reuse what earlier ones planned.
+      logger.warn("plan reuse", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // The video's setting (a document of things typical of Vietnam…): a few of its details picked once for each place,
+  // kept with the shared plan; another or an edited document is picked again.
+  if (visualPlan) {
+    const document = settingDocumentFor(caller, videoId);
+    if (!document) {
+      if (visualPlan.setting) {
+        const { setting: _dropped, ...rest } = visualPlan;
+        visualPlan = rest;
+        setVisualPlan(caller.id, admin, version.id, visualPlan);
+      }
+    } else {
+      const key = `${document.id}:${createHash("sha256").update(document.textContent).digest("hex").slice(0, 16)}`;
+      if (visualPlan.setting?.key !== key) {
+        try {
+          const picked = await runTask(
+            pickSettingDetailsTask,
+            {
+              scenes: version.scenes,
+              knownPlaces: visualPlan.locations.map((l) => l.name),
+              settingTitle: document.title,
+              settingText: document.textContent,
+              ...(videoGenre ? { videoGenre } : {}),
+              provider,
+            },
+            ctx,
+          );
+          visualPlan = { ...visualPlan, setting: { key, title: document.title, places: picked.places } };
+          setVisualPlan(caller.id, admin, version.id, visualPlan);
+        } catch (err) {
+          // Shots are still planned, only without the setting's details.
+          logger.warn("setting details", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+  }
+  return visualPlan;
+}
+
+/** POST /api/script/plan-shared: makes the shared plan of a breakdown (see `ensureSharedPlan`) before its ranges. */
+export async function planSharedForVersion(
+  caller: Caller,
+  req: ScriptPlanSharedRequest,
+): Promise<void> {
+  const version = getScriptAnalysisById(caller.id, caller.role === "admin", req.versionId);
+  if (!version || version.videoId !== req.videoId || version.kind !== "analyzed")
+    throw new Error("Không tìm thấy bản phân cảnh của video này.");
+  if (!hasProviderKey(taskContextFor(caller.id), "claude")) throw new MissingApiKeyError("claude");
+  await ensureSharedPlan(caller, req.videoId, version, { rebuild: req.rebuild === true });
 }
 
 /**
@@ -319,36 +519,10 @@ export async function planShotsForRange(
   const roster = version.characterRoster ?? [];
   const objects = version.objectRoster ?? [];
 
-  // Read the whole breakdown once for what its pictures can share (later batches reuse the same plan).
-  const reuseRules = editSkillRules("reuse");
-  let visualPlan = req.rebuildShared ? undefined : version.visualPlan;
-  if (!visualPlan) {
-    try {
-      visualPlan = await runTask(
-        planReuseTask,
-        {
-          scenes: version.scenes,
-          rosterNames: [
-            ...roster.map((c) => c.name),
-            ...objects.map((o) => o.name),
-          ],
-          ...(videoGenre ? { videoGenre } : {}),
-          ...(visualStyle ? { visualStyle } : {}),
-          frameRatio,
-          ...(reuseRules ? { skillRules: reuseRules } : {}),
-          provider,
-          ...model,
-        },
-        ctx,
-      );
-      setVisualPlan(caller.id, admin, version.id, visualPlan);
-    } catch (err) {
-      // Without it the batches still reuse what earlier ones planned.
-      logger.warn("plan reuse", {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
+  let visualPlan = await ensureSharedPlan(caller, req.videoId, version, {
+    rebuild: req.rebuildShared === true,
+    lightModel: req.lightModel === true,
+  });
 
   const editSkill = version.editingStyleTemplateId
     ? getTemplateById(caller.id, admin, version.editingStyleTemplateId)
@@ -397,6 +571,8 @@ export async function planShotsForRange(
     ...roster.map((c) => c.name),
     ...objects.map((o) => o.name),
   ].filter((n) => n.length > 1);
+  /** People only (the narration-vs-pictures and hands checks). */
+  const characters = roster.map((c) => c.name).filter((n) => n.length > 1);
   const sceneSecOf = (index: number) =>
     batch.find((s) => s.index === index)?.estimatedDurationSec ?? 0;
   const problems = (p: {
@@ -408,13 +584,18 @@ export async function planShotsForRange(
     ...shotDesignProblems(p, names),
     // The voice carries this many shots; the edit leaves out the rest (pictures made for nothing).
     ...((): string[] => {
-      const narration = batch.find((s) => s.index === p.index)?.narration ?? "";
+      const source = batch.find((s) => s.index === p.index);
+      const narration = source?.narration ?? "";
       const room = narration.trim()
         ? shotsVoiceCarries(narration, SPOKEN_CHARS_PER_SECOND)
         : Infinity;
-      return p.shots.length > room
+      // The scene's held reaction (the last shot, after the punchline/shock, `shared/hold-reaction.ts`) plays after the
+      // words: it is not one of the shots the voice carries — exactly one may be added on top (the builder keeps it).
+      const held = source ? holdReactionOrder(source, p.shots as HoldShotLike[]) !== undefined : false;
+      const counted = p.shots.length - (held ? 1 : 0);
+      return counted > room
         ? [
-            `lời đọc của cảnh chỉ khoảng ${(narration.replace(/\s+/g, " ").trim().length / SPOKEN_CHARS_PER_SECOND).toFixed(1)} giây — chỉ đủ cho ${room} shot (mỗi shot ≥ 1,5 giây, bước dựng bỏ các shot thừa) → gộp còn ${room} shot, giữ nhịp quan trọng nhất (thường là phản ứng/câu chốt)`,
+            `lời đọc của cảnh chỉ khoảng ${(narration.replace(/\s+/g, " ").trim().length / SPOKEN_CHARS_PER_SECOND).toFixed(1)} giây — chỉ đủ cho ${room} shot (mỗi shot ≥ 1,5 giây, bước dựng bỏ các shot thừa) → gộp còn ${room} shot, giữ nhịp quan trọng nhất (thường là phản ứng/câu chốt)${held ? "; shot cuối giữ phản ứng (holdReaction) không tính vào số này" : "; được thêm ĐÚNG MỘT shot cuối giữ phản ứng sau câu chốt/cú sốc (đánh dấu holdReaction: true, purpose \"Phản ứng — giữ …\") ngoài số shot này"}`,
           ]
         : [];
     })(),
@@ -435,6 +616,13 @@ export async function planShotsForRange(
     ...furnitureFaults(p, names).map(furnitureFaultText),
     // A person drawn in from behind whose own hands are a separate sprite (V4 s28).
     ...detachedHandsFaults(p, names).map(detachedHandsText),
+    // A person's hand as its own layer beside that same person drawn whole (three hands).
+    ...limbBesideBodyFaults(p, characters).map(limbBesideBodyText),
+    // Someone the narration names whom no picture draws (the owner missing from her own stall).
+    ...namedButNotDrawn(p, batch.find((s) => s.index === p.index)?.narration ?? "", characters).map(
+      (name) =>
+        `lời đọc nhắc ${name} mà không ảnh nào của cảnh có ${name} → nếu ${name} có mặt ở đó (vd. đang trông gánh, quầy, nhà của chính mình) thì vẽ ${name} vào; nếu ${name} thật sự vắng thì ghi rõ trong subject của shot "${name} vắng mặt"`,
+    ),
     ...closeOnSharp(p, names).map(
       (order) =>
         `shot ${order} là khung cận có nhân vật ghép nhưng nền không phải nền XOÁ PHÔNG của khung cận (dùng lại nền trung/toàn cảnh → lệch tỉ lệ, lộ ghép) → tạo nền xoá phông riêng cho khung cận: 2–3 mảng nhận ra được của nơi đó, mờ mạnh`,
@@ -456,12 +644,19 @@ export async function planShotsForRange(
   });
   const redone: number[] = [];
   if (broken.length > 0) {
-    const fix = broken
-      .map(
-        (s) =>
-          `- cảnh ${s.index}: ${problems(planned.get(s.index)!).join("; ")}.`,
-      )
-      .join("\n");
+    const fix =
+      broken
+        .map(
+          (s) =>
+            `- cảnh ${s.index}: ${problems(planned.get(s.index)!).join("; ")}.`,
+        )
+        .join("\n") +
+      "\nSửa đúng điều được nêu, trong chính các ảnh của shot. Không đổi cỡ cảnh, góc máy hay tên gọi của shot chỉ để lọt kiểm tra: cùng những ảnh ấy dưới nhãn khác vẫn bị tính là lỗi.";
+    /** Size-keyed checks of the first plan: their shots must change pictures, not labels. */
+    const sizeFlagged = (scene: Parameters<typeof problems>[0]) => [
+      ...closeOnSharp(scene, names),
+      ...softSprites(scene, names).flatMap((a) => (a.shot === undefined ? [] : [a.shot])),
+    ];
     try {
       const again = await ask(
         broken.map((s) => ({
@@ -473,7 +668,10 @@ export async function planShotsForRange(
       );
       for (const scene of again.scenes) {
         const old = planned.get(scene.index);
-        if (old && problems(scene).length < problems(old).length) {
+        const dodged = old ? relabelledShots(old, scene, sizeFlagged(old)) : [];
+        if (dodged.length > 0)
+          logger.warn("plan shots fix relabelled", { scene: scene.index, shots: dodged });
+        if (old && problems(scene).length + dodged.length < problems(old).length) {
           planned.set(scene.index, scene);
           redone.push(scene.index);
         }

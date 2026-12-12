@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
+import { FilmStandardChips } from "./film-standard";
 
 type Score = Awaited<ReturnType<typeof apiClient.editPlan.scores>>["scores"][number];
 
@@ -45,7 +46,8 @@ export function BuildScoreLine({ videoId, builtAt }: { videoId: string; builtAt?
           edit: now.openByStep.edit,
         })}
       </span>
-      {now.ruleConflicts > 0 && <span>{t("conflicts", { count: now.ruleConflicts })}</span>}
+      {now.film && <FilmStandardChips builder={now.film} />}
+      {now.ruleConflicts > 0 &&<span>{t("conflicts", { count: now.ruleConflicts })}</span>}
       {now.renderDrift && (
         <span
           className={cn(now.renderDrift.matching < now.renderDrift.total && "text-amber-600 dark:text-amber-400")}

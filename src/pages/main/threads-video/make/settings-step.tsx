@@ -16,6 +16,8 @@ import type { LibraryAsset, VoicePreset, VoiceProfile } from "@shared/types";
 import {
   cleanCardText,
   speakable,
+  THREADS_EDIT_STYLES,
+  memesByAiOn,
   type ThreadsVideo,
   type ThreadsVideoSettings,
 } from "@shared/threads-video";
@@ -107,14 +109,20 @@ function Section({
   hint,
   aside,
   children,
+  styleField = false,
 }: {
   title: string;
   hint?: string;
   aside?: ReactNode;
   children?: ReactNode;
+  /** One of what the AI chooses for the video (genre, edit style, voice): its cursor works here while it chooses. */
+  styleField?: boolean;
 }) {
   return (
-    <section className={PANEL}>
+    <section
+      className={PANEL}
+      {...(styleField ? { "data-style-field": "" } : {})}
+    >
       <div className={HEAD}>
         <span>{title}</span>
         {aside}
@@ -154,11 +162,11 @@ function MediaTile({
       )}
     >
       {asset.mediaType === "video" ? (
-        <video
-          src={`${url}#t=0.5`}
-          muted
-          preload="metadata"
-          playsInline
+        // A still: a <video> per tile held the browser's few connections to the server (2/12/2026).
+        <img
+          src={`${url}/poster`}
+          alt=""
+          loading="lazy"
           className="size-full object-cover"
         />
       ) : (
@@ -286,7 +294,7 @@ export function SettingsStep({
         </p>
       )}
       {/* Genre */}
-      <Section title={t("genre.title")} hint={t("genre.hint")}>
+      <Section title={t("genre.title")} hint={t("genre.hint")} styleField>
         <div className="max-w-xs">
           <VideoGenreSelect
             value={settings.videoGenre}
@@ -317,11 +325,49 @@ export function SettingsStep({
         )}
       </Section>
 
+      {/* Edit style: told as a story, or cut fast like a compilation (sample 2) */}
+      <Section
+        title={t("editStyle.title")}
+        hint={t("editStyle.hint")}
+        styleField
+      >
+        <div className="grid gap-2 @md:grid-cols-2">
+          {THREADS_EDIT_STYLES.map((style) => (
+            <button
+              key={style}
+              type="button"
+              aria-pressed={settings.editStyle === style}
+              // A "fast" compilation ends on its last card: the outro goes off (it can be turned on again below).
+              onClick={() =>
+                change(
+                  style === "fast"
+                    ? { editStyle: style, outro: false }
+                    : { editStyle: style },
+                )
+              }
+              className={cn(
+                "rounded-lg border px-3 py-2 text-start transition-colors",
+                settings.editStyle === style
+                  ? "border-[#F5B83D] bg-[#3A2F14] text-white"
+                  : "border-[#2A2A2A] bg-[#181818] text-[#CFCFCF] hover:border-[#444]",
+              )}
+            >
+              <span className="block text-xs font-medium">
+                {t(`editStyle.${style}`)}
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-relaxed text-[#8A8A8A]">
+                {t(`editStyle.${style}Hint`)}
+              </span>
+            </button>
+          ))}
+        </div>
+      </Section>
+
       {/* The backdrop and the music */}
       {backdrop}
 
       {/* Voice */}
-      <Section title={t("voice.title")} hint={t("voice.hint")}>
+      <Section title={t("voice.title")} hint={t("voice.hint")} styleField>
         {voices === null ? null : voices.length === 0 &&
           presets.length === 0 ? (
           <Empty>
@@ -354,134 +400,139 @@ export function SettingsStep({
         )}
       </Section>
 
-      {/* Memes: only a funny video has them */}
-      {settings.videoGenre === "comedy" && (
-        <Section
-          title={t("memes.title")}
-          hint={t("memes.hint")}
-          aside={
-            <span className="font-medium tracking-normal normal-case">
-              {settings.memeFileIds.length > 0
-                ? t("memes.count", { count: settings.memeFileIds.length })
-                : t("memes.auto")}
-            </span>
-          }
-        >
-          {pictures === null ? null : pictures.length === 0 ? (
-            <Empty>
-              {t("memes.none")}{" "}
-              <Link
-                to={paths.libraryMedia}
-                className="text-[#4BA3FF] hover:underline"
-              >
-                {t("memes.open")}
-              </Link>
-            </Empty>
-          ) : (
-            // The memes the AI may use: all of the Meme folder unless some are picked. The list opens on a click.
-            <div className="flex items-center gap-2.5 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] p-2">
-              <span className="flex -space-x-2">
-                {(settings.memeFileIds.length > 0
-                  ? pictures.filter((x) =>
-                      settings.memeFileIds.includes(x.fileId),
-                    )
-                  : pictures
-                )
-                  .slice(0, 4)
-                  .map((x) => (
-                    <span
-                      key={x.id}
-                      className="size-8 overflow-hidden rounded-md border-2 border-[#1B1B1B] bg-[#111]"
-                    >
-                      {x.mediaType === "video" ? (
-                        <video
-                          src={`/api/files/${x.fileId}#t=0.3`}
-                          muted
-                          preload="metadata"
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <img
-                          src={`/api/files/${x.fileId}`}
-                          alt=""
-                          className="size-full object-cover"
-                        />
-                      )}
-                    </span>
-                  ))}
-              </span>
-              <span className="min-w-0 flex-1 text-xs text-[#D4D4D4]">
-                {settings.memeFileIds.length > 0
-                  ? t("memes.someOf", {
-                      count: settings.memeFileIds.length,
-                      total: pictures.length,
-                    })
-                  : t("memes.allOf", { total: pictures.length })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setMemesOpen(true)}
-                className="shrink-0 cursor-pointer rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#C8C8C8] transition-colors hover:bg-white/[0.12] hover:text-white"
-              >
-                {t("memes.choose")}
-              </button>
-            </div>
-          )}
-          {memesOpen && pictures && (
-            <Dialog open onOpenChange={(open) => !open && setMemesOpen(false)}>
-              <DialogContent className="flex max-h-[85dvh] w-full flex-col gap-3 border border-[#2E2E2E] bg-[#161616] p-5 sm:max-w-3xl dark:bg-[#161616]">
-                <div className="pe-8">
-                  <DialogTitle className="text-base font-semibold text-[#F2F2F2]">
-                    {t("memes.dialogTitle")}
-                  </DialogTitle>
-                  <DialogDescription className="mt-1 text-xs text-[#8A8A8A]">
-                    {t("memes.dialogHint")}
-                  </DialogDescription>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={memeQuery}
-                    onChange={(e) => setMemeQuery(e.target.value)}
-                    placeholder={t("memes.search")}
-                    className="h-9 min-w-0 flex-1 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] px-3 text-sm text-[#E5E5E5] outline-none placeholder:text-[#6E6E6E] focus:border-[#4BA3FF]"
-                  />
-                  {settings.memeFileIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => change({ memeFileIds: [] })}
-                      className="h-9 shrink-0 cursor-pointer rounded-lg bg-white/[0.06] px-3 text-xs text-[#C8C8C8] hover:bg-white/[0.12] hover:text-white"
-                    >
-                      {t("memes.useAll")}
-                    </button>
-                  )}
-                </div>
-                <div className="-me-2 custom-scrollbar min-h-0 flex-1 overflow-y-auto pe-2">
-                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {pictures
-                      .filter((x) => {
-                        const q = memeQuery.trim().toLowerCase();
-                        return (
-                          !q ||
-                          `${x.name} ${x.description} ${x.tags.join(" ")}`
-                            .toLowerCase()
-                            .includes(q)
-                        );
+      {/* Memes on the whole video: a comedy's by default, any genre with the switch on */}
+      <Section
+        title={t("memes.wholeVideo")}
+        hint={memesByAiOn(settings) ? t("memes.hint") : t("memes.offHint")}
+        aside={
+          <Switch
+            size="sm"
+            checked={memesByAiOn(settings)}
+            onCheckedChange={(memesByAi) => change({ memesByAi })}
+            aria-label={t("memes.wholeVideo")}
+          />
+        }
+      >
+        {memesByAiOn(settings) && (
+          <>
+            {pictures === null ? null : pictures.length === 0 ? (
+              <Empty>
+                {t("memes.none")}{" "}
+                <Link
+                  to={paths.libraryMedia}
+                  className="text-[#4BA3FF] hover:underline"
+                >
+                  {t("memes.open")}
+                </Link>
+              </Empty>
+            ) : (
+              // The memes the AI may use: all of the Meme folder unless some are picked. The list opens on a click.
+              <div className="flex items-center gap-2.5 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] p-2">
+                <span className="flex -space-x-2">
+                  {(settings.memeFileIds.length > 0
+                    ? pictures.filter((x) =>
+                        settings.memeFileIds.includes(x.fileId),
+                      )
+                    : pictures
+                  )
+                    .slice(0, 4)
+                    .map((x) => (
+                      <span
+                        key={x.id}
+                        className="size-8 overflow-hidden rounded-md border-2 border-[#1B1B1B] bg-[#111]"
+                      >
+                        {x.mediaType === "video" ? (
+                          <img
+                            src={`/api/files/${x.fileId}/poster`}
+                            alt=""
+                            className="size-full object-cover"
+                          />
+                        ) : (
+                          <img
+                            src={`/api/files/${x.fileId}`}
+                            alt=""
+                            className="size-full object-cover"
+                          />
+                        )}
+                      </span>
+                    ))}
+                </span>
+                <span className="min-w-0 flex-1 text-xs text-[#D4D4D4]">
+                  {settings.memeFileIds.length > 0
+                    ? t("memes.someOf", {
+                        count: settings.memeFileIds.length,
+                        total: pictures.length,
                       })
-                      .map((x) => (
-                        <MediaTile
-                          key={x.id}
-                          asset={x}
-                          picked={settings.memeFileIds.includes(x.fileId)}
-                          onPick={() => toggleMeme(x.fileId)}
-                        />
-                      ))}
+                    : t("memes.allOf", { total: pictures.length })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMemesOpen(true)}
+                  className="shrink-0 cursor-pointer rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-[#C8C8C8] transition-colors hover:bg-white/[0.12] hover:text-white"
+                >
+                  {t("memes.choose")}
+                </button>
+              </div>
+            )}
+            {memesOpen && pictures && (
+              <Dialog
+                open
+                onOpenChange={(open) => !open && setMemesOpen(false)}
+              >
+                <DialogContent className="flex max-h-[85dvh] w-full flex-col gap-3 border border-[#2E2E2E] bg-[#161616] p-5 sm:max-w-3xl dark:bg-[#161616]">
+                  <div className="pe-8">
+                    <DialogTitle className="text-base font-semibold text-[#F2F2F2]">
+                      {t("memes.dialogTitle")}
+                    </DialogTitle>
+                    <DialogDescription className="mt-1 text-xs text-[#8A8A8A]">
+                      {t("memes.dialogHint")}
+                    </DialogDescription>
                   </div>
-                </div>
-              </DialogContent>
-            </Dialog>
-          )}
-        </Section>
-      )}
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={memeQuery}
+                      onChange={(e) => setMemeQuery(e.target.value)}
+                      placeholder={t("memes.search")}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] px-3 text-sm text-[#E5E5E5] outline-none placeholder:text-[#6E6E6E] focus:border-[#4BA3FF]"
+                    />
+                    {settings.memeFileIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => change({ memeFileIds: [] })}
+                        className="h-9 shrink-0 cursor-pointer rounded-lg bg-white/[0.06] px-3 text-xs text-[#C8C8C8] hover:bg-white/[0.12] hover:text-white"
+                      >
+                        {t("memes.useAll")}
+                      </button>
+                    )}
+                  </div>
+                  <div className="-me-2 custom-scrollbar min-h-0 flex-1 overflow-y-auto pe-2">
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {pictures
+                        .filter((x) => {
+                          const q = memeQuery.trim().toLowerCase();
+                          return (
+                            !q ||
+                            `${x.name} ${x.description} ${x.tags.join(" ")}`
+                              .toLowerCase()
+                              .includes(q)
+                          );
+                        })
+                        .map((x) => (
+                          <MediaTile
+                            key={x.id}
+                            asset={x}
+                            picked={settings.memeFileIds.includes(x.fileId)}
+                            onPick={() => toggleMeme(x.fileId)}
+                          />
+                        ))}
+                    </div>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
+          </>
+        )}
+      </Section>
 
       {/* A pop as each card comes on */}
       <Section

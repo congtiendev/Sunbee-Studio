@@ -79,15 +79,30 @@ export function diffDraft(snapshot: SyncSnapshot, draft: DraftRead): PulledChang
     const movedLength = Math.abs(durationDelta) > NOISE_MS;
     const supported = true;
     switch (s.kind) {
-      case "visual":
-        if (movedStart || movedLength) {
+      case "visual": {
+        // A moving picture's own start in its file, as CapCut saved it: a cut at its start, never guessed from a move.
+        const sourceDelta = s.sourceStartMs !== undefined && now.sourceStartMs !== undefined ? now.sourceStartMs - s.sourceStartMs : 0;
+        const movedSource = Math.abs(sourceDelta) > NOISE_MS;
+        if (movedStart || movedLength || movedSource) {
+          const said = [
+            movedStart ? `dời ${startDelta > 0 ? "+" : ""}${(startDelta / 1000).toFixed(2)}s` : "",
+            movedLength ? `độ dài ${durationDelta > 0 ? "+" : ""}${(durationDelta / 1000).toFixed(2)}s` : "",
+            movedSource ? `${sourceDelta > 0 ? "bỏ" : "thêm lại"} ${(Math.abs(sourceDelta) / 1000).toFixed(2)}s đầu` : "",
+          ].filter(Boolean);
           push(
-            { kind: "visual.trim", clipId: s.clipId, startDeltaMs: movedStart ? startDelta : 0, durationDeltaMs: movedLength ? durationDelta : 0 },
-            `Hình ${s.clipId}: ${movedStart ? `dời ${startDelta > 0 ? "+" : ""}${(startDelta / 1000).toFixed(2)}s` : ""}${movedStart && movedLength ? ", " : ""}${movedLength ? `độ dài ${durationDelta > 0 ? "+" : ""}${(durationDelta / 1000).toFixed(2)}s` : ""}`,
+            {
+              kind: "visual.trim",
+              clipId: s.clipId,
+              startDeltaMs: movedStart ? startDelta : 0,
+              durationDeltaMs: movedLength ? durationDelta : 0,
+              ...(movedSource ? { sourceStartDeltaMs: sourceDelta } : {}),
+            },
+            `Hình ${s.clipId}: ${said.join(", ")}`,
             supported,
           );
         }
         break;
+      }
       case "sfx": {
         if (movedStart) {
           const to = anchorAt(snapshot.cues, now.startMs - carried);

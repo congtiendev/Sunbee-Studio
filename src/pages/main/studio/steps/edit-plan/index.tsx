@@ -1,7 +1,8 @@
-import type { EditReviewExportResponse, Mp4Resolution } from "@shared/edit-plan";
+import type { CodeMp4ExportResponse, EditReviewExportResponse, Mp4Resolution } from "@shared/edit-plan";
 import { HANDOVER_BLOCKED } from "@shared/edit-plan";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { BuildScoreLine } from "./build-score";
+import { FilmStandardChips } from "./film-standard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +49,7 @@ import LearnStyleDialog from "./learn-style-dialog";
 import ReviewDialog from "./review-dialog";
 import IssuesDialog from "./issues-dialog";
 import ExportReviewDialog from "./export-review-dialog";
+import RetentionDialog from "./retention-dialog";
 import { PlanChecks } from "./plan-checks";
 import { useBuildProgress } from "./use-build-progress";
 
@@ -116,6 +118,8 @@ export default function EditPlanStep({
    */
   const [exportStep, setExportStep] = useState<"capcut" | "mp4" | null>(null);
   const [exported, setExported] = useState<CapcutExportResponse | null>(null);
+  /** The MP4 Sunbee's own renderer just drew (no CapCut). */
+  const [codeExported, setCodeExported] = useState<CodeMp4ExportResponse | null>(null);
   /** The AI's look at the MP4 just exported (runs on its own after an MP4 export). */
   const [mp4Review, setMp4Review] = useState<{ running: boolean; result?: EditReviewExportResponse; error?: string } | null>(null);
   const reviewMp4 = async (file: string) => {
@@ -163,6 +167,8 @@ export default function EditPlanStep({
   const [toMake, setToMake] = useState<EditPictureToRedo[]>([]);
   /** "AI xem video đã xuất": the dialog that picks an exported video for the AI to read. */
   const [exportReviewOpen, setExportReviewOpen] = useState(false);
+  /** "Giữ chân người xem": the YouTube retention report of this video. */
+  const [retentionOpen, setRetentionOpen] = useState(false);
   const loadIssues = useCallback(() => {
     void apiClient.editPlan
       .reviewIssues(videoId)
@@ -367,6 +373,7 @@ export default function EditPlanStep({
     onBusyChange?.(true);
     setError(null);
     setExported(null);
+    setCodeExported(null);
     setMp4Review(null);
     try {
       const result = await apiClient.editPlan.exportCapcut({
@@ -391,6 +398,36 @@ export default function EditPlanStep({
       const message = errorMessage(err);
       if (message.startsWith(HANDOVER_BLOCKED))
         setHandoverBlocked({ reasons: message.slice(HANDOVER_BLOCKED.length), retry: () => exportToCapcut(range, restartCapcut, renderMp4, mp4Resolution, true) });
+      else setError(message);
+    } finally {
+      setExporting(false);
+      onBusyChange?.(false);
+    }
+  };
+
+  /** "Xuất MP4" drawn by Sunbee's own renderer: same gates as CapCut's, the MP4 listed beside CapCut's exports. */
+  const exportCodeMp4 = async (mp4Resolution: Mp4Resolution, force = false) => {
+    setExporting(true);
+    onBusyChange?.(true);
+    setError(null);
+    setExported(null);
+    setCodeExported(null);
+    setMp4Review(null);
+    try {
+      const result = await apiClient.editPlan.exportCodeMp4({
+        videoId,
+        mp4Resolution,
+        fromScene: sceneNumber(fromScene),
+        toScene: sceneNumber(toScene),
+        ...(force ? { force: true } : {}),
+      });
+      setCodeExported(result);
+      if (loadMp4AutoReview()) void reviewMp4(result.file);
+      onComplete();
+    } catch (err) {
+      const message = errorMessage(err);
+      if (message.startsWith(HANDOVER_BLOCKED))
+        setHandoverBlocked({ reasons: message.slice(HANDOVER_BLOCKED.length), retry: () => exportCodeMp4(mp4Resolution, true) });
       else setError(message);
     } finally {
       setExporting(false);
@@ -461,6 +498,7 @@ export default function EditPlanStep({
             ? [{ key: "review", label: t("review.open", { fixes: plan.review.proposals.length, pictures: plan.review.pictures.length }), onClick: () => setReviewOpen(true), disabled: loading || exporting }]
             : []),
           { key: "exportReview", label: t("exportReview.open"), onClick: () => setExportReviewOpen(true), disabled: loading || exporting },
+          { key: "retention", label: t("retention.open"), onClick: () => setRetentionOpen(true) },
           { key: "issues", label: t("issues.open", { count: openIssues }), onClick: () => setIssuesOpen(true), disabled: openIssues === 0, count: openIssues },
         ],
         rebuild: { label: t(moreReady ? "build.buildMore" : "build.rebuild"), onClick: () => setBuildOpen(true), disabled: loading || exporting || readyTo === null },
@@ -576,6 +614,9 @@ export default function EditPlanStep({
           <Button type="button" variant="outline" size="sm" className="rounded-full" disabled={loading || exporting} onClick={() => setExportReviewOpen(true)}>
             {t("exportReview.open")}
           </Button>
+          <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => setRetentionOpen(true)}>
+            {t("retention.open")}
+          </Button>
           {(issues.list.some((i) => i.status === "open") || toMake.length > 0) && (
             <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => setIssuesOpen(true)}>
               {t("issues.open", {
@@ -588,6 +629,8 @@ export default function EditPlanStep({
           {buildButton(t(moreReady ? "build.buildMore" : "build.rebuild"))}
         </div>
       )}
+
+      <RetentionDialog open={retentionOpen} onOpenChange={setRetentionOpen} videoId={videoId} />
 
       <ExportReviewDialog
         open={exportReviewOpen}
@@ -675,6 +718,7 @@ export default function EditPlanStep({
                         {t("export.mp4OpenIssues")}
                       </Button>
                     )}
+                    {mp4Review.result.standard && <FilmStandardChips table={mp4Review.result.standard} />}
                   </>
                 ) : (
                   <span className="text-red-500 dark:text-red-400">{t("export.mp4ReviewFailed", { error: mp4Review.error ?? "" })}</span>
@@ -686,6 +730,49 @@ export default function EditPlanStep({
                 {exported.note}
               </span>
             )}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {codeExported && (
+        <Alert>
+          <AlertDescription>
+            {t("export.codeDone", {
+              name: codeExported.name,
+              duration: clock(codeExported.durationMs),
+              size: `${codeExported.width}×${codeExported.height}`,
+              seconds: codeExported.seconds,
+              drawn: codeExported.parts.drawn,
+              kept: codeExported.parts.kept,
+            })}
+            {mp4Review && (
+              <span className="mt-1 flex flex-wrap items-center gap-2">
+                {mp4Review.running ? (
+                  <>
+                    <Spinner className="size-3.5" />
+                    {t("export.mp4Reviewing")}
+                  </>
+                ) : mp4Review.result ? (
+                  <>
+                    {t("export.mp4Reviewed", {
+                      found: mp4Review.result.found,
+                      frames: mp4Review.result.framesRead,
+                      lufs: mp4Review.result.loudnessLufs !== undefined ? mp4Review.result.loudnessLufs.toFixed(1) : "?",
+                      silences: mp4Review.result.silences.length,
+                    })}
+                    {mp4Review.result.found > 0 && (
+                      <Button type="button" variant="outline" size="sm" className="h-7 rounded-full" onClick={() => setIssuesOpen(true)}>
+                        {t("export.mp4OpenIssues")}
+                      </Button>
+                    )}
+                    {mp4Review.result.standard && <FilmStandardChips table={mp4Review.result.standard} />}
+                  </>
+                ) : (
+                  <span className="text-red-500 dark:text-red-400">{t("export.mp4ReviewFailed", { error: mp4Review.error ?? "" })}</span>
+                )}
+              </span>
+            )}
+            {codeExported.note && <span className="mt-1 block text-amber-600 dark:text-amber-400">{codeExported.note}</span>}
           </AlertDescription>
         </Alert>
       )}
@@ -704,7 +791,7 @@ export default function EditPlanStep({
               canExport={scenes.length > 0}
               onSaved={() => void load()}
               onExport={() => void exportToCapcut()}
-              onExportMp4={(resolution) => void exportToCapcut(undefined, true, true, resolution)}
+              onExportMp4={(resolution, engine) => void (engine === "code" ? exportCodeMp4(resolution) : exportToCapcut(undefined, true, true, resolution))}
               onOpenSettings={() => setSettingsOpen(true)}
               {...(editorHeader ? { header: editorHeader } : {})}
               onBusyChange={onBusyChange}
@@ -916,7 +1003,7 @@ export default function EditPlanStep({
                 <CapcutSyncPanel
                   videoId={videoId}
                   edits={plan.edits}
-                  refreshKey={exported?.folderName ?? null}
+                  refreshKey={exported?.folderName ?? codeExported?.name ?? null}
                   onSaved={() => void load()}
                 />
 

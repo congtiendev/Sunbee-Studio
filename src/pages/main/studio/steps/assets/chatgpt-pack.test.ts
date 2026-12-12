@@ -56,3 +56,15 @@ void test("a thumbnail made before the pack is attached and named by its file", 
   // Without it (nor in the pack), no line points at a picture ChatGPT doesn't have.
   assert.doesNotMatch(promptsMarkdown(input([group("p3", { layer: "cutout", thumbnailKey: "p1" })])), /ảnh cảnh mẫu/);
 });
+
+void test("a picture of a shot whose thumbnail is picked carries the thumbnail's measures as a mandatory line", () => {
+  const sheet = "Đo từ ảnh cảnh mẫu: cắt ngang hông; đầu cao ~22% khung";
+  const pack = input([group("p3", { layer: "cutout", description: "Ba cô gái", thumbnailKey: "p1", orderSheet: sheet })], {
+    thumbnailImages: [{ key: "p1", dataUrl: "data:image/png;base64," }],
+  });
+  assert.match(promptsMarkdown(pack), /#### p3[\s\S]*- BẮT BUỘC đúng như ảnh cảnh mẫu — Đo từ ảnh cảnh mẫu: cắt ngang hông; đầu cao ~22% khung\./);
+  // The thumbnail's own entry keeps readable things above the subtitles and hands on the frame's edge.
+  const thumb = promptsMarkdown(input([group("p1", { thumbnail: true, layer: "scene" })]));
+  assert.match(thumb, /phía trên dải đó/);
+  assert.match(thumb, /cắt ĐÚNG mép khung/);
+});

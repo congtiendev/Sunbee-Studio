@@ -24,10 +24,13 @@ export function capcutExportDir(): string | null {
   return join(process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local"), "CapCut", "Videos");
 }
 
+/** Where Sunbee keeps finished videos: `SUNBEE_VIDEOS_DIR`, else data/videos (it may not exist yet). */
+export const videosFolder = () => process.env.SUNBEE_VIDEOS_DIR || join(dataDir(), "videos");
+
 /** The project's video folder, when there is one. */
 export function projectVideosDir(): string | null {
   // In data/ with the rest of Sunbee's data (moved from the project's root, 25/11/2026: "lưu 1 nơi thôi").
-  const dir = process.env.SUNBEE_VIDEOS_DIR || join(dataDir(), "videos");
+  const dir = videosFolder();
   return existsSync(dir) ? dir : null;
 }
 

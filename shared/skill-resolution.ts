@@ -9,7 +9,10 @@ import type { VideoFormat, VideoGenre } from "./video-format.js";
  * genres existed. Shared by the server (script writing, analysis) and the client pickers, so both agree.
  */
 
-type Candidate = Pick<StyleTemplate, "id" | "type" | "videoGenre" | "videoFormat" | "createdAt" | "updatedAt">;
+type Candidate = Pick<
+  StyleTemplate,
+  "id" | "type" | "videoGenre" | "videoFormat" | "createdAt" | "updatedAt"
+>;
 
 export function pickGenreSkill<T extends Candidate>(
   skills: readonly T[],
@@ -18,14 +21,26 @@ export function pickGenreSkill<T extends Candidate>(
   genre: VideoGenre | null | undefined,
 ): T | null {
   if (!genre) return null;
-  const fits = skills.filter((s) => (s.type ?? "script") === type && s.videoGenre === genre && (!s.videoFormat || s.videoFormat === format));
+  const fits = skills.filter(
+    (s) =>
+      (s.type ?? "script") === type &&
+      s.videoGenre === genre &&
+      (!s.videoFormat || s.videoFormat === format),
+  );
   if (fits.length === 0) return null;
   const newest = (s: T) => s.updatedAt ?? s.createdAt;
-  return [...fits].sort((a, b) => Number(Boolean(b.videoFormat)) - Number(Boolean(a.videoFormat)) || newest(b).localeCompare(newest(a)))[0]!;
+  return [...fits].sort(
+    (a, b) =>
+      Number(Boolean(b.videoFormat)) - Number(Boolean(a.videoFormat)) ||
+      newest(b).localeCompare(newest(a)),
+  )[0]!;
 }
 
 /** The skill id a step should use: the explicit pick (`""` → none), else the genre skill's. */
-export function resolveSkillId(explicit: string | undefined, genreSkill: Pick<StyleTemplate, "id"> | null): string | undefined {
+export function resolveSkillId(
+  explicit: string | undefined,
+  genreSkill: Pick<StyleTemplate, "id"> | null,
+): string | undefined {
   if (explicit !== undefined) return explicit || undefined;
   return genreSkill?.id;
 }

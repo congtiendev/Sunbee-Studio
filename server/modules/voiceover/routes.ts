@@ -23,7 +23,8 @@ import {
   setMoodVoices,
   setVoiceFavorite,
 } from "./repo.js";
-import { speakerOf } from "./speaker.js";
+import { cachedPreview } from "../../services/voice/preview-cache.js";
+import { speakerKey, speakerOf } from "./speaker.js";
 import { canAccessVideo } from "../../services/db/videos-repo.js";
 import { generateNarration, listVoiceoverLines } from "./narration.js";
 
@@ -169,9 +170,10 @@ router.post("/profiles/:id/preview", requireAuth, async (req, res) => {
   try {
     // Read as a line would be: [cười]… typed in the text are heard, a mood reads with its voice and liveliness.
     const known: VoiceMood | undefined = VOICE_MOODS.includes(mood as VoiceMood) ? mood : undefined;
-    const wav = await speakerOf(req.user!.id, req.user!.role === "admin", profile).speak(text.trim(), {
-      mood: known,
-    });
+    // Kept on disk by voice + words + mood: listening again costs nothing (`preview-cache.ts`).
+    const wav = await cachedPreview(["profile", speakerKey(profile), known ?? "", text.trim()], () =>
+      speakerOf(req.user!.id, req.user!.role === "admin", profile).speak(text.trim(), { mood: known }),
+    );
     res.setHeader("Content-Type", "audio/wav");
     res.send(wav);
   } catch (err) {
@@ -203,13 +205,16 @@ router.post("/presets/:id/preview", requireAuth, async (req, res) => {
     return;
   }
   try {
-    const wav = await previewPreset(req.params.id as string, text.trim());
-    if (!wav) {
-      res
-        .status(404)
-        .json({ error: "Không tìm thấy giọng này trong catalog." });
+    const id = req.params.id as string;
+    if (!(await presetExists(id))) {
+      res.status(404).json({ error: "Không tìm thấy giọng này trong catalog." });
       return;
     }
+    const wav = await cachedPreview(["preset", id, text.trim()], async () => {
+      const made = await previewPreset(id, text.trim());
+      if (!made) throw new Error("Không tìm thấy giọng này trong catalog.");
+      return made;
+    });
     res.setHeader("Content-Type", "audio/wav");
     res.send(wav);
   } catch (err) {

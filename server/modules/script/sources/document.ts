@@ -35,6 +35,7 @@ export async function writeScriptFromDocuments(
     skillId: req.styleTemplateId,
     videoId: req.videoId,
     genreType: "script",
+    writing: true,
   });
   // The source documents are already in the user turn; don't repeat them as reference context.
   const sourceIds = new Set(documents.map((doc) => doc.id));

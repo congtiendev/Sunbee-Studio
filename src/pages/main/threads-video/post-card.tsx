@@ -129,6 +129,58 @@ function Stat({
 }
 
 /** The two numbers that count on Threads: hearts and comments. */
+/**
+ * Whether the post can become a video (`post.video`): "Làm video: Tốt / Được / Khó", its reasons, the style and the
+ * length it suits in the tip, and (with `detail`) the AI's sentence under it.
+ */
+export function VideoFitBadge({
+  post,
+  detail = false,
+}: {
+  post: ThreadsPost;
+  detail?: boolean;
+}) {
+  const t = useTranslations("threadsVideo.posts.videoFit");
+  const fit = post.video;
+  if (!fit) return null;
+  const tip = [
+    ...fit.reasons,
+    t("suggest", {
+      style: t(`styles.${fit.style}`),
+      seconds: fit.suggestedLength,
+    }),
+    ...(fit.ai ? [t("ai", { fun: fit.ai.fun, hook: fit.ai.hook })] : []),
+  ].join("\n");
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span
+        title={tip}
+        className={cn(
+          "inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
+          fit.level === "good"
+            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+            : fit.level === "ok"
+              ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+              : "bg-gray-500/15 text-gray-600 dark:text-gray-400",
+        )}
+      >
+        {t(`levels.${fit.level}`)}
+        {fit.ai && <span aria-hidden>· AI</span>}
+      </span>
+      {detail && (
+        <span className="text-xs leading-snug text-gray-600 dark:text-gray-400">
+          {fit.ai?.reason ?? fit.reasons.join(" · ")}
+          {" · "}
+          {t("suggest", {
+            style: t(`styles.${fit.style}`),
+            seconds: fit.suggestedLength,
+          })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function PostStats({ post }: { post: ThreadsPost }) {
   const t = useTranslations("threadsVideo.posts");
   return (
@@ -272,6 +324,7 @@ export function PostCard({
           </p>
         )}
 
+        <VideoFitBadge post={post} />
         <div className="mt-auto flex items-center justify-between gap-2">
           <PostStats post={post} />
           <div className="flex items-center gap-1.5">

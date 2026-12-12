@@ -13,6 +13,7 @@ import {
 import { currentPromptLessons } from "../../training/prompt-lessons-repo.js";
 import { assemblePrompt, spriteHeaderOf, type LockedLook } from "../../../../shared/prompt-lock.js";
 import { editSkillRules } from "../../script/edit-skill-rules.js";
+import { thumbnailFrameRules } from "../../../../shared/shot-thumbnail.js";
 
 export interface ImagePromptInput {
   /** The asset description as the user typed it — often Vietnamese. */
@@ -57,6 +58,16 @@ export interface ImagePromptInput {
    * description lists them; the rules come from skill image-assets §8. Always a whole frame, never a sprite grid.
    */
   thumbnail?: boolean;
+  /**
+   * The video's setting details of the place(s) this picture shows (`VisualPlan.setting`, picked at shot planning): a
+   * background or whole frame draws the ones that fit its angle; a cutout ignores them.
+   */
+  settingDetails?: { title: string; places: { place: string; details: string[] }[] };
+  /**
+   * A picture of a shot whose scene thumbnail is picked: what the thumbnail shows of it, measured (`asset.readThumbnail`:
+   * "Đo từ ảnh cảnh mẫu: cắt ngang hông; đầu cao ~22% khung; …") — the picture is drawn exactly so.
+   */
+  orderSheet?: string;
   provider: ProviderKey;
   model?: string;
   effort?: AiEffort;
@@ -96,7 +107,7 @@ const DEFAULT_SYSTEM_PROMPT =
   'NHÂN VẬT PHỤ KHÁC NHÂN VẬT CHÍNH: nhân vật không có trong danh sách nhân vật cố định (đồng nghiệp, người qua đường…) phải trông khác hẳn nhân vật chính — prompt ghi rõ những nét đặc trưng của nhân vật chính mà nhân vật phụ KHÔNG có (ví dụ "không đeo kính" khi nhân vật chính đeo kính, kiểu tóc và màu áo khác), vì mô hình ảnh hay chép nét nhân vật chính sang người khác.\n' +
   'Nếu có "Phong cách đồ hoạ cố định": đây là phong cách BẮT BUỘC áp dụng cho TOÀN BỘ video, do người dùng chọn trước — phải tuân theo NGHIÊM NGẶT và đầy đủ (màu sắc, nét vẽ, tỉ lệ, quy tắc nhận diện nhân vật...), không được tóm tắt qua loa hay bỏ bớt chi tiết. Đây không phải mô tả cảnh thông thường — ưu tiên cao hơn mô tả cảnh nếu có xung đột.\n' +
   'NHÂN VẬT VỚI PHƯƠNG TIỆN/ĐỒ VẬT LỚN THẬT: phương tiện (xe máy, ô tô, xe đạp, thuyền, máy bay…) và MỌI vật thật khác mà hình dạng thật quyết định (không giới hạn loại) mà nhân vật dùng hoặc tác động tới, hoặc là tâm điểm của shot, được ghép riêng bằng ảnh thật (PNG nền trong suốt) — KHÔNG vẽ chúng, kể cả trong sprite của người ngồi/lái. Sprite chỉ vẽ NGƯỜI, tạo dáng như đang ngồi trên yên vô hình hoặc đứng cạnh (hông–đùi ở đúng độ cao yên, dạng chân, hai tay nắm tay lái vô hình), cắt ở chỗ vật sẽ che (thường từ hông trở xuống để trống), nền trơn; viết "no vehicle, no motorbike, no bicycle, no car drawn anywhere in the image" khi nhân vật đang ở trên/cạnh phương tiện. Người dẫn và nhân vật luôn do AI vẽ theo skill; chỉ vật thật là ảnh chụp.\n' +
-  'LOẠI ẢNH (field `layer`): "scene" = MỘT KHUNG HÌNH HOÀN CHỈNH của cảnh — chủ thể nằm trong bối cảnh đầy đủ, phủ kín khung theo Khung hình. "cutout" = CHỈ RIÊNG chủ thể (vật phẩm/nhân vật) tách khỏi bối cảnh, để ghép lên khung hình và làm chuyển động khi dựng. Chọn "cutout" khi chủ thể có chuyển động hay biến đổi riêng trong cảnh (vd. điện thoại sáng lên/hiện tin nhắn, vật rơi/bay/xoay/bật mở, nhân vật vẫy tay/đi lại/đổi biểu cảm); chủ thể đứng yên thì chọn "scene". Đọc cả phần diễn biến trong "Bối cảnh cảnh quay": hễ chủ thể chính có BẤT KỲ thay đổi nào trong cảnh (sáng lên, hiện ra, bật lên, rung, mở ra, rơi, di chuyển, đổi nét mặt...) thì PHẢI chọn "cutout" — nền của cảnh được tạo thành một ảnh riêng, nên đừng giữ chủ thể trong khung chỉ để có nền; vẽ chủ thể ở trạng thái rõ nhất của cảnh (vd. màn hình đã sáng và đã hiện thông báo). Nếu có mục "Loại ảnh (người dùng đã chọn)" thì dùng ĐÚNG loại đó. Với "cutout": prompt chỉ mô tả chủ thể đơn lẻ, chiếm gần trọn khung với viền rất mỏng (the subject fills almost the entire canvas with only a thin margin, nothing cropped), isolated on a plain solid uncluttered background — không vẽ bối cảnh, không để khoảng trống thừa quanh chủ thể, và không áp tỉ lệ Khung hình (để khung vừa dáng chủ thể). Nếu mô tả là SPRITE SHEET (hành động của nhân vật HOẶC biến đổi của đồ vật): prompt mô tả MỘT ảnh lưới theo số khung ghi trong mô tả (mặc định 4 cột × 3 hàng = 12 khung; 8 khung = 4×2; 16 khung = 4×4) gồm các khung LIÊN TIẾP của cùng một chủ thể đi từ trạng thái đầu đến trạng thái cuối, cùng tỉ lệ, cùng góc nhìn, cùng kích thước ô, không đánh số, không kẻ viền ô, nền trơn — layer "cutout". Sprite sheet NHÂN VẬT: prompt ghi rõ tư thế đầu–vai–tay ĐỔI DẦN từ khung này sang khung khác, không chỉ mắt/miệng — nhưng mỗi khung chỉ lệch RẤT ÍT so với khung ngay trước như một chuyển động liền (smooth in-between animation: each frame differs only slightly from the previous one — a few degrees of head tilt or nod, a small shoulder or hand move; the last frame flows back into the first for a loop; hair, glasses, clothes, proportions, the character size and position in the cell stay IDENTICAL in every frame; never a different pose in each cell — that plays back as a jittery flip-book); động tác trong mô tả (đưa lên, hạ xuống, quay đầu, cúi...) phải bắt đầu ở tư thế đầu trong khung 1, đi qua các tư thế chuyển tiếp và xong ở khung cuối — KHÔNG vẽ sẵn tư thế cuối trong mọi khung.\n' +
+  'LOẠI ẢNH (field `layer`): "scene" = MỘT KHUNG HÌNH HOÀN CHỈNH của cảnh — chủ thể nằm trong bối cảnh đầy đủ, phủ kín khung theo Khung hình. "cutout" = CHỈ RIÊNG chủ thể (vật phẩm/nhân vật) tách khỏi bối cảnh, để ghép lên khung hình và làm chuyển động khi dựng. Chọn "cutout" khi chủ thể có chuyển động hay biến đổi riêng trong cảnh (vd. điện thoại sáng lên/hiện tin nhắn, vật rơi/bay/xoay/bật mở, nhân vật vẫy tay/đi lại/đổi biểu cảm); chủ thể đứng yên thì chọn "scene". Đọc cả phần diễn biến trong "Bối cảnh cảnh quay": hễ chủ thể chính có BẤT KỲ thay đổi nào trong cảnh (sáng lên, hiện ra, bật lên, rung, mở ra, rơi, di chuyển, đổi nét mặt...) thì PHẢI chọn "cutout" — nền của cảnh được tạo thành một ảnh riêng, nên đừng giữ chủ thể trong khung chỉ để có nền; vẽ chủ thể ở trạng thái rõ nhất của cảnh (vd. màn hình đã sáng và đã hiện thông báo). Nếu có mục "Loại ảnh (người dùng đã chọn)" thì dùng ĐÚNG loại đó. Với "cutout": prompt chỉ mô tả chủ thể đơn lẻ, chiếm gần trọn khung với viền rất mỏng (the subject fills almost the entire canvas with only a thin margin, nothing cropped), isolated on a plain solid uncluttered background of one flat colour (never a checkerboard pattern or fake transparency) — không vẽ bối cảnh, không để khoảng trống thừa quanh chủ thể, và không áp tỉ lệ Khung hình (để khung vừa dáng chủ thể). Nếu mô tả là SPRITE SHEET (hành động của nhân vật HOẶC biến đổi của đồ vật): prompt mô tả MỘT ảnh lưới theo số khung ghi trong mô tả (mặc định 4 cột × 3 hàng = 12 khung; 8 khung = 4×2; 16 khung = 4×4) gồm các khung LIÊN TIẾP của cùng một chủ thể đi từ trạng thái đầu đến trạng thái cuối, cùng tỉ lệ, cùng góc nhìn, cùng kích thước ô, không đánh số, không kẻ viền ô, nền trơn — layer "cutout". Sprite sheet NHÂN VẬT: prompt ghi rõ tư thế đầu–vai–tay ĐỔI DẦN từ khung này sang khung khác, không chỉ mắt/miệng — nhưng mỗi khung chỉ lệch RẤT ÍT so với khung ngay trước như một chuyển động liền (smooth in-between animation: each frame differs only slightly from the previous one — a few degrees of head tilt or nod, a small shoulder or hand move; the last frame flows back into the first for a loop; hair, glasses, clothes, proportions, the character size and position in the cell stay IDENTICAL in every frame; never a different pose in each cell — that plays back as a jittery flip-book); động tác trong mô tả (đưa lên, hạ xuống, quay đầu, cúi...) phải bắt đầu ở tư thế đầu trong khung 1, đi qua các tư thế chuyển tiếp và xong ở khung cuối — KHÔNG vẽ sẵn tư thế cuối trong mọi khung.\n' +
   'SHOT: nếu có mục "Shot của ảnh này", ảnh thuộc đúng shot đó trong kế hoạch quay — vẽ theo ĐÚNG cỡ cảnh (cực cận/cận/trung/toàn/viễn) và góc máy (ngang tầm, góc cao, góc thấp, từ trên xuống, qua vai, POV, nghiêng khung) của shot, ghi rõ chúng vào prompt (vd. "close-up, top-down view", "over-the-shoulder shot"); shot quyết định khung hình chứ không phải mô tả chung của cả cảnh.\n' +
   'VỊ TRÍ & GÓC: nếu có mục "Vị trí & góc trong cảnh", prompt PHẢI thể hiện đúng: với cutout/sprite sheet — vẽ chủ thể theo ĐÚNG góc máy và phối cảnh đó (vd. đồ vật nằm trên mặt phẳng nhìn chéo từ trên xuống thì vẽ thu ngắn theo phối cảnh, nghiêng đúng hướng, cạnh gần máy quay to hơn — KHÔNG vẽ thẳng mặt dẹt), đúng tư thế với chỗ nằm/ngồi/đứng, đúng hướng quay, cùng giờ và tông màu với cảnh, và kèm một vệt bóng phẳng nhỏ ngay chỗ tiếp xúc nếu chủ thể nằm/đứng trên một bề mặt; với nền — giữ đúng góc máy đó và chừa trống đúng các chỗ sẽ ghép. Không có mục này thì tự suy ra góc tự nhiên nhất từ bối cảnh cảnh quay.\n' +
   'TÍNH HỢP LÝ của hành động — kiểm tra từng mô tả như một người quan sát đời thật trước khi chốt: tư thế, hướng nhìn, cách cầm/dùng đồ vật phải đúng như người thật làm. Ví dụ: đang đọc điện thoại (hay sách, giấy tờ) thì màn hình/trang QUAY VỀ PHÍA NHÂN VẬT, hơi chúi xuống, ngang tầm ngực–mặt (người xem thấy mặt lưng máy); nhìn camera nói chuyện thì điện thoại hạ xuống/cầm hờ, KHÔNG chĩa màn hình vào ống kính. Khi khán giả cần thấy nội dung màn hình/giấy tờ → dùng cảnh cận (insert) riêng hoặc lớp phủ lúc dựng, KHÔNG bắt nhân vật cầm ngược đồ vật cho khán giả xem — trừ khi kịch bản cố ý cho nhân vật chìa/khoe vật đó (khi ấy ghi rõ động tác "chìa màn hình về phía người xem"). Mọi khung của một sprite sheet giữ cùng cách cầm, cùng tay cầm và cùng hướng đồ vật, trừ khi chính hành động là đổi cách cầm. Mô tả nào vô lý thì sửa cho hợp lý. Prompt phải nói rõ hướng của đồ vật và hướng nhìn (vd. "the phone screen faces him, the viewer sees the back of the phone").\n' +
@@ -180,6 +191,9 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
           : null,
         input.shot ? `Shot của ảnh này: ${input.shot}` : null,
         input.placement ? `Vị trí & góc trong cảnh: ${input.placement}` : null,
+        input.orderSheet && !input.thumbnail
+          ? `ĐO TỪ ẢNH CẢNH MẪU CỦA SHOT (đã vẽ trước, BẮT BUỘC theo — thắng mô tả khi khác): ảnh này phải đúng cách cắt, cỡ đầu, tư thế, nét mặt và hướng quay đo được dưới đây; viết rõ từng điều vào prompt (vd. "cropped at the hips", "both hands raised to shoulder height", "eyes open, worried"). Tay cầm vật: cổ tay/ống tay cắt ĐÚNG mép ảnh ghi dưới đây, vật cầm nằm trong 3/4 phía kia của ảnh.\n${input.orderSheet}`
+          : null,
         input.sets?.length ? `Cùng bộ: ${input.sets.join("; ")}` : null,
         preset.length
           ? `ĐÃ GHÉP SẴN ở đầu prompt (KHÔNG viết lại): ${preset.join(" | ")}`
@@ -192,6 +206,9 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
 Chủ thể chiếm vùng ${input.area} của khung nền (tính theo tỉ lệ khung) — vẽ đúng cỡ và tỉ lệ dài/rộng hợp với vùng đó` : ""}`
           : null,
         input.sceneContext ? `Bối cảnh cảnh quay: ${input.sceneContext}` : null,
+        input.settingDetails?.places.length && !input.backdrop && input.layer !== "cutout"
+          ? `CHI TIẾT BỐI CẢNH "${input.settingDetails.title}" của nơi này (chọn sẵn cho cả video — mọi ảnh của nơi đó cùng các chi tiết này). Chỉ dùng khi ảnh là NỀN hoặc KHUNG HÌNH HOÀN CHỈNH; ảnh cutout/sprite bỏ qua mục này. Vẽ vào phần nền những chi tiết hợp với góc máy và còn chỗ trong khung, bằng đồ vật cụ thể (tiếng Anh dễ hiểu, giữ tên riêng); không nhồi hết vào một khung, không thêm chi tiết bối cảnh nào khác, không đè lên chỗ trống của lớp ghép; mục SẼ GHÉP ĐÈ và MÔ TẢ TÀI NGUYÊN vẫn thắng:\n${input.settingDetails.places.map((p) => `- NƠI "${p.place}": ${p.details.join("; ")}`).join("\n")}`
+          : null,
         input.fixNotes?.length
           ? `ẢNH LẦN TRƯỚC CỦA MỤC NÀY BỊ LỖI (AI xem lại bản dựng thấy) — prompt mới PHẢI viết rõ để ảnh mới KHÔNG lặp lại các lỗi này, mọi thứ khác giữ như mô tả:\n${input.fixNotes.map((n) => `- ${n}`).join("\n")}`
           : null,
@@ -232,7 +249,8 @@ Chủ thể chiếm vùng ${input.area} của khung nền (tính theo tỉ lệ 
         ...(input.styleAnchor ? { anchor: input.styleAnchor } : {}),
         ...(input.lockedCharacters?.length ? { characters: input.lockedCharacters } : {}),
         ...(spriteHeader && layer === "cutout" ? { header: spriteHeader } : {}),
-        body: result?.prompt?.trim() || input.description,
+        // A thumbnail ends with its framing written by code (how each person is cut, readable things above the subtitles).
+        body: [result?.prompt?.trim() || input.description, input.thumbnail ? thumbnailFrameRules(input.description) : ""].filter(Boolean).join(" "),
       }),
       count: Math.max(1, Math.round(result?.count ?? 1)),
       layer,

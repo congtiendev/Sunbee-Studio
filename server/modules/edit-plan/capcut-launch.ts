@@ -77,7 +77,7 @@ public class SunbeeWin {
   public static List<IntPtr> All() { var l = new List<IntPtr>(); EnumWindows((h, p) => { l.Add(h); return true; }, IntPtr.Zero); return l; }
 }
 "@
-$exe = '__EXE__'; $meta = '__META__'; $folder = '__FOLDER__'; $wantExport = __EXPORT__; $resolution = '__RES__'
+$exe = '__EXE__'; $meta = '__META__'; $folder = '__FOLDER__'; $wantExport = __EXPORT__; $show = __SHOW__; $resolution = '__RES__'
 function Get-CapcutPids { @(Get-Process CapCut -ErrorAction SilentlyContinue | ForEach-Object { $_.Id }) }
 function Test-Capcut($h) { $procId = 0; [SunbeeWin]::GetWindowThreadProcessId($h, [ref]$procId) | Out-Null; (Get-CapcutPids) -contains [int]$procId }
 function Get-CapcutWindows {
@@ -107,9 +107,10 @@ function Close-ExportDialogs {
   }
 }
 function Get-Client($h) { $c = New-Object SunbeeWin+RECT; [SunbeeWin]::GetClientRect($h, [ref]$c) | Out-Null; $c }
-# The window the person is using, and whether that is CapCut (then nothing is sent behind).
+# The window the person is using, and whether that is CapCut (then nothing is sent behind). Opened to be watched
+# ("show"): nothing is sent behind either, and the editor comes to the front.
 $prev = [SunbeeWin]::GetForegroundWindow()
-$userOwns = Test-Capcut $prev
+$userOwns = $show -or (Test-Capcut $prev)
 function Set-Focus($h) {
   $fg = [SunbeeWin]::GetForegroundWindow()
   $me = [SunbeeWin]::GetCurrentThreadId(); $them = [SunbeeWin]::ThreadOf($fg, [IntPtr]::Zero)
@@ -130,7 +131,7 @@ function Send-Click($h, $x, $y) {
   [SunbeeWin]::SendMessage($h, 0x0201, [IntPtr]1, $lp) | Out-Null; Start-Sleep -Milliseconds 100
   [SunbeeWin]::SendMessage($h, 0x0202, [IntPtr]::Zero, $lp) | Out-Null
 }
-function Test-Seen { (Test-Path -LiteralPath $meta) -and ((Get-Content -LiteralPath $meta -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($folder)) }
+function Test-Seen { (Test-Path -LiteralPath $meta) -and ((Get-Content -LiteralPath $meta -Raw -Encoding UTF8 -ErrorAction SilentlyContinue) -match [regex]::Escape($folder)) }
 function Wait-Seen($sec) { $u = (Get-Date).AddSeconds($sec); while ((Get-Date) -lt $u) { if (Test-Seen) { return $true }; Start-Sleep -Milliseconds 700 }; return $false }
 function Start-Capcut {
   Start-Process -FilePath $exe
@@ -199,7 +200,10 @@ Hide-Behind $editor.Handle
 $u = (Get-Date).AddSeconds(__OPENWAIT__)
 while (-not (Test-Path -LiteralPath (Join-Path (Join-Path $root $folder) '.locked')) -and (Get-Date) -lt $u) { Start-Sleep -Milliseconds 500 }
 if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $root $folder) '.locked'))) { Write-Output 'wrongdraft'; exit 0 }
-if (-not $wantExport) { Write-Output 'opened'; exit 0 }
+if (-not $wantExport) {
+  if ($show) { [SunbeeWin]::ShowWindow($editor.Handle, 9) | Out-Null; Set-Focus $editor.Handle }
+  Write-Output 'opened'; exit 0
+}
 
 # 3. The export: its dialog, its Export button, the file written in full, the dialog closed.
 # The draft loads first (CapCut shows a small loading box meanwhile; Export does nothing until it's gone).
@@ -260,7 +264,7 @@ const quote = (s: string) => s.replace(/'/g, "''");
  * Runs the script from a file (27/11/2026: passed on the command line, base64 UTF-16, it grew past Windows' 32k-character
  * limit — "spawn ENAMETOOLONG" — and the export never started). The file goes when the script ends.
  */
-async function runScript(script: string, timeoutMs: number): Promise<string> {
+export async function runScript(script: string, timeoutMs: number): Promise<string> {
   const dir = join(dataDir(), "cache", "capcut-scripts");
   await mkdir(dir, { recursive: true });
   const file = join(dir, `open-${Date.now()}-${process.pid}.ps1`);
@@ -300,7 +304,13 @@ export interface CapcutOpenResult {
 export async function openDraftInCapcut(
   folderPath: string,
   folderName: string,
-  options: { exportMp4?: boolean; expectedMs: number; resolution?: Mp4Resolution },
+  options: {
+    exportMp4?: boolean;
+    expectedMs: number;
+    resolution?: Mp4Resolution;
+    /** Opened for the person to watch: CapCut's editor comes to the front instead of staying behind. */
+    show?: boolean;
+  },
 ): Promise<CapcutOpenResult> {
   if (process.platform !== "win32") return { opened: false, note: "" };
   const exe = capcutExe();
@@ -315,6 +325,7 @@ export async function openDraftInCapcut(
     __META__: quote(join(dirname(folderPath), "root_meta_info.json")),
     __FOLDER__: quote(folderName),
     __EXPORT__: options.exportMp4 ? "$true" : "$false",
+    __SHOW__: options.show ? "$true" : "$false",
     // (No choice made: 1080p, never the quality CapCut last used — V37 came out 854×480 that way, 28/11/2026.)
     __RES__: options.resolution && MP4_RESOLUTIONS.includes(options.resolution) ? options.resolution : DEFAULT_MP4_RESOLUTION,
     __DIR__: quote(dir),

@@ -10,6 +10,7 @@ import { CheckIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
 import type { VoiceProfile } from "@shared/types";
+import { voiceGroupOf } from "@shared/voice-groups";
 import { useEffect, useRef, useState } from "react";
 import { GlassPauseIcon, GlassPlayIcon } from "../player-icons";
 
@@ -37,6 +38,7 @@ export function VoiceDialog({
   onAuto: () => void;
 }) {
   const t = useTranslations("threadsVideo.make.cards.voicePick");
+  const tGroups = useTranslations("voiceLibrary.groups");
   const [voices, setVoices] = useState<VoiceProfile[] | null>(null);
   const [listening, setListening] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -72,6 +74,9 @@ export function VoiceDialog({
       const el = new Audio(url.current);
       audio.current = el;
       el.onended = () => setListening(null);
+      el.onpause = () => {
+        if (audio.current === el) setListening(null);
+      };
       setListening(id);
       void el.play().catch(() => setListening(null));
     } catch (err) {
@@ -145,6 +150,11 @@ export function VoiceDialog({
                     className="min-w-0 flex-1 cursor-pointer truncate text-start text-[13px] text-[#E5E5E5] outline-none"
                   >
                     {v.name}
+                    {voiceGroupOf(v) && (
+                      <span className="ms-2 text-[11px] text-[#8A8A8A]">
+                        {tGroups(voiceGroupOf(v)!)}
+                      </span>
+                    )}
                   </button>
                   {value === v.id && (
                     <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#4BA3FF] text-white">

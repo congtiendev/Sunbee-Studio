@@ -34,14 +34,19 @@ import {
   TrashBinIcon,
   UploadIcon,
   XIcon,
+  FilmIcon,
   FolderIcon,
+  ImageIcon,
+  InstagramIcon,
+  SoundIcon,
   SendIcon,
 } from "@/icons";
 import { apiClient } from "@/lib/api-client";
 import { MediaPreviewDialog, MediaTile } from "@/pages/main/library/media/media-tile";
 import { formatSize, UploadDialog } from "@/pages/main/library/media/upload-dialog";
 import { TelegramDialog } from "@/pages/main/library/media/telegram-dialog";
-import { CategoryChips } from "@/pages/main/library/sound-effects/category-chips";
+import { PaginationBar } from "@/pages/main/threads-video/pagination-bar";
+import { FilterChips, InstagramDialog, MusicExtractBar } from "@/pages/main/library/media/folder-tools";
 import { systemCategoryOf } from "@/pages/main/library/sound-effects/category-style";
 import { NowPlayingBar } from "@/pages/main/library/sound-effects/now-playing-bar";
 import { PagedList } from "@/pages/main/library/sound-effects/paged-list";
@@ -60,11 +65,41 @@ import type {
   LibraryMediaType,
   ResearchSourceInfo,
 } from "@shared/types";
+import { PHOTO_GROUPS, photoGroupTag } from "@shared/photo-catalog";
+import { BACKGROUND_GROUPS, backgroundGroupOf } from "@shared/threads-video";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 const TYPE_FILTERS = ["all", "image", "video", "audio"] as const;
 type TypeFilter = (typeof TYPE_FILTERS)[number];
 const TYPE_ICONS = { all: LayoutGridIcon, image: CameraIcon, video: PlayIcon, audio: MusicIcon };
+type FolderKind = Awaited<ReturnType<typeof apiClient.assets.library.folders>>[number]["kind"];
+/** Each folder's icon: what it holds. */
+const FOLDER_ICONS: Partial<Record<FolderKind, typeof FolderIcon>> = {
+  background: FilmIcon,
+  photo: ImageIcon,
+  music: MusicIcon,
+  meme: SparkIcon,
+  audio: SoundIcon,
+};
+/** Pictures and clips shown per page. */
+const GRID_PAGE = 30;
+/** A background photo's group: the photo catalog's (`anh-nen-<group>`), else Instagram, else "other". */
+const photoGroupOf = (tags: readonly string[]) =>
+  PHOTO_GROUPS.find((g) => tags.includes(photoGroupTag(g))) ?? (tags.includes("instagram") ? "instagram" : "other");
+/**
+ * The groups a folder is split in (8/12/2026, the user: "background videos and photos grouped as in Threads, with
+ * pages"): the backdrop clips by Threads' groups (`nen-<group>`), the photos by the photo catalog's. Null: no groups.
+ */
+const GROUPS_OF: Partial<Record<FolderKind, { order: readonly string[]; of: (tags: readonly string[]) => string }>> = {
+  background: { order: [...BACKGROUND_GROUPS, "other"], of: backgroundGroupOf },
+  photo: { order: [...PHOTO_GROUPS, "instagram", "other"], of: photoGroupOf },
+  music: {
+    order: ["capcut", "video", "other"],
+    of: (tags) => (tags.includes("capcut") ? "capcut" : tags.includes("tach-tu-video") ? "video" : "other"),
+  },
+};
+/** Folders that hold one kind of media: no picture/video/audio filter there. */
+const SINGLE_TYPE: readonly FolderKind[] = ["background", "photo", "music", "audio"];
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -126,6 +161,7 @@ export default function AssetLibraryPage() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
+  const [instagramOpen, setInstagramOpen] = useState(false);
   const [editing, setEditing] = useState<LibraryAsset | null>(null);
   const [previewing, setPreviewing] = useState<LibraryAsset | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -135,6 +171,24 @@ export default function AssetLibraryPage() {
   /** The folders of the library, and the one open (the first, until one is picked). */
   const [folders, setFolders] = useState<Awaited<ReturnType<typeof apiClient.assets.library.folders>>>([]);
   const [folder, setFolder] = useState<string | null>(null);
+  const folderKind = folders.find((f) => f.key === folder)?.kind;
+  /** The open folder holds one kind of media (and no search looks through every folder): the type filter is off. */
+  const singleType = !query.trim() && folderKind !== undefined && SINGLE_TYPE.includes(folderKind);
+  const shownType: TypeFilter = singleType ? "all" : typeFilter;
+  /** The open folder's groups (backdrops, photos), and the one picked — back to "all" in another folder. */
+  const grouping = !query.trim() && folderKind ? GROUPS_OF[folderKind] : undefined;
+  const [groupPick, setGroupPick] = useState({ folder: null as string | null, group: "all" });
+  const group = grouping && groupPick.folder === folder ? groupPick.group : "all";
+  const tBackdropGroup = useTranslations("threadsVideo.make.cards.picker.background.groups");
+  const tPhotoGroup = useTranslations("capcutTemplates.photoGroups");
+  const groupLabel = (g: string) =>
+    g === "all"
+      ? t("groups.all")
+      : g === "instagram" || g === "other" || g === "capcut" || g === "video"
+        ? t(`groups.${g}`)
+        : folderKind === "background"
+          ? tBackdropGroup(g)
+          : tPhotoGroup(g);
   useEffect(() => {
     let cancelled = false;
     apiClient.assets.library.folders().then(
@@ -158,7 +212,7 @@ export default function AssetLibraryPage() {
       apiClient.assets.library
         .list({
           q: query.trim() || undefined,
-          type: typeFilter === "all" ? undefined : (typeFilter as LibraryMediaType),
+          type: shownType === "all" ? undefined : (shownType as LibraryMediaType),
           // A search looks through every folder; otherwise only the open one shows.
           folder: query.trim() ? undefined : (folder ?? undefined),
         })
@@ -178,12 +232,29 @@ export default function AssetLibraryPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, typeFilter, reloadKey, folder]);
+  }, [query, shownType, reloadKey, folder]);
 
   const reload = () => setReloadKey((key) => key + 1);
 
-  const visual = useMemo(() => assets.filter((a) => a.mediaType !== "audio"), [assets]);
-  const audio = useMemo(() => assets.filter((a) => a.mediaType === "audio"), [assets]);
+  const groupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    if (grouping) for (const a of assets) counts.set(grouping.of(a.tags), (counts.get(grouping.of(a.tags)) ?? 0) + 1);
+    return counts;
+  }, [assets, grouping]);
+  /** The folder's items in the group picked. */
+  const grouped = useMemo(
+    () => (grouping && group !== "all" ? assets.filter((a) => grouping.of(a.tags) === group) : assets),
+    [assets, grouping, group],
+  );
+  const visual = useMemo(() => grouped.filter((a) => a.mediaType !== "audio"), [grouped]);
+  // The page of the grid, back to the first whenever what it shows changes.
+  const view = `${folder}|${group}|${shownType}|${query}`;
+  const [paging, setPaging] = useState({ view, page: 1 });
+  const page = paging.view === view ? paging.page : 1;
+  const pageCount = Math.max(1, Math.ceil(visual.length / GRID_PAGE));
+  const shownPage = Math.min(page, pageCount);
+  const visualPage = visual.slice((shownPage - 1) * GRID_PAGE, shownPage * GRID_PAGE);
+  const audio = useMemo(() => grouped.filter((a) => a.mediaType === "audio"), [grouped]);
   const audioQueue = useMemo(
     () =>
       audio.map(
@@ -209,7 +280,7 @@ export default function AssetLibraryPage() {
     }
   };
 
-  const showHeadings = typeFilter === "all" && visual.length > 0 && audio.length > 0;
+  const showHeadings = shownType === "all" && visual.length > 0 && audio.length > 0;
 
   return (
     <PreviewPlayerContext.Provider value={player}>
@@ -248,6 +319,12 @@ export default function AssetLibraryPage() {
             </span>
           </div>
           <div className="ms-auto flex gap-2">
+            {folder === "photo" && !query.trim() && (
+              <Button type="button" variant="outline" className="h-11 gap-1.5 rounded-full" onClick={() => setInstagramOpen(true)}>
+                <InstagramIcon className="size-4" />
+                {t("instagram.button")}
+              </Button>
+            )}
             <Button type="button" variant="outline" className="h-11 gap-1.5 rounded-full" onClick={() => setGenerating(true)}>
               <SparkIcon className="size-4" />
               {t("generateButton")}
@@ -264,34 +341,74 @@ export default function AssetLibraryPage() {
         </div>
 
         {folders.length > 0 && !query.trim() && (
-          <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label={t("folders.title")}>
-            {folders.map((f) => (
-              <button
-                key={f.key}
-                type="button"
-                role="tab"
-                aria-selected={folder === f.key}
-                onClick={() => {
-                  player.stop();
-                  setFolder(f.key);
-                }}
-                className={cn(
-                  "flex h-9 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors",
-                  folder === f.key
-                    ? "border-brand-500 bg-brand-500 text-white"
-                    : "border-gray-200 text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/5",
-                )}
-              >
-                <FolderIcon className="size-4" />
-                {f.kind === "project" ? (f.name ?? t("folders.project")) : t(`folders.${f.kind}`)}
-                <span className="text-xs tabular-nums opacity-70">{f.count}</span>
-              </button>
-            ))}
+          // The folders: a tab bar (one level), the filters under it are small chips (another level).
+          <div
+            className="no-scrollbar mb-4 flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-gray-800"
+            role="tablist"
+            aria-label={t("folders.title")}
+          >
+            {folders.map((f) => {
+              const Icon = FOLDER_ICONS[f.kind] ?? FolderIcon;
+              const open = folder === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={open}
+                  onClick={() => {
+                    player.stop();
+                    setFolder(f.key);
+                  }}
+                  className={cn(
+                    "relative -mb-px flex h-11 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3.5 text-sm font-medium whitespace-nowrap transition-colors",
+                    open
+                      ? "border-brand-500 text-brand-600 dark:border-brand-400 dark:text-brand-400"
+                      : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-800 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {f.kind === "project" ? (f.name ?? t("folders.project")) : t(`folders.${f.kind}`)}
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-px text-[11px] leading-4 tabular-nums",
+                      open
+                        ? "bg-brand-500/15 text-brand-600 dark:bg-brand-400/15 dark:text-brand-300"
+                        : "bg-gray-100 text-gray-500 dark:bg-white/[0.06] dark:text-gray-400",
+                    )}
+                  >
+                    {f.count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
 
-        <div className="mb-5">
-          <CategoryChips
+        {folder === "music" && !query.trim() && (
+          <MusicExtractBar onAdded={reload} />
+        )}
+
+        {grouping && groupCounts.size > 0 && (
+          <div className="mb-5">
+            <FilterChips
+              label={t("groups.label")}
+              value={group}
+              onChange={(value) => setGroupPick({ folder, group: value })}
+              items={["all", ...grouping.order]
+                .filter((g) => g === "all" || groupCounts.has(g))
+                .map((g) => ({
+                  value: g,
+                  label: groupLabel(g),
+                  count: g === "all" ? assets.length : groupCounts.get(g),
+                }))}
+            />
+          </div>
+        )}
+
+        <div className={cn("mb-5", singleType && "hidden")}>
+          <FilterChips
+            label={t("types.label")}
             value={typeFilter}
             onChange={(value) => {
               player.stop();
@@ -330,7 +447,7 @@ export default function AssetLibraryPage() {
               <section>
                 {showHeadings && <SectionHeading title={t("sections.visual")} count={visual.length} />}
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-                  {visual.map((asset) => (
+                  {visualPage.map((asset) => (
                     <MediaTile
                       key={asset.id}
                       asset={asset}
@@ -340,19 +457,30 @@ export default function AssetLibraryPage() {
                     />
                   ))}
                 </div>
+                {visual.length > GRID_PAGE && (
+                  <div className="mt-5">
+                    <PaginationBar
+                      page={shownPage}
+                      pageSize={GRID_PAGE}
+                      total={visual.length}
+                      onPage={(next) => setPaging({ view, page: next })}
+                    />
+                  </div>
+                )}
               </section>
             )}
             {audio.length > 0 && (
               <section>
                 {showHeadings && <SectionHeading title={t("sections.audio")} count={audio.length} />}
                 <PagedList
-                  key={`${typeFilter}|${query}`}
+                  key={`${shownType}|${query}`}
                   items={audio.map((asset, index) => ({ asset, track: audioQueue[index] }))}
                   render={({ asset, track }) => (
                     <SoundRow
                       key={asset.id}
                       track={track}
                       queue={audioQueue}
+                      waveform={asset.fileId}
                       action={
                         <>
                           <RowActionButton label={t("editButton")} onClick={() => setEditing(asset)}>
@@ -376,6 +504,15 @@ export default function AssetLibraryPage() {
 
       <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} onUploaded={reload} />
       <TelegramDialog open={telegramOpen} onOpenChange={setTelegramOpen} onImported={reload} />
+      <InstagramDialog
+        open={instagramOpen}
+        onOpenChange={setInstagramOpen}
+        onDownloaded={reload}
+        onOpen={(asset) => {
+          setInstagramOpen(false);
+          setPreviewing(asset);
+        }}
+      />
 
       <MediaPreviewDialog
         asset={previewing}

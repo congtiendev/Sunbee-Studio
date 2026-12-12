@@ -18,7 +18,9 @@ export const HAND = /bàn\s*tay|ngón\s*tay|cánh\s*tay|cổ\s*tay|tay\s+áo/i;
  * picture to that). The subject is the description's first phrase, after a sprite sheet's "N khung (…):" head.
  */
 export function handIsSubject(description: string): boolean {
-  const body = description.normalize("NFC").replace(/^\s*sprite sheet[^:]*:\s*/i, "");
+  const body = description
+    .normalize("NFC")
+    .replace(/^\s*sprite sheet[^:]*:\s*/i, "");
   const subject = body.split(/[(,.;:]/)[0] ?? "";
   return HAND.test(subject);
 }
@@ -30,14 +32,31 @@ export function clothingOf(look: string): string[] {
     .toLowerCase()
     .split(/[,;.]/)
     .map((part) => part.trim())
-    .filter((part) => /(?:^|\s)(?:áo|váy|quần|đồ bộ|sơ mi)/u.test(part) && part.length >= 8);
+    .filter(
+      (part) =>
+        /(?:^|\s)(?:áo|váy|quần|đồ bộ|sơ mi)/u.test(part) && part.length >= 8,
+    );
 }
 
 /** What a text says about a person: man or woman, and their age group (undefined: it doesn't say). */
-function personOf(text: string): { male?: boolean; age?: "young" | "middle" | "old" } {
-  const t = ` ${text.normalize("NFC").toLowerCase().replace(/[^\p{L}]+/gu, " ")} `;
+function personOf(text: string): {
+  male?: boolean;
+  age?: "young" | "middle" | "old";
+} {
+  const t = ` ${text
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/[^\p{L}]+/gu, " ")} `;
   const has = (words: string[]) => words.some((w) => t.includes(` ${w} `));
-  const male = has(["nam", "đàn ông", "ông", "chàng", "cậu", "thanh niên", "chàng trai"])
+  const male = has([
+    "nam",
+    "đàn ông",
+    "ông",
+    "chàng",
+    "cậu",
+    "thanh niên",
+    "chàng trai",
+  ])
     ? true
     : has(["nữ", "phụ nữ", "bà", "cô", "chị", "cô gái", "thiếu nữ"])
       ? false
@@ -63,14 +82,20 @@ export function handOwner(
 ): string | null {
   const text = withoutNegations(description.normalize("NFC").toLowerCase());
   if (!HAND.test(text)) return null;
-  const byClothes = sceneCharacters.find((c) => clothingOf(c.appearance).some((part) => text.includes(part)));
+  const byClothes = sceneCharacters.find((c) =>
+    clothingOf(c.appearance).some((part) => text.includes(part)),
+  );
   if (byClothes) return byClothes.name;
   const hand = personOf(text);
   const fits = sceneCharacters.filter((c) => {
     const person = personOf(c.appearance);
     return (
-      (hand.male === undefined || person.male === undefined || hand.male === person.male) &&
-      (hand.age === undefined || person.age === undefined || hand.age === person.age)
+      (hand.male === undefined ||
+        person.male === undefined ||
+        hand.male === person.male) &&
+      (hand.age === undefined ||
+        person.age === undefined ||
+        hand.age === person.age)
     );
   });
   return fits.length === 1 ? fits[0]!.name : null;
@@ -83,7 +108,11 @@ export function handOwner(
  */
 export function handOwnerInScene(
   description: string,
-  scene: { narration?: string; content: string; requiredAssets: readonly { description: string; shot?: number }[] },
+  scene: {
+    narration?: string;
+    content: string;
+    requiredAssets: readonly { description: string; shot?: number }[];
+  },
   characters: readonly { name: string; appearance: string }[],
   shot?: number,
 ): string | null {
@@ -105,5 +134,14 @@ export function handOwnerInScene(
             .map((a) => a.description)
             .join(" \n "),
         );
-  return inShot ?? among([scene.narration ?? "", scene.content, ...scene.requiredAssets.map((a) => a.description)].join(" \n "));
+  return (
+    inShot ??
+    among(
+      [
+        scene.narration ?? "",
+        scene.content,
+        ...scene.requiredAssets.map((a) => a.description),
+      ].join(" \n "),
+    )
+  );
 }

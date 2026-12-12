@@ -29,7 +29,7 @@ import {
 } from "@shared/threads-video";
 import { useEffect, useState } from "react";
 import { MediaLightbox, PlayBadge } from "./media-lightbox";
-import { Avatar, PostStats, sourceLabel } from "./post-card";
+import { Avatar, PostStats, sourceLabel, VideoFitBadge } from "./post-card";
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact" });
 
@@ -374,6 +374,7 @@ function Detail({
 
         {/* The numbers and the buttons */}
         <div className="flex flex-col gap-3 border-b border-gray-100 p-5 dark:border-white/5">
+          <VideoFitBadge post={post} detail />
           <div className="flex items-center justify-between gap-3">
             <PostStats post={post} />
             {/* Read the post again from Threads: its numbers, pictures and comments as they are now */}

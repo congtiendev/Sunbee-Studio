@@ -39,3 +39,24 @@ export function saveMp4AutoReview(on: boolean): void {
     // Remembering it is a convenience only.
   }
 }
+
+/** Who draws the MP4: CapCut (opened in the background, exports with its own effects) or Sunbee's own renderer. */
+export type Mp4Engine = "capcut" | "code";
+const ENGINE_KEY = "sunbee.mp4Engine";
+
+/** The renderer last picked for MP4s (this browser's choice; CapCut when none). */
+export function loadMp4Engine(): Mp4Engine {
+  try {
+    return localStorage.getItem(ENGINE_KEY) === "code" ? "code" : "capcut";
+  } catch {
+    return "capcut";
+  }
+}
+
+export function saveMp4Engine(value: Mp4Engine): void {
+  try {
+    localStorage.setItem(ENGINE_KEY, value);
+  } catch {
+    // Remembering it is a convenience only.
+  }
+}

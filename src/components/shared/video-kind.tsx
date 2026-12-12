@@ -9,7 +9,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useTranslations } from "@/i18n";
+import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
+import type { DocumentSummary } from "@shared/types";
+import { useEffect, useState } from "react";
 import {
   ENABLED_VIDEO_FORMATS,
   VIDEO_FORMATS,
@@ -23,7 +26,10 @@ import {
  * changeable later (studio header). Labels live under `videoKind` in the message files.
  */
 
-/** "Built from": image or clip, one card each; formats without a pipeline yet show as coming soon. */
+/**
+ * "Built from": image, code or clip, one card each; formats without a pipeline yet show as coming soon, and "code" is
+ * off until this machine has its engine (`GET /api/code-video/status`).
+ */
 export function VideoFormatField({
   value,
   onChange,
@@ -32,16 +38,29 @@ export function VideoFormatField({
   onChange: (format: VideoFormat) => void;
 }) {
   const t = useTranslations("videoKind");
+  /** Whether the code engine is set up here (null while asking). */
+  const [codeReady, setCodeReady] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.codeVideo
+      .status()
+      .then((status) => active && setCodeReady(status.ready))
+      .catch(() => active && setCodeReady(false));
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <Field>
       <FieldLabel>{t("format")}</FieldLabel>
       <RadioGroup
         value={value}
         onValueChange={(next) => onChange(next as VideoFormat)}
-        className="grid-cols-1 sm:grid-cols-2"
+        className="grid-cols-1 sm:grid-cols-3"
       >
         {VIDEO_FORMATS.map((format) => {
-          const enabled = ENABLED_VIDEO_FORMATS.includes(format);
+          const notReady = format === "code" && codeReady !== true;
+          const enabled = ENABLED_VIDEO_FORMATS.includes(format) && !notReady;
           return (
             <label
               key={format}
@@ -55,19 +74,77 @@ export function VideoFormatField({
               <span className="min-w-0 space-y-0.5">
                 <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-gray-800 dark:text-white/90">
                   {t(`formats.${format}`)}
-                  {!enabled && (
+                  {!ENABLED_VIDEO_FORMATS.includes(format) && (
                     <Badge variant="light" color="gray" size="sm">
                       {t("comingSoon")}
                     </Badge>
                   )}
                 </span>
                 <span className="block text-xs text-gray-500 dark:text-gray-400">{t(`formatHints.${format}`)}</span>
+                {notReady && ENABLED_VIDEO_FORMATS.includes(format) && codeReady === false && (
+                  <span className="block text-xs text-amber-600 dark:text-amber-400">{t("codeNotReady")}</span>
+                )}
               </span>
             </label>
           );
         })}
       </RadioGroup>
     </Field>
+  );
+}
+
+const NO_SETTING = "none";
+
+/**
+ * The setting picker: a document of things typical of where the video happens (`null` = none). The script, the scene
+ * breakdown and shot planning draw on it.
+ */
+export function VideoSettingSelect({
+  value,
+  onChange,
+  className,
+  disabled,
+  size,
+}: {
+  value: string | null;
+  onChange: (documentId: string | null) => void;
+  className?: string;
+  disabled?: boolean;
+  size?: "sm" | "default";
+}) {
+  const t = useTranslations("videoKind");
+  const [documents, setDocuments] = useState<DocumentSummary[] | null>(null);
+  useEffect(() => {
+    let active = true;
+    apiClient.documents
+      .list()
+      .then((list) => active && setDocuments(list))
+      .catch(() => active && setDocuments([]));
+    return () => {
+      active = false;
+    };
+  }, []);
+  const current = value ?? NO_SETTING;
+  const titleOf = (id: string) =>
+    id === NO_SETTING ? t("settingNone") : (documents?.find((d) => d.id === id)?.title ?? "…");
+  return (
+    <Select
+      value={current}
+      onValueChange={(next) => onChange(next === NO_SETTING ? null : (next as string))}
+      disabled={disabled || documents === null}
+    >
+      <SelectTrigger size={size} className={cn("w-full", className)} title={t("settingHint")}>
+        <SelectValue>{() => `${t("setting")}: ${titleOf(current)}`}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NO_SETTING}>{t("settingNone")}</SelectItem>
+        {(documents ?? []).map((doc) => (
+          <SelectItem key={doc.id} value={doc.id}>
+            {doc.title}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

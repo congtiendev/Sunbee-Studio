@@ -255,3 +255,18 @@ Từ 28/11/2026. Người dùng: "trước khi dựng cảnh ảnh là tạo ả
 **Ở bước kiểm ảnh và dựng:**
 - Bước kiểm ảnh so từng ảnh với ảnh mẫu: sai hướng, sai tư thế, thiếu hay thừa chi tiết.
 - Bước dàn khung đặt mỗi lớp **đúng chỗ, cỡ, hướng** của nó trong ảnh mẫu (skill `capcut-editing` §6).
+
+## Ảnh lớp khác ảnh cảnh mẫu — đo ngay ở bước 2 (2/12/2026)
+
+Bản dựng gần nhất của video deeb771c…: bộ dựng đo từng lớp trên ảnh cảnh mẫu (`eraser.py locate`) và báo `LAY_NOT_MEASURED` (khớp điểm ảnh 0,21–0,39 < 0,55) — không ai thấy trước bước 3:
+- sprite vẽ khác cách cắt/tư thế/nét mặt: ba cô gái (ảnh mẫu ngang hông, hai tay giơ; sprite ngang ngực), "Bạn" (ảnh mẫu mắt mở lo lắng; sprite nhắm mắt cười), chú rể (ảnh mẫu tay nắm cổ áo, đầu ngang cô dâu; sprite tay buông, đầu thấp hơn), fan (sprite cận chặt hơn nhiều);
+- ảnh tay cầm điện thoại có cổ tay không chạm đáy ảnh (lơ lửng ở 74–98% khung), điện thoại vẽ kéo xuống tới cổ tay nên màn hình rơi vào dải phụ đề;
+- chính ảnh mẫu đặt vật cần đọc (màn hình, thẻ) xuống dải phụ đề (đáy ở 109%, 94% khung).
+
+Nguyên nhân: prompt ảnh lớp viết TRƯỚC khi có ảnh mẫu nên chỉ tả cách cắt/tư thế bằng lời; không gì kiểm hình học của ảnh mẫu; kiểm ảnh bằng AI bỏ sót lệch cắt khung 20–30%; phép đo điểm ảnh chỉ chạy lúc dựng.
+
+Sửa (người dùng duyệt "làm cả 4"):
+1. Kiểm ảnh (`assets/picture-check.ts` → `assets/thumbnail-check.ts`) đo mọi ảnh lớp đã chọn trên ảnh mẫu bằng chính phép đo của bộ dựng (`edit-plan/thumbnail-locate.ts`, dùng chung ngưỡng, cách hỏi `locate` và bộ nhớ `located.json` với `layer-boxes.ts`); lỗi ghi lên ảnh lớp (dòng `thumb` trong `picture_checks`).
+2. Kiểm chính ảnh mẫu khi được chọn/kiểm: vật cần đọc lấn dải phụ đề (đọc "readable" như luật `TXT_SUBTITLE_OVER_READABLE`), tay có đầu cắt cách mép > 3% (dòng `thumbnail`).
+3. Task `asset.readThumbnail` đọc ảnh mẫu như bản vẽ: mỗi lớp khung, cách cắt, cỡ đầu, tư thế, nét mặt, hướng, mép đi vào; thành dòng "Đo từ ảnh cảnh mẫu: …" cho gói ChatGPT (dòng BẮT BUỘC) và cho `asset.imagePrompt` (`orderSheet`).
+4. Luật §2 (tay cầm đồ cắt đúng mép dưới, vật ở 3/4 trên) và §8 (vật cần đọc trên dải phụ đề, tay cắt đúng mép khung, ảnh lớp giữ cách cắt/tư thế/nét mặt/cỡ đầu của ảnh mẫu).

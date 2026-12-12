@@ -30,6 +30,15 @@ const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** A clip's chain: trimmed by the input, then speed, level, fades, keyframed level, and its place in time. */
 function chain(clip: AudioClip, input: number): string {
+  const delay = Math.max(0, Math.round(clip.startMs));
+  return `[${input}:a]${[...clipLevels(clip), `adelay=${delay}|${delay}`].join(",")}[a${input}]`;
+}
+
+/**
+ * A trimmed clip's sound made as it plays (speed, level, fades, keyframed level), as ffmpeg filters — shared by the
+ * mix check and the MP4 a code video's timeline makes, so the film plays exactly the mix that was measured.
+ */
+export function clipLevels(clip: AudioClip): string[] {
   const parts = ["aformat=sample_rates=48000:channel_layouts=stereo"];
   const speed = clip.speed && clip.speed !== 1 ? clip.speed : 1;
   if (speed !== 1) parts.push(`atempo=${r3(Math.min(2, Math.max(0.5, speed)))}`);
@@ -53,9 +62,7 @@ function chain(clip: AudioClip, input: number): string {
     terms.push(`lt(t,${r3(keys[0]!.atMs / 1000)})*${r3(keys[0]!.volume)}`, `gt(t,${r3(keys.at(-1)!.atMs / 1000)})*${r3(keys.at(-1)!.volume)}`);
     if (terms.length) parts.push(`volume='min(${r3(Math.max(...keys.map((k) => k.volume)))},${terms.join("+")})':eval=frame`);
   }
-  const delay = Math.max(0, Math.round(clip.startMs));
-  parts.push(`adelay=${delay}|${delay}`);
-  return `[${input}:a]${parts.join(",")}[a${input}]`;
+  return parts;
 }
 
 function run(args: string[]): Promise<{ code: number | null; err: string }> {

@@ -1,11 +1,7 @@
-import { readyNote, readyRange, skippedScenes } from "./export-gate.js";
-import { measureRenderDriftLater } from "./review/render-drift.js";
-import {
-  nextDraftVersion,
-  recordDraftVersion,
-  removeOlderDrafts,
-} from "./draft-versions.js";
 import { PicturesNotReadyError, pictureGatedRange } from "./picture-gate.js";
+import { exportToCapcut, ExportRefusedError } from "./capcut-export.js";
+import { exportCodeMp4 } from "./code-export.js";
+import { MP4_RESOLUTIONS } from "../../../shared/edit-plan.js";
 import { Router } from "express";
 import type {
   EditPlanResponse,
@@ -30,7 +26,6 @@ import type {
   EditExportFixResponse,
 } from "../../../shared/edit-plan.js";
 import type { User } from "../../../shared/types.js";
-import { openDraftInCapcut, type CapcutOpenResult } from "./capcut-launch.js";
 import {
   applyReview,
   currentReview,
@@ -70,23 +65,18 @@ import {
 } from "./build-inputs.js";
 import { loadSavedPlan, savePlan } from "./saved-plans.js";
 import { captureGolden, readGolden, removeGolden } from "./golden-frames.js";
-import { handoverBlockers, listScores } from "./quality-score.js";
-import { HANDOVER_BLOCKED } from "../../../shared/edit-plan.js";
+import { listScores } from "./quality-score.js";
 import { setApprovedScenes } from "../../services/db/videos-repo.js";
 import { loadPlanSetup } from "./plan-setup.js";
 import { requireVideoAccess } from "../../middleware/require-access.js";
 import { requireAuth } from "../../middleware/require-auth.js";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { dataDir, isInsideDir } from "../../env.js";
-import { versionedDraftName } from "../../services/capcut/paths.js";
-import { writeCapcutDraft } from "../../services/capcut/writer.js";
-import { QA_REPORT_FILE, qaReportMarkdown } from "./qa-report.js";
 import { capcutChoices } from "../../services/capcut/lookup.js";
 import { countAssetsBySourcePack } from "../assets/repo.js";
 import { isSpriteSheetText } from "../../../shared/prompt-lock.js";
-import type { BuildPreviewResponse, SpriteRef } from "../../../shared/edit-plan.js";
+import type { BuildPreviewResponse, CodeMp4ExportRequest, CodeMp4ExportResponse, SpriteRef } from "../../../shared/edit-plan.js";
 import { gridFromDescription } from "./sprites.js";
 import { priorEvents } from "./build-events.js";
 import { listSfxKitCategories } from "../assets/sound-effects/sfx-kit-catalog.js";
@@ -95,7 +85,6 @@ import { addEditOps, deleteEditOp, listEditOps } from "./overrides-repo.js";
 import {
   applyPulledChanges,
   assertDataPaths,
-  buildEditedPlan,
   listCapcutDrafts,
   prepareOps,
   pullFromCapcut,
@@ -805,142 +794,56 @@ router.get("/timeline", requireAuth, requireVideoAccess, async (req, res) => {
   }
 });
 
-/**
- * The saved plan, when it is the plan of exactly these scenes and what it was built from is as it was (same fingerprint):
- * then it IS what a build now would give, so the export can use it. Null: build.
- */
-async function savedPlanFor(
-  user: { id: string; role: "user" | "admin" },
-  videoId: string,
-  range: { fromScene: number; toScene: number },
-): Promise<EditPlanResponse | null> {
-  const saved = await loadSavedPlan(videoId);
-  if (!saved || saved.inputsKey !== planInputsKey(user, videoId)) return null;
-  const scenes = saved.plan.scenes.map((scene) => scene.sceneIndex);
-  if (
-    scenes.length === 0 ||
-    Math.min(...scenes) !== range.fromScene ||
-    Math.max(...scenes) !== range.toScene
-  )
-    return null;
-  return saved.plan;
-}
-
 /** POST /api/edit-plan/capcut — writes the timeline as a new project in CapCut's draft folder. */
 router.post("/capcut", requireAuth, requireVideoAccess, async (req, res) => {
-  const {
-    videoId,
-    fromScene,
-    toScene,
-    restartCapcut: restart,
-    renderMp4,
-    mp4Resolution,
-    force,
-  } = req.body as CapcutExportRequest;
+  const { videoId, ...request } = req.body as CapcutExportRequest;
   if (!videoId) {
     res.status(400).json({ error: "Thiếu video." });
     return;
   }
   try {
-    // The gate before handing a build over (plan "tối ưu quy trình", giai đoạn 6): a build worse than the last, with an
-    // edit error left or rules fighting without an order, is not exported unless the person says so.
-    if (!force) {
-      const [current, previous] = listScores(videoId, 2);
-      const blockers = current ? handoverBlockers(current, previous) : [];
-      if (blockers.length) {
-        res.status(409).json({ error: `${HANDOVER_BLOCKED}${blockers.join(" ")}`, blockers });
-        return;
-      }
-    }
-    // Made in order: never past the unbroken run of scenes with all their pictures.
-    const gated = pictureGatedRange(req.user!, videoId, {
-      fromScene: sceneNumber(fromScene),
-      toScene: sceneNumber(toScene),
+    const response: CapcutExportResponse = await exportToCapcut(req.user!, videoId, {
+      fromScene: sceneNumber(request.fromScene),
+      toScene: sceneNumber(request.toScene),
+      restartCapcut: request.restartCapcut,
+      renderMp4: request.renderMp4,
+      mp4Resolution: request.mp4Resolution,
+      force: request.force,
     });
-    // The plan just built for these very scenes, when nothing it was made from has changed since: written as it is,
-    // not built a second time (the build itself is most of the work).
-    const fromSaved = await savedPlanFor(req.user!, videoId, gated.range);
-    const asked =
-      fromSaved ?? (await buildEditedPlan(req.user!, videoId, gated.range));
-    // Scenes with a picture for every shot become a CapCut project (voiced or not): the first run of them.
-    const range = readyRange(asked);
-    if (!range) {
-      res.status(409).json({
-        error:
-          "Chưa có cảnh nào sẵn sàng để xuất: cần hình cho mọi shot (bước Tài nguyên).",
-      });
-      return;
-    }
-    const note = readyNote(asked, range);
-    const plan =
-      skippedScenes(asked, range).length > 0
-        ? await buildEditedPlan(req.user!, videoId, range)
-        : asked;
-    // Each export is the video's next version, named so CapCut's list shows it: "V3_canh1-5_<video>".
-    const version = await nextDraftVersion(videoId);
-    const draft = await writeCapcutDraft(plan.timeline, {
-      folderName: versionedDraftName(plan.timeline.name, version, {
-        from: range.fromScene,
-        to: range.toScene,
-      }),
-    });
-    await recordDraftVersion(videoId, version);
-    // The saved build now has its CapCut draft: opening the step again exports nothing until something changes.
-    if (fromSaved && plan === asked) {
-      const saved = await loadSavedPlan(videoId);
-      if (saved && saved.inputsKey === planInputsKey(req.user!, videoId))
-        await savePlan(videoId, { ...saved, exportedKey: saved.inputsKey });
-    }
-    // The QA report goes into the new project folder (CapCut ignores it).
-    await writeFile(
-      join(draft.folderPath, QA_REPORT_FILE),
-      qaReportMarkdown(plan, {
-        folderName: draft.folderName,
-        builtAt: new Date(),
-      }),
-    );
-    // The older versions of this video go (one project per video in CapCut), but never one with hand changes not
-    // pulled in yet.
-    const cleanup = await removeOlderDrafts(videoId, draft.folderName);
-    // The new draft opened in CapCut (in the background) — and exported to MP4 when asked — only when no older project
-    // of this video is left with changes not read back yet (opening it closes the project open in CapCut).
-    const opened: { note: string; mp4?: CapcutOpenResult["mp4"] } =
-      restart === true || renderMp4 === true
-        ? cleanup.kept.length > 0
-          ? {
-              note: "Không mở bản nháp trong CapCut: còn bản cũ có chỉnh tay chưa kéo về Sunbee.",
-            }
-          : await openDraftInCapcut(draft.folderPath, draft.folderName, {
-              exportMp4: renderMp4 === true,
-              expectedMs: draft.durationMs,
-              ...(mp4Resolution ? { resolution: mp4Resolution } : {}),
-            })
-        : { note: "" };
-    // The MP4 CapCut made, compared with the plan shot by shot (no AI): kept with this build's score.
-    if (opened.mp4) measureRenderDriftLater(videoId, plan, opened.mp4.file);
-    const notes = [
-      note,
-      opened.note,
-      cleanup.removed.length
-        ? `Đã xoá ${cleanup.removed.length} bản cũ của video này trong CapCut.`
-        : "",
-      cleanup.kept.length
-        ? `Giữ lại ${cleanup.kept.join(", ")}: có chỉnh tay trong CapCut chưa kéo về Sunbee (hoặc CapCut đang mở dự án đó) — kéo về ở bước 3 rồi lần xuất sau sẽ xoá.`
-        : "",
-    ].filter(Boolean);
-    const response: CapcutExportResponse = {
-      folderName: draft.folderName,
-      folderPath: draft.folderPath,
-      durationMs: draft.durationMs,
-      warnings: plan.warnings,
-      ...(notes.length ? { note: notes.join(" ") } : {}),
-      ...(opened.mp4 ? { mp4: opened.mp4 } : {}),
-    };
     res.json(response);
   } catch (err) {
-    res
-      .status(err instanceof PicturesNotReadyError ? 409 : 400)
-      .json({ error: errorMessage(err) });
+    if (err instanceof ExportRefusedError) {
+      res.status(409).json({ error: err.message, ...(err.blockers.length ? { blockers: err.blockers } : {}) });
+      return;
+    }
+    res.status(err instanceof PicturesNotReadyError ? 409 : 400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * POST /api/edit-plan/code-mp4 — the plan drawn into an MP4 by Sunbee's own renderer (no CapCut), same gates as
+ * `/capcut`; the answer says what only CapCut draws and what hand edits are still in CapCut.
+ */
+router.post("/code-mp4", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, ...request } = req.body as CodeMp4ExportRequest;
+  if (!videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  try {
+    const response: CodeMp4ExportResponse = await exportCodeMp4(req.user!, videoId, {
+      fromScene: sceneNumber(request.fromScene),
+      toScene: sceneNumber(request.toScene),
+      ...(request.mp4Resolution && MP4_RESOLUTIONS.includes(request.mp4Resolution) ? { mp4Resolution: request.mp4Resolution } : {}),
+      force: request.force === true,
+    });
+    res.json(response);
+  } catch (err) {
+    if (err instanceof ExportRefusedError) {
+      res.status(409).json({ error: err.message, ...(err.blockers.length ? { blockers: err.blockers } : {}) });
+      return;
+    }
+    res.status(err instanceof PicturesNotReadyError ? 409 : 400).json({ error: errorMessage(err) });
   }
 });
 

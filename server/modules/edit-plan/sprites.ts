@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { dataDir } from "../../env.js";
+import type { FrameDrawing } from "./shot-layout/drawing.js";
 
 /**
  * Sprite sheets: one image holding a subject's animation as a grid of frames
@@ -215,6 +216,90 @@ export async function solidFrame(hex: string, width: number, height: number): Pr
       pixels[i + 1] = g!;
       pixels[i + 2] = b!;
       pixels[i + 3] = 255;
+    }
+    await writePng(out, pixels, width, height);
+  }
+  return { path: out, width, height };
+}
+
+/**
+ * A picture meant to be cut out whose "transparent" background is a drawn checkerboard (V1 s3/2, 12/12/2026: the server
+ * rack came with grey-and-white squares printed in, laid over the scene as a block): no transparency at its border, and
+ * along its border rows/columns the brightness flips between two light greys at a steady step. Pixels only.
+ */
+export function checkerboardBackground(path: string, width: number, height: number): Promise<boolean> {
+  return memoized(`checker|${path}`, path, async () => {
+    const data = await readRgba(path, width, height).catch(() => null);
+    if (!data) return false;
+    const at = (x: number, y: number) => (y * width + x) * 4;
+    // Any see-through pixel on the border: the background is really transparent.
+    for (let x = 0; x < width; x += 2) if (data[at(x, 0) + 3]! < 250 || data[at(x, height - 1) + 3]! < 250) return false;
+    for (let y = 0; y < height; y += 2) if (data[at(0, y) + 3]! < 250 || data[at(width - 1, y) + 3]! < 250) return false;
+    const luma = (x: number, y: number) => {
+      const i = at(x, y);
+      return (data[i]! * 299 + data[i + 1]! * 587 + data[i + 2]! * 114) / 1000;
+    };
+    const grey = (x: number, y: number) => {
+      const i = at(x, y);
+      return Math.max(data[i]!, data[i + 1]!, data[i + 2]!) - Math.min(data[i]!, data[i + 1]!, data[i + 2]!) < 14;
+    };
+    /** A line along the border: two light grey levels in runs of one steady length. */
+    const checkered = (points: [number, number][]) => {
+      const values = points.map(([x, y]) => (grey(x, y) ? luma(x, y) : -1));
+      if (values.filter((v) => v >= CHECKER_LIGHT).length < values.length * 0.85) return false;
+      const lit = values.filter((v) => v >= 0);
+      const mid = (Math.min(...lit) + Math.max(...lit)) / 2;
+      if (Math.max(...lit) - Math.min(...lit) < CHECKER_STEP) return false;
+      const runs: number[] = [];
+      let run = 1;
+      for (let k = 1; k < values.length; k++) {
+        if (values[k]! >= mid === values[k - 1]! >= mid) run++;
+        else {
+          runs.push(run);
+          run = 1;
+        }
+      }
+      const inner = runs.slice(1);
+      if (inner.length < 6) return false;
+      const mean = inner.reduce((s, r) => s + r, 0) / inner.length;
+      const spread = Math.sqrt(inner.reduce((s, r) => s + (r - mean) ** 2, 0) / inner.length);
+      return mean >= 4 && spread / mean < 0.3;
+    };
+    const row = (y: number) => Array.from({ length: width }, (_, x) => [x, y] as [number, number]);
+    const col = (x: number) => Array.from({ length: height }, (_, y) => [x, y] as [number, number]);
+    // (Several lines in from each edge: a picture may carry a plain margin round the squares.)
+    const insets = [0.01, 0.025, 0.04, 0.06, 0.08].map((share) => Math.max(1, Math.round(Math.min(width, height) * share)));
+    const sides = [
+      (k: number) => row(k),
+      (k: number) => row(height - 1 - k),
+      (k: number) => col(k),
+      (k: number) => col(width - 1 - k),
+    ];
+    return sides.filter((side) => insets.some((k) => checkered(side(k)))).length >= 2;
+  });
+}
+/** A checkerboard's squares are light (0–255) and differ by at least this much. */
+const CHECKER_LIGHT = 150;
+const CHECKER_STEP = 10;
+
+/**
+ * A soft contact shadow: a black ellipse filling the picture, darkest (`peak` alpha 0–1) in the middle and fading to
+ * nothing at its edge (smoothstep). Laid under a figure's feet so it stands on the floor, not pasted on it. Cached.
+ */
+export async function contactShadow(peak = 0.42, width = 400, height = 80): Promise<{ path: string; width: number; height: number }> {
+  const out = join(dataDir(), "cache", "sprites", `contact-shadow_${Math.round(peak * 100)}_${width}x${height}.png`);
+  if (!existsSync(out)) {
+    await mkdir(dirname(out), { recursive: true });
+    const pixels = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const dx = (x + 0.5) / (width / 2) - 1;
+        const dy = (y + 0.5) / (height / 2) - 1;
+        const r = Math.min(1, Math.hypot(dx, dy));
+        const t = 1 - r;
+        // Darker toward the middle, no hard rim.
+        pixels[(y * width + x) * 4 + 3] = Math.round(255 * peak * t * t * (3 - 2 * t));
+      }
     }
     await writePng(out, pixels, width, height);
   }
@@ -495,7 +580,7 @@ const MOTION_LUMA = 40;
 const MOTION_DISTINCT = 0.015;
 
 /** Bump when the crop rules change, so cached frames are cut again. */
-const CROP_VERSION = 16;
+const CROP_VERSION = 19;
 
 /**
  * Cutting a sheet is deterministic for the same picture, grid and hints, and the cut frames are cached on disk —
@@ -574,15 +659,15 @@ export function spriteFrames(
   source: { path: string; width: number; height: number; cacheKey: string },
   grid: SpriteGrid,
   hints: FrameHints = {},
-): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number }> {
-  return memoized(`frames|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}|${JSON.stringify(hints)}`, source.path, () => cutSpriteFrames(source, grid, hints));
+): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number; drawings?: (FrameDrawing | null)[] }> {
+  return memoized(`frames|v3|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}|${JSON.stringify(hints)}`, source.path, () => cutSpriteFrames(source, grid, hints));
 }
 
 async function cutSpriteFrames(
   source: { path: string; width: number; height: number; cacheKey: string },
   grid: SpriteGrid,
   hints: FrameHints,
-): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number }> {
+): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number; drawings?: (FrameDrawing | null)[] }> {
   const none: CutSides = { top: false, bottom: false, left: false, right: false };
   const single = grid.cols * grid.rows === 1;
   const asIs = { paths: [source.path], width: source.width, height: source.height, cut: none, cutBottom: false };
@@ -675,10 +760,27 @@ async function cutSpriteFrames(
     // the head pumping and jumping (the user: "giật lag"). Each frame is scaled to the typical drawing
     // height and slid until its outline lies on the reference frame's; only real changes (mouth, eyes,
     // hands) are left to move.
-    if (hints.character && hints.inPlace) registerInPlace(frames, shifts, alignBottom, cellW, cellH, (i, x, y) => {
-      const { ox, oy } = origin(i);
-      return data[((oy + y) * source.width + ox + x) * 4 + 3]!;
-    });
+    if (hints.character && hints.inPlace) {
+      registerInPlace(frames, shifts, alignBottom, cellW, cellH, (i, x, y) => {
+        const { ox, oy } = origin(i);
+        return data[((oy + y) * source.width + ox + x) * 4 + 3]!;
+      });
+      refineInPlace(frames, shifts, alignBottom, cellW, cellH, (i) => {
+        const { ox, oy } = origin(i);
+        const alpha = new Float32Array(cellW * cellH);
+        const ink = new Float32Array(cellW * cellH);
+        for (let y = 0; y < cellH; y++) {
+          for (let x = 0; x < cellW; x++) {
+            const at = ((oy + y) * source.width + ox + x) * 4;
+            const a = data[at + 3]!;
+            alpha[y * cellW + x] = a;
+            // Premultiplied brightness: a line drawn dark reads the same whatever the colour around it.
+            ink[y * cellW + x] = ((data[at]! * 299 + data[at + 1]! * 587 + data[at + 2]! * 114) / 1000) * (a / 255);
+          }
+        }
+        return { alpha, ink };
+      });
+    }
   }
   /** A frame's point (cell px) after its scale and shift. */
   const to = (i: number, x: number, y: number) => {
@@ -701,13 +803,12 @@ async function cutSpriteFrames(
   const left = boxes.length ? Math.min(...boxes.map((b) => b.left)) : 0;
   const right = boxes.length ? Math.max(...boxes.map((b) => b.right)) : cellW - 1;
   const top = boxes.length ? Math.min(...boxes.map((b) => b.top)) : 0;
-  // Cut off at the bottom: the shared cut line is the last row (a hand lower than it goes past the edge).
-  const bottom =
-    alignBottom && drawn.length
-      ? Math.round(median(frames.flatMap((f, i) => (f.box ? [to(i, 0, f.cutLine).y] : []))))
-      : boxes.length
-        ? Math.max(...boxes.map((b) => b.bottom))
-        : cellH - 1;
+  // RULE (2/12/2026, user: "không tự ý cắt xén ảnh, có thể gây lỗi ảnh"): nothing drawn is cropped away. Cut off at the
+  // bottom, the shared cut line was the last row and whatever lay lower was dropped — a hand's sleeve (s1/1 lost 27% of
+  // its drawing, s2/2 12%, s3/1 6%), so the hand laid where the scene thumbnail draws it ended in mid-air. The picture
+  // now reaches the lowest drawn row; the frames stay lined up on their cut line.
+  const cutBottomRow = alignBottom && drawn.length ? Math.round(median(frames.flatMap((f, i) => (f.box ? [to(i, 0, f.cutLine).y] : [])))) : -1;
+  const bottom = Math.max(cutBottomRow, boxes.length ? Math.max(...boxes.map((b) => b.bottom)) : cellH - 1);
   const w = right - left + 1;
   const h = bottom - top + 1;
 
@@ -782,7 +883,7 @@ async function cutSpriteFrames(
       const { clip } = frames[i]!;
       const t = shifts[i]!;
       const pixels = Buffer.alloc(w * h * 4);
-      if (t.s === 1) {
+      if (t.s === 1 && Number.isInteger(t.dx) && Number.isInteger(t.dy)) {
         for (let y = 0; y < h; y++) {
           const cy = top + y - t.dy;
           if (cy < clip.top || cy > clip.bottom) continue;
@@ -827,11 +928,18 @@ async function cutSpriteFrames(
   // arm — makes the shared box taller than the body): beats of one action are matched on it, not on the box.
   const heights = frames.flatMap((f, i) => (f.box ? [to(i, 0, alignBottom ? f.cutLine : f.box.bottom).y - to(i, 0, f.box.top).y] : []));
   const subjectShare = heights.length ? Math.min(1, median(heights) / h) : 1;
-  return { paths, width: w, height: h, cut, cutBottom: alignBottom, motion, subjectShare };
+  // Where each frame's own drawing lies in the picture (shares of it): a layer measured on its scene thumbnail by one
+  // frame's drawing is laid by it (`shot-layout/drawing.ts`).
+  const drawings: (FrameDrawing | null)[] = placed.map((p) =>
+    p ? { left: (p.left - left) / w, top: (p.top - top) / h, width: (p.right - p.left + 1) / w, height: (p.bottom - p.top + 1) / h } : null,
+  );
+  return { paths, width: w, height: h, cut, cutBottom: alignBottom, motion, subjectShare, drawings };
 }
 
 /** A frame scaled more than this off the typical height is a real change (a crouch, a lean in), not a drawing wobble. */
 const REGISTER_MAX_SCALE = 0.15;
+/** Matched by the body's width at the cut instead: a pose can change the height a lot, the shoulders hardly. */
+const REGISTER_MAX_WIDTH_SCALE = 0.6;
 /** Longest side of the outline masks compared when sliding a frame onto the reference. */
 const REGISTER_GRID = 80;
 /** How far (share of the cell) a frame is slid looking for its best fit, around where the body line-up put it. */
@@ -857,10 +965,30 @@ function registerInPlace(
   const sorted = [...drawn].sort((a, b) => heightOf(a.f) - heightOf(b.f));
   const ref = sorted[Math.floor(sorted.length / 2)]!;
   const refH = heightOf(ref.f);
+  // A figure cut at the bottom: how wide its body is just above the cut (arms raised don't change it) — the size of a
+  // frame whose height changed with a pose (2/12/2026, s4/3: three girls with raised hands drawn a third smaller in
+  // frames 1–2, their height off by more than REGISTER_MAX_SCALE, left as drawn: the group swelled on frame 3).
+  const cutWidthOf = (i: number, f: { box: Box | null; cutLine: number }) => {
+    const y = Math.max(f.box!.top, f.cutLine - 2);
+    let left = -1;
+    let right = -1;
+    for (let x = f.box!.left; x <= f.box!.right; x++)
+      if (alphaOf(i, x, y) > 128) {
+        if (left < 0) left = x;
+        right = x;
+      }
+    return left < 0 ? 0 : right - left + 1;
+  };
+  const refW = alignBottom ? cutWidthOf(ref.i, ref.f) : 0;
   // Scale about the frame's foot (or cut) line, centred on its box.
   for (const { f, i } of drawn) {
-    const s = refH / Math.max(1, heightOf(f));
-    if (Math.abs(1 - s) > REGISTER_MAX_SCALE) continue;
+    let s = refH / Math.max(1, heightOf(f));
+    if (Math.abs(1 - s) > REGISTER_MAX_SCALE) {
+      const w = alignBottom ? cutWidthOf(i, f) : 0;
+      const byWidth = refW > 0 && w > 0 ? refW / w : 0;
+      if (!(byWidth > 0 && Math.abs(1 - byWidth) <= REGISTER_MAX_WIDTH_SCALE)) continue;
+      s = byWidth;
+    }
     const t = shifts[i]!;
     t.s = s;
     t.ax = (f.box!.left + f.box!.right) / 2;
@@ -908,6 +1036,212 @@ function registerInPlace(
     }
     t.dx = best.dx;
     t.dy = best.dy;
+  }
+}
+
+/** How far (cell px, at least) the fine pass slides a frame around the coarse fit; also this share of the cell. */
+const REFINE_REACH_PX = 4;
+const REFINE_REACH_SHARE = 0.012;
+/** A sample point's brightness/alpha difference counts at most this much: a moving mouth or hand can't pull the fit. */
+const REFINE_CAP = 48;
+/** Relative scale steps tried around the best scale (a redrawn cell a hair bigger), each side. */
+const REFINE_SCALE_STEP = 0.004;
+const REFINE_SCALE_STEPS = 4;
+
+/**
+ * RULE (12/12/2026, the user: "rung lắc khi ghép sprite"): the coarse fit (`registerInPlace`) slides frames on an
+ * 80-point outline grid — a step of 6–7 px of a 512 px cell, ~15 px on a 1080p screen — and scales them to the
+ * typical HEIGHT, so a raised hand or a lifted tuft shrinks the whole body. Played in turn that is the shake. This
+ * pass fits every frame on the drawing itself at full resolution: its lines (brightness and alpha) against the
+ * frames' consensus, each point's error capped (`REFINE_CAP`) so what really moves (mouth, eyes, hands) doesn't
+ * pull it, over scales near 1 and the height scale, integer offsets then a sub-pixel peak. Twice: on the reference
+ * frame, then on the median of all frames fitted. A cut-off figure keeps its cut line (it only slides across).
+ */
+function refineInPlace(
+  frames: { box: Box | null; cutLine: number }[],
+  shifts: { dx: number; dy: number; s: number; ax: number; ay: number }[],
+  alignBottom: boolean,
+  cellW: number,
+  cellH: number,
+  read: (frame: number) => { alpha: Float32Array; ink: Float32Array },
+): void {
+  const drawn = frames.flatMap((f, i) => (f.box ? [i] : []));
+  if (drawn.length < 2) return;
+  const cells = new Map(drawn.map((i) => [i, read(i)]));
+  /** Frame i's value at a shared point with transform t (bilinear; 0 outside the cell). */
+  const sampler = (i: number) => {
+    const { alpha, ink } = cells.get(i)!;
+    return (t: { dx: number; dy: number; s: number; ax: number; ay: number }, X: number, Y: number, out: Float32Array) => {
+      const px = t.ax + (X - t.dx - t.ax) / t.s;
+      const py = t.ay + (Y - t.dy - t.ay) / t.s;
+      const x0 = Math.floor(px);
+      const y0 = Math.floor(py);
+      const fx = px - x0;
+      const fy = py - y0;
+      let a = 0;
+      let l = 0;
+      for (let k = 0; k < 4; k++) {
+        const x = x0 + (k & 1);
+        const y = y0 + (k >> 1);
+        if (x < 0 || y < 0 || x >= cellW || y >= cellH) continue;
+        const wgt = (k & 1 ? fx : 1 - fx) * (k >> 1 ? fy : 1 - fy);
+        a += alpha[y * cellW + x]! * wgt;
+        l += ink[y * cellW + x]! * wgt;
+      }
+      out[0] = a;
+      out[1] = l;
+    };
+  };
+  const samplers = new Map(drawn.map((i) => [i, sampler(i)]));
+  // Sample points: the shared box of all frames (as the coarse fit placed them), widened by the reach.
+  const reach = Math.max(REFINE_REACH_PX, Math.round(Math.max(cellW, cellH) * REFINE_REACH_SHARE));
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const i of drawn) {
+    const t = shifts[i]!;
+    const b = frames[i]!.box!;
+    for (const [x, y] of [
+      [b.left, b.top],
+      [b.right, b.bottom],
+    ] as const) {
+      const X = t.ax + t.s * (x - t.ax) + t.dx;
+      const Y = t.ay + t.s * (y - t.ay) + t.dy;
+      left = Math.min(left, X);
+      right = Math.max(right, X);
+      top = Math.min(top, Y);
+      bottom = Math.max(bottom, Y);
+    }
+  }
+  left = Math.floor(left) - reach;
+  top = Math.floor(top) - reach;
+  right = Math.ceil(right) + reach;
+  bottom = Math.ceil(bottom) + reach;
+  const tmp = new Float32Array(2);
+  /** The target's points worth comparing: inside or on the edge of the drawing (empty space says nothing). */
+  const targetOf = (fill: (X: number, Y: number, out: Float32Array) => void, step: number) => {
+    const xs: number[] = [];
+    const ys: number[] = [];
+    const as: number[] = [];
+    const ls: number[] = [];
+    for (let Y = top; Y <= bottom; Y += step) {
+      for (let X = left; X <= right; X += step) {
+        fill(X, Y, tmp);
+        // Keep drawn points and a sprinkle of empty ones next to the outline (an outline sliding out of them counts).
+        if (tmp[0]! <= 8) {
+          fill(X + 3, Y, tmp);
+          const r = tmp[0]!;
+          fill(X - 3, Y, tmp);
+          const l = tmp[0]!;
+          fill(X, Y + 3, tmp);
+          const d = tmp[0]!;
+          fill(X, Y - 3, tmp);
+          if (Math.max(r, l, d, tmp[0]!) <= 8) continue;
+          fill(X, Y, tmp);
+        }
+        xs.push(X);
+        ys.push(Y);
+        as.push(tmp[0]!);
+        ls.push(tmp[1]!);
+      }
+    }
+    return { xs, ys, as, ls };
+  };
+  const cap2 = REFINE_CAP * REFINE_CAP;
+  const costOf = (
+    target: ReturnType<typeof targetOf>,
+    sample: ReturnType<typeof sampler>,
+    t: { dx: number; dy: number; s: number; ax: number; ay: number },
+    every: number,
+  ) => {
+    let sum = 0;
+    let n = 0;
+    for (let k = 0; k < target.xs.length; k += every) {
+      sample(t, target.xs[k]!, target.ys[k]!, tmp);
+      const da = tmp[0]! - target.as[k]!;
+      const dl = tmp[1]! - target.ls[k]!;
+      sum += Math.min(cap2, da * da * 0.5) + Math.min(cap2, dl * dl);
+      n++;
+    }
+    return n ? sum / n : Infinity;
+  };
+  const fit = (i: number, target: ReturnType<typeof targetOf>) => {
+    const sample = samplers.get(i)!;
+    const base = shifts[i]!;
+    const every = Math.max(1, Math.floor(target.xs.length / 6000));
+    const ky = alignBottom ? 0 : reach;
+    const search = (s: number, cx: number, cy: number, r: number, ryMax: number, stride: number) => {
+      let best = { cost: Infinity, dx: cx, dy: cy, s };
+      for (let oy = -ryMax; oy <= ryMax; oy++) {
+        for (let ox = -r; ox <= r; ox++) {
+          const t = { ...base, s, dx: cx + ox, dy: cy + oy };
+          const cost = costOf(target, sample, t, stride);
+          if (cost < best.cost) best = { cost, dx: t.dx, dy: t.dy, s };
+        }
+      }
+      return best;
+    };
+    // Scale: the height fit, or none — then finer steps around the better one.
+    const heightScale = base.s;
+    let best = search(1, base.dx, base.dy, reach, ky, every * 2);
+    if (heightScale !== 1) {
+      const other = search(heightScale, base.dx, base.dy, reach, ky, every * 2);
+      if (other.cost < best.cost) best = other;
+    }
+    for (let k = -REFINE_SCALE_STEPS; k <= REFINE_SCALE_STEPS; k++) {
+      if (k === 0) continue;
+      const s = best.s * (1 + k * REFINE_SCALE_STEP);
+      const tried = search(s, best.dx, best.dy, 1, alignBottom ? 0 : 1, every * 2);
+      if (tried.cost < best.cost) best = tried;
+    }
+    // Integer peak at full sampling, then a parabola on each axis for the sub-pixel offset.
+    best = search(best.s, best.dx, best.dy, 1, alignBottom ? 0 : 1, every);
+    const at = (dx: number, dy: number) => costOf(target, sample, { ...base, s: best.s, dx, dy }, every);
+    const peak = (minus: number, mid: number, plus: number) => {
+      const curve = minus - 2 * mid + plus;
+      return curve > 0 ? Math.max(-0.5, Math.min(0.5, (minus - plus) / (2 * curve))) : 0;
+    };
+    const subX = peak(at(best.dx - 1, best.dy), best.cost, at(best.dx + 1, best.dy));
+    const subY = alignBottom ? 0 : peak(at(best.dx, best.dy - 1), best.cost, at(best.dx, best.dy + 1));
+    const round = (v: number) => Math.round(v * 100) / 100;
+    return { dx: round(best.dx + subX), dy: round(best.dy + subY), s: Math.round(best.s * 10000) / 10000 };
+  };
+  const apply = (i: number, r: { dx: number; dy: number; s: number }) => {
+    const t = shifts[i]!;
+    t.dx = r.dx;
+    t.dy = r.dy;
+    t.s = r.s;
+  };
+  // Pass 1: onto the reference frame (the coarse fit's, whose transform stays).
+  const ref = drawn.reduce((a, b) => (Math.abs(shifts[b]!.s - 1) < Math.abs(shifts[a]!.s - 1) ? b : a), drawn[0]!);
+  const refT = { ...shifts[ref]! };
+  const refTarget = targetOf((X, Y, out) => samplers.get(ref)!(refT, X, Y, out), 1);
+  for (const i of drawn) if (i !== ref) apply(i, fit(i, refTarget));
+  // Pass 2: onto the median of every fitted frame (what most frames draw there), the reference included.
+  const median2 = (values: number[]) => {
+    values.sort((a, b) => a - b);
+    const m = values.length >> 1;
+    return values.length % 2 ? values[m]! : (values[m - 1]! + values[m]!) / 2;
+  };
+  const consensus = (X: number, Y: number, out: Float32Array) => {
+    const as: number[] = [];
+    const ls: number[] = [];
+    for (const i of drawn) {
+      samplers.get(i)!(shifts[i]!, X, Y, out);
+      as.push(out[0]!);
+      ls.push(out[1]!);
+    }
+    out[0] = median2(as);
+    out[1] = median2(ls);
+  };
+  const shared = targetOf(consensus, 1);
+  for (const i of drawn) apply(i, fit(i, shared));
+  // The whole sheet may have slid together: keep the reference where the coarse fit put it.
+  const back = { dx: refT.dx - shifts[ref]!.dx, dy: refT.dy - shifts[ref]!.dy };
+  for (const i of drawn) {
+    shifts[i]!.dx = Math.round((shifts[i]!.dx + back.dx) * 100) / 100;
+    shifts[i]!.dy = Math.round((shifts[i]!.dy + back.dy) * 100) / 100;
   }
 }
 

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { voiceText } from "./voice-delivery.js";
-import { autoVoice, endsOnFeeling, mergeVoices, moodOfWords } from "./voice-rules.js";
+import {
+  autoVoice,
+  endsOnFeeling,
+  mergeVoices,
+  moodOfWords,
+} from "./voice-rules.js";
 
 void test("the mood comes from the words", () => {
   assert.equal(moodOfWords("Trời ơi, không thể tin được luôn!"), "excited");
@@ -29,19 +34,40 @@ void test("cues from the sentences: joke → laugh after, giving up → sigh bef
 });
 
 void test("plain words read plain; a warning or a sad line reads slow; comedy's big moment ends on a laugh", () => {
-  assert.deepEqual(autoVoice("Hôm nay mình đi chợ mua rau."), { mood: "neutral", pace: "normal", cues: [], by: "rules" });
-  assert.equal(autoVoice("Lưu ý: đừng bao giờ chuyển tiền cho người lạ.").pace, "slow");
+  assert.deepEqual(autoVoice("Hôm nay mình đi chợ mua rau."), {
+    mood: "neutral",
+    pace: "normal",
+    cues: [],
+    by: "rules",
+  });
+  assert.equal(
+    autoVoice("Lưu ý: đừng bao giờ chuyển tiền cho người lạ.").pace,
+    "slow",
+  );
   assert.equal(autoVoice("Buồn thật, mất hết rồi.").pace, "slow");
-  assert.equal(autoVoice("Hôm nay trời đẹp.", { role: "emotionalBeat" }).mood, "calm");
+  assert.equal(
+    autoVoice("Hôm nay trời đẹp.", { role: "emotionalBeat" }).mood,
+    "calm",
+  );
   assert.deepEqual(
-    autoVoice("Và thế là anh ấy cưới luôn cô bán bánh mì.", { genre: "comedy", hero: true }).cues,
+    autoVoice("Và thế là anh ấy cưới luôn cô bán bánh mì.", {
+      genre: "comedy",
+      hero: true,
+    }).cues,
     [{ cue: "cười", after: "cô bán bánh mì" }],
   );
 });
 
 void test("the AI's plan wins, the rules add the cue kinds it missed", () => {
   const rules = autoVoice("Đùa thôi. Thôi được rồi, nói tiếp.");
-  const merged = mergeVoices({ mood: "excited", pace: "normal", cues: [{ cue: "cười", after: "nói tiếp" }] }, rules);
+  const merged = mergeVoices(
+    {
+      mood: "excited",
+      pace: "normal",
+      cues: [{ cue: "cười", after: "nói tiếp" }],
+    },
+    rules,
+  );
   assert.equal(merged.mood, "excited");
   assert.deepEqual(
     merged.cues.map((c) => c.cue),
@@ -57,8 +83,18 @@ void test("a last line that ends on a feeling holds the picture longer", () => {
   assert.equal(endsOnFeeling("Thôi kệ, đùa thôi."), true);
   assert.equal(endsOnFeeling("Anh ấy về nhà lúc tám giờ."), false);
   assert.equal(
-    endsOnFeeling("Anh ấy về nhà lúc tám giờ.", { mood: "neutral", pace: "normal", cues: [{ cue: "cười", after: "tám giờ" }] }),
+    endsOnFeeling("Anh ấy về nhà lúc tám giờ.", {
+      mood: "neutral",
+      pace: "normal",
+      cues: [{ cue: "cười", after: "tám giờ" }],
+    }),
     true,
   );
-  assert.equal(endsOnFeeling("Và thế là anh ấy cưới luôn cô bán bánh mì.", undefined, { genre: "comedy", hero: true }), true);
+  assert.equal(
+    endsOnFeeling("Và thế là anh ấy cưới luôn cô bán bánh mì.", undefined, {
+      genre: "comedy",
+      hero: true,
+    }),
+    true,
+  );
 });

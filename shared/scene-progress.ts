@@ -1,4 +1,9 @@
-import { isEditorText, isRealPhoto, needsImage, type ScriptScene } from "./types.js";
+import {
+  isEditorText,
+  isRealPhoto,
+  needsImage,
+  type ScriptScene,
+} from "./types.js";
 
 /**
  * Where step 2's prompt dialog starts its scene range (user 24/11/2026: "nên khởi đầu từ các cảnh tiếp theo, cảnh đã
@@ -14,6 +19,15 @@ export function firstSceneToDo(
   const done = (scene: (typeof scenes)[number]) =>
     approved.has(scene.index) ||
     (Boolean(scene.shots?.length) &&
-      scene.requiredAssets.every((a) => !needsImage(a) || isRealPhoto(a) || isEditorText(a) || picked.has(a.id)));
-  return [...scenes].sort((a, b) => a.index - b.index).find((scene) => !done(scene))?.index ?? null;
+      scene.requiredAssets.every(
+        (a) =>
+          !needsImage(a) ||
+          isRealPhoto(a) ||
+          isEditorText(a) ||
+          picked.has(a.id),
+      ));
+  return (
+    [...scenes].sort((a, b) => a.index - b.index).find((scene) => !done(scene))
+      ?.index ?? null
+  );
 }

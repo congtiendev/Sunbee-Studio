@@ -129,8 +129,8 @@ export interface AudioFacts {
   hot?: { atSec: number; peakDb: number }[];
 }
 
-/** A window of the exported sound louder than this (dBFS) is a hot spot (the house ceiling is −1.5 dBTP). */
-export const HOT_PEAK_DB = -1.5;
+/** A window of the exported sound louder than this (dBFS) is a hot spot: the mix's own ceiling (audio-mix §8). */
+export const HOT_PEAK_DB = -1;
 
 /** The shortest silence reported. */
 export const SILENCE_MIN_SEC = 1.0;

@@ -57,8 +57,13 @@ const SPECIMEN_TEXT = ["TUẦN ĐẦU TIÊN: HỖN LOẠN", "Danh sách người
 
 type Caller = { id: string; role: "user" | "admin" };
 
-/** The fonts for a video's text (never throws: falls back to the defaults, saying why). */
-export async function textFontsFor(caller: Caller, video: Pick<Video, "id">): Promise<TextFonts> {
+/** The house fonts, asked of no AI (a video whose on-screen words are drawn in its pictures, or no pick possible). */
+export async function defaultTextFonts(reason: string): Promise<TextFonts> {
+  return (await fontKit()).fallback(reason);
+}
+
+/** The free Vietnamese faces, and how a pick becomes `TextFonts` with each face's own metrics. */
+async function fontKit() {
   let faces: FontFace[] = [];
   try {
     faces = await vietnameseFonts();
@@ -91,7 +96,12 @@ export async function textFontsFor(caller: Caller, video: Pick<Video, "id">): Pr
     for (const key of Object.values(DEFAULT_KEYS)) await infoOf(key);
     return make(DEFAULT_KEYS, "default", reason);
   };
+  return { faces, infoOf, make, fallback };
+}
 
+/** The fonts for a video's text (never throws: falls back to the defaults, saying why). */
+export async function textFontsFor(caller: Caller, video: Pick<Video, "id">): Promise<TextFonts> {
+  const { faces, infoOf, make, fallback } = await fontKit();
   if (faces.length < 2) return fallback("Chưa kiểm tra được phông CapCut nào viết tiếng Việt — dùng phông mặc định.");
   const admin = caller.role === "admin";
   // The same skill the Assets step uses (the video's, else its genre's, else the user's last choice).

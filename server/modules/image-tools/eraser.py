@@ -920,6 +920,12 @@ def cmd_grid(req):
     return {"frames": len(boxes), "width": int(bw), "height": int(bh)}
 
 
+def cmd_size(req):
+    """A picture's size in pixels (the scene thumbnail's, to lay it over the frame the way a background is)."""
+    h, w = load(req["image"]).shape[:2]
+    return {"found": False, "size": [int(w), int(h)]}
+
+
 LOCATE_WIDTH = 640  # the scene thumbnail's width while searching (px)
 LOCATE_SCALES = [0.7 + 0.05 * i for i in range(14)]  # sizes tried, around the AI's box (0.7–1.35 of its width)
 
@@ -936,17 +942,38 @@ def cmd_locate(req):
     sh, sw = scene.shape[:2]
     base = cv2.cvtColor(scene[:, :, :3], cv2.COLOR_BGR2GRAY)
     img = load(req["image"])
-    y0, y1, x0, x1 = frames(img, req.get("grid"))[req.get("frame", 0)]
-    cell = img[y0:y1, x0:x1]
+    boxes = frames(img, req.get("grid"))
+    # frame "all" (2/12/2026): every frame of a sheet is tried — the thumbnail may draw the pose of any of them.
+    wanted = range(len(boxes)) if req.get("frame") == "all" else [req.get("frame", 0)]
+    cells = []
+    for index in wanted:
+        y0, y1, x0, x1 = boxes[index]
+        cell = img[y0:y1, x0:x1]
+        # trim (2/12/2026, "ghép đúng như ảnh mẫu"): the frame cut to what is drawn in it, so the box measured is the
+        # drawing's own box (the builder lays its frames by that box), not the sheet cell's with its empty margin.
+        if req.get("trim"):
+            ys, xs = np.nonzero(cell[:, :, 3] > 8)  # the builder's own "drawn" threshold (sprites.ts DRAWN)
+            if not len(xs):
+                continue
+            cell = cell[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        cells.append((index, cell))
+    # edge: a picture may run past the thumbnail's edges (a hand coming in from below): the thumbnail is padded with its
+    # own edge pixels by this share of its size, so a template that leaves the frame can still be matched.
+    edge = float(req.get("edge", 0))
+    ex, ey = round(edge * sw), round(edge * sh)
+    if ex or ey:
+        base = cv2.copyMakeBorder(base, ey, ey, ex, ex, cv2.BORDER_REPLICATE)
+    ph, pw = base.shape[:2]
     l, t, bw, bh = req["box"]
     pad = req.get("pad", 0.15)
+    scales = req.get("scales") or LOCATE_SCALES
     best = None
-    for flipped in (False, True):
+    for (index, cell), flipped in ((c, f) for c in cells for f in (False, True)):
         tpl_full = cv2.flip(cell, 1) if flipped else cell
-        for k in LOCATE_SCALES:
+        for k in scales:
             tw = max(8, round(bw * sw * k))
             th = max(8, round(tw * tpl_full.shape[0] / max(1, tpl_full.shape[1])))
-            if tw >= sw or th >= sh:
+            if tw >= pw or th >= ph:
                 continue
             tpl = cv2.resize(tpl_full, (tw, th), interpolation=cv2.INTER_AREA)
             mask = (tpl[:, :, 3] > 127).astype(np.uint8) * 255
@@ -954,10 +981,10 @@ def cmd_locate(req):
                 continue
             gray = cv2.cvtColor(tpl[:, :, :3], cv2.COLOR_BGR2GRAY)
             # The window: the AI's box grown by `pad` of the frame on each side, never smaller than the template.
-            wx0 = max(0, round((l - pad) * sw))
-            wy0 = max(0, round((t - pad) * sh))
-            wx1 = min(sw, max(wx0 + tw + 1, round((l + bw + pad) * sw)))
-            wy1 = min(sh, max(wy0 + th + 1, round((t + bh + pad) * sh)))
+            wx0 = max(0, round((l - pad) * sw) + ex)
+            wy0 = max(0, round((t - pad) * sh) + ey)
+            wx1 = min(pw, max(wx0 + tw + 1, round((l + bw + pad) * sw) + ex))
+            wy1 = min(ph, max(wy0 + th + 1, round((t + bh + pad) * sh) + ey))
             window = base[wy0:wy1, wx0:wx1]
             if window.shape[0] < th or window.shape[1] < tw:
                 continue
@@ -965,15 +992,16 @@ def cmd_locate(req):
             res = np.nan_to_num(res, nan=-1.0, posinf=-1.0, neginf=-1.0)
             _, score, _, (mx, my) = cv2.minMaxLoc(res)
             if best is None or score > best[0]:
-                best = (float(score), flipped, (wx0 + mx) / sw, (wy0 + my) / sh, tw / sw, th / sh)
+                best = (float(score), flipped, (wx0 + mx - ex) / sw, (wy0 + my - ey) / sh, tw / sw, th / sh, index)
     if best is None:
-        return {"found": False}
-    score, flipped, bl, bt, bwid, bhei = best
-    return {"found": True, "score": score, "flipped": flipped, "box": [bl, bt, bwid, bhei]}
+        return {"found": False, "size": [int(w0), int(h0)]}
+    score, flipped, bl, bt, bwid, bhei, index = best
+    return {"found": True, "score": score, "flipped": flipped, "box": [bl, bt, bwid, bhei], "frame": int(index), "size": [int(w0), int(h0)]}
 
 
 COMMANDS = {
     "locate": cmd_locate,
+    "size": cmd_size,
     "regions": cmd_regions,
     "propose": cmd_propose,
     "erase": cmd_erase,

@@ -354,6 +354,12 @@ function libraryCandidateOf(
 const CHUNK_SIZE = 20;
 /** Prompts written per request — small enough for the progress bar to move and "Stop" to answer quickly. */
 const PROMPTS_PER_REQUEST = 3;
+/**
+ * Prompt requests in flight at once (12/12/2026: one after another, the AI queue only ever held one request, so
+ * a single worker answered it while the others waited). Each request saves its own pictures' prompts, and none
+ * of them reads another's, so they don't undo each other.
+ */
+const PROMPT_REQUESTS_PARALLEL = 3;
 /** Scenes per client request when planning shots & layers — matches the server's own AI-call batching, for smooth progress. */
 
 /** The time now (outside render: rounds of a run are stamped with it). */
@@ -630,6 +636,40 @@ export default function BatchPromptDialog({
     };
     // Picks change: a note whose picture was made again is gone (the server drops it).
   }, [videoId, selections]);
+  // Each layer's "order sheet" (asset id → "Đo từ ảnh cảnh mẫu: …"): what its shot's picked scene thumbnail shows of
+  // it, measured — the pack and the prompt writer order the picture to it. Read ones on opening; the rest are read (AI)
+  // right before a pack or a round of prompts.
+  const [orderSheets, setOrderSheets] = useState<Readonly<Record<string, string>>>({});
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    apiClient.assets
+      .thumbnailReadings(videoId)
+      .then((res) => active && setOrderSheets(res.sheets))
+      .catch(() => {
+        // Without them the pack is as before.
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, videoId, selections]);
+  /** Reads the picked thumbnails not read yet; what is known when that fails. */
+  const readOrderSheets = async (): Promise<Readonly<Record<string, string>>> => {
+    try {
+      const { sheets } = await apiClient.assets.readThumbnails({ videoId });
+      setOrderSheets(sheets);
+      return sheets;
+    } catch {
+      return orderSheets;
+    }
+  };
+  const orderSheetOf = (
+    g: PromptGroup,
+    sheets: Readonly<Record<string, string>> = orderSheets,
+  ): string | undefined =>
+    g.thumbnail
+      ? undefined
+      : g.slots.map((slot) => sheets[slot.assetId]).find(Boolean);
   /** Code → the review's notes about its picture, and when the newest was noted. */
   const fixNotesByKey = useMemo(() => {
     const map = new Map<string, { problems: string[]; notedAt: string }>();
@@ -1195,16 +1235,20 @@ export default function BatchPromptDialog({
     }
     runGoesOn.current = false;
     setWriteProgress({ done: 0, total: pending.length });
-    let round = 0;
-    try {
-      for (
-        let i = 0;
-        i < pending.length && !stopRef.current;
-        i += PROMPTS_PER_REQUEST
-      ) {
-        const batch = pending.slice(i, i + PROMPTS_PER_REQUEST);
+    const batches: PromptGroup[][] = [];
+    for (let i = 0; i < pending.length; i += PROMPTS_PER_REQUEST)
+      batches.push(pending.slice(i, i + PROMPTS_PER_REQUEST));
+    /** The pictures being written right now (the list shows them lit), across the requests in flight. */
+    const writing = new Set<string>();
+    // A layer of a shot whose thumbnail is picked is written to what the thumbnail shows of it. Read once, before
+    // the requests start, so they don't each read the same unread thumbnail.
+    let sheets: Readonly<Record<string, string>> = orderSheets;
+    const writeBatch = async (batch: PromptGroup[]) => {
+      let round = 0;
+      try {
         // The writers go to these pictures (the list shows their tab).
-        setWritingKeys(batch.map((g) => g.key));
+        for (const g of batch) writing.add(g.key);
+        setWritingKeys([...writing]);
         setTab(batch[0]!.category);
         round = logStart(
           t("live.logWriting", { keys: batch.map((g) => g.key).join(", ") }),
@@ -1214,6 +1258,7 @@ export default function BatchPromptDialog({
             key: g.key,
             description: g.description,
             sceneContext: g.sceneContext,
+            scenes: [...new Set(g.slots.map((s) => s.sceneIndex))],
             characterImages: await characterImagesFor(g.entries),
             layer: g.layerChosen ? g.layer : undefined,
             ...(g.thumbnail ? { thumbnail: true } : {}),
@@ -1236,6 +1281,9 @@ export default function BatchPromptDialog({
             // What the review saw wrong in its last picture: the new prompt fixes it.
             ...(fixNotesByKey.has(g.key)
               ? { fixNotes: fixNotesByKey.get(g.key)!.problems }
+              : {}),
+            ...(orderSheetOf(g, sheets)
+              ? { orderSheet: orderSheetOf(g, sheets) }
               : {}),
           })),
         );
@@ -1276,10 +1324,47 @@ export default function BatchPromptDialog({
           }
           return next;
         });
+      } catch (err) {
+        if (round) logEnd(round, "error");
+        throw err;
+      } finally {
+        for (const g of batch) writing.delete(g.key);
+        setWritingKeys([...writing]);
       }
+    };
+    /** One request failing stops the others from taking new batches; the ones in flight finish (they save as they go). */
+    const run: { halted: boolean; hasError: boolean; error: unknown } = {
+      halted: false,
+      hasError: false,
+      error: undefined,
+    };
+    let nextBatch = 0;
+    const worker = async () => {
+      while (!stopRef.current && !run.halted && nextBatch < batches.length) {
+        const batch = batches[nextBatch++]!;
+        try {
+          await writeBatch(batch);
+        } catch (err) {
+          run.halted = true;
+          if (!run.hasError) {
+            run.hasError = true;
+            run.error = err;
+          }
+        }
+      }
+    };
+    try {
+      if (pending.some((g) => !g.thumbnail && thumbnailKeyOf(g)))
+        sheets = await readOrderSheets();
+      await Promise.all(
+        Array.from(
+          { length: Math.min(PROMPT_REQUESTS_PARALLEL, batches.length) },
+          worker,
+        ),
+      );
+      if (run.hasError) throw run.error;
     } catch (err) {
       failed = true;
-      if (round) logEnd(round, "error");
       setError(errorMessage(err));
       // A request cut short still saved what it wrote before failing — show those.
       await loadSavedPrompts().catch(() => {});
@@ -1321,10 +1406,10 @@ export default function BatchPromptDialog({
     const chunks: number[][] = [];
     for (let i = 0; i < indices.length; i += size)
       chunks.push(indices.slice(i, i + size));
-    // The first chunk goes alone only when it makes the plan of shared pictures (a fresh run, or none yet).
-    const firstAlone = fresh || !hasSharedPlan;
-    /** Plans one chunk; the first one of a fresh run also rebuilds the shared pictures. */
-    const planChunk = async (chunk: number[], first: boolean) => {
+    // The plan of shared pictures is made first, on its own, when a run needs it (a fresh run, or none yet).
+    const sharedFirst = fresh || !hasSharedPlan;
+    /** Plans one chunk (the shared pictures are made by then). */
+    const planChunk = async (chunk: number[]) => {
       setPlanning({
         done: planned,
         total: indices.length,
@@ -1340,9 +1425,7 @@ export default function BatchPromptDialog({
           versionId,
           fromScene: chunk[0]!,
           toScene: chunk.at(-1)!,
-          ...(fresh
-            ? { fresh: true, ...(first ? { rebuildShared: true } : {}) }
-            : {}),
+          ...(fresh ? { fresh: true } : {}),
         });
         // The call that ends last holds every chunk written so far (each one writes into the version as it is then).
         latest = res.version;
@@ -1364,18 +1447,29 @@ export default function BatchPromptDialog({
       }
     };
     try {
-      // The first chunk alone (it reads the whole breakdown once for the pictures shared across scenes), then the
-      // others PLAN_SHOTS_PARALLEL at a time (30/11/2026: one chunk after another took an hour through the AI queue,
-      // where several workers answer at once). Each call writes only its own scenes, so they don't undo each other.
+      // The shared pictures first (the whole breakdown read once, then the setting details — 1/12/2026: made inside the
+      // first chunk, they kept every other chunk waiting for that chunk's shots too), then every chunk
+      // PLAN_SHOTS_PARALLEL at a time (30/11/2026: one chunk after another took an hour through the AI queue, where
+      // several workers answer at once). Each call writes only its own scenes, so they don't undo each other.
       let next = 0;
-      if (firstAlone && chunks.length > 0 && !stopRef.current) {
-        await planChunk(chunks[0]!, true);
-        next = 1;
+      if (sharedFirst && chunks.length > 0 && !stopRef.current) {
+        const round = logStart(t("live.logShared"));
+        try {
+          await apiClient.script.planShared({
+            videoId,
+            versionId,
+            ...(fresh ? { rebuild: true } : {}),
+          });
+          logEnd(round, "done");
+        } catch (err) {
+          logEnd(round, "error");
+          throw err;
+        }
       }
       const worker = async () => {
         while (!stopRef.current && next < chunks.length) {
           const chunk = chunks[next++]!;
-          await planChunk(chunk, false);
+          await planChunk(chunk);
         }
       };
       await Promise.all(
@@ -1548,6 +1642,7 @@ export default function BatchPromptDialog({
     setImages: PackInput["setImages"] = [],
     list: PromptGroup[] = packGroups,
     thumbnailImages: PackInput["thumbnailImages"] = [],
+    sheets: Readonly<Record<string, string>> = orderSheets,
   ): PackInput => ({
     // Up to the video's last scene (a range typed as 1–100 holds the same scenes as 1–11, and the codes count the same).
     range: {
@@ -1574,6 +1669,9 @@ export default function BatchPromptDialog({
       backdropKey: backdropOf(group).key,
       ...(group.thumbnail ? { thumbnail: true } : {}),
       ...(thumbnailKeyOf(group) ? { thumbnailKey: thumbnailKeyOf(group) } : {}),
+      ...(orderSheetOf(group, sheets)
+        ? { orderSheet: orderSheetOf(group, sheets) }
+        : {}),
     })),
     skill: graphicsSkill,
     styleImages: referenceImages,
@@ -1688,6 +1786,10 @@ export default function BatchPromptDialog({
         await setImagesFor(list),
         list,
         await thumbnailImagesFor(list),
+        // Every picture of a shot whose thumbnail is picked gets its order sheet (the thumbnails not read yet are read now).
+        list.some((g) => !g.thumbnail && thumbnailKeyOf(g))
+          ? await readOrderSheets()
+          : orderSheets,
       );
       const url = URL.createObjectURL(await buildPackZip(input));
       const a = document.createElement("a");
