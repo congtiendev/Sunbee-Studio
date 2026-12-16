@@ -7,8 +7,8 @@ import type { Timeline } from "@shared/timeline";
  * the server keeps (`toOps`), so a dozen nudges are one save and one rebuild, not a dozen.
  */
 export interface Staged {
-  /** Sound clips by clip id. `shiftMs` moves it; the volume is 0–2 (1 = the file's own level). */
-  sfx: Record<string, { volume?: number; shiftMs?: number; remove?: boolean }>;
+  /** Sound clips (effects and ambience) by clip id. `shiftMs` moves it, `durationMs` is its new length; the volume is times the file's own level. */
+  sfx: Record<string, { volume?: number; shiftMs?: number; durationMs?: number; remove?: boolean }>;
   adds: {
     systemId: string;
     name: string;
@@ -17,6 +17,9 @@ export interface Staged {
     volume: number;
     /** The sound clip it replaces (that clip is staged as removed): shown on its row. */
     replaces?: string;
+    /** An ambience: `durationMs` long, starting again when its file is shorter. */
+    ambience?: boolean;
+    durationMs?: number;
   }[];
   music: { off?: boolean; scale?: number; systemId?: string };
   /** Stretches of situational music by the line they start at (`cueKey`): off, another track, a level (1 = as built). */
@@ -31,6 +34,8 @@ export interface Staged {
   >;
   /** Silence after a voice clip, in ms. */
   gaps: Record<string, number>;
+  /** The font and size of all the subtitles (a film drawn by code). */
+  style?: { font?: { id: string; name: string }; size?: number };
 }
 
 export const EMPTY_STAGED: Staged = {
@@ -54,22 +59,26 @@ export function stagedCount(s: Staged): number {
     s.musicAdds.length +
     Object.keys(s.visual).length +
     Object.keys(s.text).length +
-    Object.keys(s.gaps).length
+    Object.keys(s.gaps).length +
+    (s.style ? 1 : 0)
   );
 }
 
-/** The operations for what is staged (against the timeline the user is looking at). */
-export function toOps(staged: Staged, timeline: Timeline): EditOpInput[] {
+/** The lines sounds are anchored on: where the voice speaks, whatever the subtitles on screen were retimed to. */
+export const spokenLines = (timeline: Timeline) => timeline.speech ?? timeline.subtitles;
+
+/** The operations for what is staged (against the timeline the user is looking at). `stableIds`: clip ids outlive a rebuild (a film drawn by code). */
+export function toOps(staged: Staged, timeline: Timeline, stableIds = false): EditOpInput[] {
   const ops: EditOpInput[] = [];
   const media = new Map(timeline.media.map((m) => [m.id, m]));
-  const cues = timeline.subtitles;
+  const cues = spokenLines(timeline);
 
   for (const [clipId, edit] of Object.entries(staged.sfx)) {
     const clip = timeline.audio.find((c) => c.id === clipId);
     const path = clip ? media.get(clip.mediaId)?.path : undefined;
     const anchor = clip ? anchorAt(cues, clip.startMs) : null;
     if (!clip || !path || !anchor) continue;
-    const target = { path, anchor };
+    const target = { path, anchor, ...(stableIds ? { clipId } : {}) };
     if (edit.remove) {
       ops.push({ kind: "sfx.remove", target });
       continue;
@@ -80,9 +89,9 @@ export function toOps(staged: Staged, timeline: Timeline): EditOpInput[] {
       Math.abs(edit.volume - clip.volume) > 0.001
     )
       ops.push({ kind: "sfx.volume", target, volume: edit.volume });
-    if (edit.shiftMs) {
-      const to = anchorAt(cues, clip.startMs + edit.shiftMs);
-      if (to) ops.push({ kind: "sfx.move", target, anchor: to });
+    if (edit.shiftMs || edit.durationMs !== undefined) {
+      const to = anchorAt(cues, Math.max(0, clip.startMs + (edit.shiftMs ?? 0)));
+      if (to) ops.push({ kind: "sfx.move", target, anchor: to, ...(edit.durationMs !== undefined ? { durationMs: edit.durationMs } : {}) });
     }
   }
   for (const add of staged.adds) {
@@ -91,6 +100,7 @@ export function toOps(staged: Staged, timeline: Timeline): EditOpInput[] {
       sound: { systemId: add.systemId },
       anchor: { cueId: add.cueId, offsetMs: add.offsetMs },
       volume: add.volume,
+      ...(add.ambience ? { ambience: true, ...(add.durationMs !== undefined ? { durationMs: add.durationMs } : {}) } : {}),
     });
   }
   if (staged.music.off) ops.push({ kind: "music.set", off: true });
@@ -139,6 +149,7 @@ export function toOps(staged: Staged, timeline: Timeline): EditOpInput[] {
       });
     }
   }
+  if (staged.style) ops.push({ kind: "text.style", ...staged.style });
   for (const [afterVoiceClip, ms] of Object.entries(staged.gaps))
     ops.push({ kind: "gap.set", afterVoiceClip, ms });
   return ops;

@@ -1,5 +1,6 @@
-import { readdir, stat, unlink } from "node:fs/promises";
+import { readdir, readFile, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import type { EditReviewExport } from "../../../../shared/edit-plan.js";
 import { versionedDraftName } from "../../../services/capcut/paths.js";
 import {
   capcutExportDir,
@@ -24,6 +25,7 @@ export interface ExportFile {
   /** The scenes it covers ("canh1-10" in its name); absent for an export of the whole video. */
   fromScene?: number;
   toScene?: number;
+  captions?: EditReviewExport["captions"];
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -54,6 +56,27 @@ export function exportRange(
   return m ? { fromScene: Number(m[1]), toScene: Number(m[2]) } : null;
 }
 
+/** The `.srt` beside an export: "<name>.srt". */
+const captionsPath = (videoPath: string) =>
+  videoPath.replace(/\.mp4$/i, ".srt");
+
+export function parseSrt(text: string): NonNullable<ExportFile["captions"]> {
+  const ms = (t: string) => {
+    const [h, m, s] = t.replace(",", ".").split(":").map(Number);
+    return Math.round((h * 3600 + m * 60 + s) * 1000);
+  };
+  return text.split(/\r?\n\s*\r?\n/).flatMap((block) => {
+    const lines = block.trim().split(/\r?\n/);
+    const at = lines.findIndex((line) => line.includes("-->"));
+    if (at < 0) return [];
+    const [from, to] = lines[at].split("-->").map((t) => ms(t.trim()));
+    const words = lines.slice(at + 1).join("\n");
+    return words && to > from
+      ? [{ startMs: from, durationMs: to - from, text: words }]
+      : [];
+  });
+}
+
 /** The video's exports found in the project's `videos/` folder and CapCut's own, newest first. */
 export async function listExports(slug: string): Promise<ExportFile[]> {
   const found = new Map<string, ExportFile>();
@@ -71,8 +94,12 @@ export async function listExports(slug: string): Promise<ExportFile[]> {
       if (version === null || found.has(name)) continue;
       try {
         const info = await stat(join(dir, name));
+        const srt = await readFile(captionsPath(join(dir, name)), "utf8").catch(
+          () => "",
+        );
         if (info.isFile())
           found.set(name, {
+            ...(srt ? { captions: parseSrt(srt) } : {}),
             name,
             path: join(dir, name),
             size: info.size,
@@ -94,7 +121,10 @@ export async function listExports(slug: string): Promise<ExportFile[]> {
  * Deletes an export by its name — every copy of it (the project's `videos/` and CapCut's folder), or it would come
  * back in the list from the other one. Only a name from the list: a path or another file is never touched.
  */
-export async function deleteExport(slug: string, name: string): Promise<boolean> {
+export async function deleteExport(
+  slug: string,
+  name: string,
+): Promise<boolean> {
   if (exportVersion(name, slug) === null) return false;
   let deleted = false;
   for (const dir of [projectVideosDir(), capcutExportDir()]) {
@@ -102,6 +132,7 @@ export async function deleteExport(slug: string, name: string): Promise<boolean>
     try {
       await unlink(join(dir, name));
       deleted = true;
+      await unlink(captionsPath(join(dir, name))).catch(() => undefined);
     } catch {
       // Not in this folder.
     }

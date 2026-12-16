@@ -91,6 +91,11 @@ import {
   staleLooks,
   styleAnchorOf,
 } from "@shared/prompt-lock";
+import {
+  CHARACTER_STYLES,
+  isFaceSheetText,
+  type CharacterStyle,
+} from "@shared/puppet";
 import { keyOutBackground } from "./key-out-background";
 import { trimToSubject } from "./trim-image";
 import { describeShotForAi, shotOf } from "@shared/shots";
@@ -102,7 +107,12 @@ import {
 } from "@shared/shot-thumbnail";
 import type { EditReviewPictureNote } from "@shared/edit-plan";
 import { RENDER_DIMENSIONS } from "@shared/frame-ratio";
-import { isEditorText, isRealPhoto, needsImage } from "@shared/types";
+import {
+  isAmbient,
+  isEditorText,
+  isRealPhoto,
+  needsImage,
+} from "@shared/types";
 import { firstSceneToDo } from "@shared/scene-progress";
 import {
   ANALYZE_MODELS,
@@ -491,6 +501,8 @@ const PROMPT_TEAM = [
 const PLAN_SHOTS_SCENES = 4;
 /** Shot-planning calls running at once after the first one (the queue's workers answer them side by side). */
 const PLAN_SHOTS_PARALLEL = 3;
+/** Where this browser keeps the chosen way of animating characters (`@shared/puppet`). */
+const CHARACTER_STYLE_KEY = "sunbee.characterStyle";
 
 export default function BatchPromptDialog({
   open,
@@ -698,6 +710,24 @@ export default function BatchPromptDialog({
         .map((g) => g.key),
     [groups, fixNotesByKey],
   );
+  /** A face sheet's code → the code of the body picture it is drawn from (puppet style). */
+  const bodyKeys = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const group of groups) {
+      const slot = group.slots[0];
+      const own =
+        slot &&
+        scenes.find((s) => s.index === slot.sceneIndex)?.requiredAssets[
+          slot.assetIndex
+        ];
+      if (!own?.faceOf) continue;
+      const body = groups.find((x) =>
+        x.slots.some((s) => s.assetId === own.faceOf),
+      );
+      if (body) map.set(group.key, body.key);
+    }
+    return map;
+  }, [groups, scenes]);
   // Images to make again although one is picked: its prompt or description
   // changed after it was picked, the review sent it back, or the user asked
   // for a new one here.
@@ -721,8 +751,12 @@ export default function BatchPromptDialog({
       });
       if (mark ?? (stale || fixNotesByKey.has(group.key))) keys.add(group.key);
     }
+    // A face sheet is drawn from its body picture: a body made again takes its sheet with it.
+    for (const [face, body] of bodyKeys)
+      if (imported.has(face) && keys.has(body) && (redoMarks.get(face) ?? true))
+        keys.add(face);
     return keys;
-  }, [groups, imported, pickedBySlot, redoMarks, fixNotesByKey]);
+  }, [groups, imported, pickedBySlot, redoMarks, fixNotesByKey, bodyKeys]);
   const toggleRedo = (key: string) =>
     setRedoMarks((prev) => new Map(prev).set(key, !redo.has(key)));
   /** Code → the untrimmed file, for items whose import was cropped — so "use the original" can undo it. */
@@ -763,6 +797,20 @@ export default function BatchPromptDialog({
   );
   // Shots are planned here (not in the scene breakdown): scenes of the range that have none yet.
   const unplanned = scenesIn(range).filter((s) => !s.shots?.length);
+  // How characters are animated, chosen again for every planning of shots (and so for the prompts of their pictures).
+  const [characterStyle, setCharacterStyle] = useState<CharacterStyle>(() =>
+    localStorage.getItem(CHARACTER_STYLE_KEY) === "puppet"
+      ? "puppet"
+      : "frames",
+  );
+  const chooseStyle = (style: CharacterStyle) => {
+    setCharacterStyle(style);
+    localStorage.setItem(CHARACTER_STYLE_KEY, style);
+  };
+  /** Planned scenes of the range drawn the other way: only planning them again changes that. */
+  const otherStyle = scenesIn(range).filter(
+    (s) => s.shots?.length && (s.characterStyle ?? "frames") !== characterStyle,
+  );
   const [planning, setPlanning] = useState<{
     done: number;
     total: number;
@@ -1111,7 +1159,11 @@ export default function BatchPromptDialog({
           a.shot === shot &&
           a.layer === "cutout" &&
           needsImage(a) &&
-          !isEditorText(a)
+          !isEditorText(a) &&
+          // A face sheet is not laid onto anything.
+          !a.faceOf &&
+          // An ambient sprite is laid over its own drawn thing (measured on the background), so the background draws it.
+          !isAmbient(a)
         )
           // With where it sits, so the background describes that very area as an empty surface.
           list.add(
@@ -1134,10 +1186,13 @@ export default function BatchPromptDialog({
     const scene = slot && scenes.find((s) => s.index === slot.sceneIndex);
     const own =
       scene && slot ? scene.requiredAssets[slot.assetIndex] : undefined;
-    if (!scene || !own || own.shot === undefined) return {};
-    const bg = scene.requiredAssets.find(
-      (a) => a.shot === own.shot && a.layer === "scene" && needsImage(a),
-    );
+    if (!scene || !own || own.shot === undefined || own.faceOf) return {};
+    const bg =
+      (own.ambientOf &&
+        scene.requiredAssets.find((a) => a.id === own.ambientOf)) ||
+      scene.requiredAssets.find(
+        (a) => a.shot === own.shot && a.layer === "scene" && needsImage(a),
+      );
     if (!bg) return {};
     const key = groups.find((x) =>
       x.slots.some((sl) => sl.assetId === bg.id),
@@ -1156,7 +1211,7 @@ export default function BatchPromptDialog({
       const scene = scenes.find((s) => s.index === slot.sceneIndex);
       const own = scene?.requiredAssets[slot.assetIndex];
       const shot = scene && shotOf(scene, own?.shot);
-      if (!scene || !shot || !needsThumbnail(scene, shot)) continue;
+      if (!scene || !shot || own?.faceOf || !needsThumbnail(scene, shot)) continue;
       const id = shotThumbnailId(scene, shot);
       const key = groups.find(
         (x) => x.thumbnail && x.slots.some((sl) => sl.assetId === id),
@@ -1426,6 +1481,7 @@ export default function BatchPromptDialog({
           fromScene: chunk[0]!,
           toScene: chunk.at(-1)!,
           ...(fresh ? { fresh: true } : {}),
+          characterStyle,
         });
         // The call that ends last holds every chunk written so far (each one writes into the version as it is then).
         latest = res.version;
@@ -1643,6 +1699,7 @@ export default function BatchPromptDialog({
     list: PromptGroup[] = packGroups,
     thumbnailImages: PackInput["thumbnailImages"] = [],
     sheets: Readonly<Record<string, string>> = orderSheets,
+    bodyImages: PackInput["bodyImages"] = [],
   ): PackInput => ({
     // Up to the video's last scene (a range typed as 1–100 holds the same scenes as 1–11, and the codes count the same).
     range: {
@@ -1669,6 +1726,7 @@ export default function BatchPromptDialog({
       backdropKey: backdropOf(group).key,
       ...(group.thumbnail ? { thumbnail: true } : {}),
       ...(thumbnailKeyOf(group) ? { thumbnailKey: thumbnailKeyOf(group) } : {}),
+      ...(bodyKeys.has(group.key) ? { faceOfKey: bodyKeys.get(group.key) } : {}),
       ...(orderSheetOf(group, sheets)
         ? { orderSheet: orderSheetOf(group, sheets) }
         : {}),
@@ -1680,7 +1738,37 @@ export default function BatchPromptDialog({
     instructionsOverride: instructionsOverride ?? undefined,
     styleAnchor: styleAnchorOf(graphicsSkill?.graphicsStyle),
     ...(thumbnailImages.length ? { thumbnailImages } : {}),
+    ...(bodyImages.length ? { bodyImages } : {}),
   });
+
+  /** Bodies made before this pack whose face sheet is in it: attached as `anh-than-<code>`. */
+  const bodyPicks = (
+    list: PromptGroup[] = packGroups,
+  ): { key: string; url: string }[] => {
+    const inPack = new Set(list.map((g) => g.key));
+    const keys = [
+      ...new Set(
+        list
+          .map((g) => bodyKeys.get(g.key))
+          .filter((k): k is string => Boolean(k)),
+      ),
+    ].filter((key) => !inPack.has(key));
+    return keys.flatMap((key) => {
+      const url = imported.get(key);
+      return url ? [{ key, url }] : [];
+    });
+  };
+  const bodyImagesFor = async (
+    list: PromptGroup[] = packGroups,
+  ): Promise<NonNullable<PackInput["bodyImages"]>> =>
+    Promise.all(
+      bodyPicks(list).map(async ({ key, url }) => ({
+        key,
+        dataUrl: await fetch(url)
+          .then((res) => res.blob())
+          .then(blobToDataUrl),
+      })),
+    );
 
   /**
    * Scene thumbnails made before this pack whose shots' pictures are in it: attached as `anh-mau-<code>`, so those
@@ -1790,6 +1878,7 @@ export default function BatchPromptDialog({
         list.some((g) => !g.thumbnail && thumbnailKeyOf(g))
           ? await readOrderSheets()
           : orderSheets,
+        await bodyImagesFor(list),
       );
       const url = URL.createObjectURL(await buildPackZip(input));
       const a = document.createElement("a");
@@ -2148,8 +2237,10 @@ export default function BatchPromptDialog({
     const group = (options.list ?? groups).find((g) => g.key === key);
     if (!group) return;
     // An object/character for compositing keeps no empty margin around it.
-    // A sprite sheet keeps its canvas: trimming would shift its frame grid.
-    const isSpriteSheet = isSpriteSheetText(group.description);
+    // A sprite sheet (and a puppet's face sheet) keeps its canvas: trimming would shift its frame grid.
+    const isSpriteSheet =
+      isSpriteSheetText(group.description) ||
+      isFaceSheetText(group.description);
     // A cutout still on ChatGPT's flat key colour (green/magenta) becomes a real transparent PNG first.
     const keyed =
       group.layer === "cutout" ? await keyOutBackground(file) : null;
@@ -2980,6 +3071,47 @@ export default function BatchPromptDialog({
                     {planNote}
                   </p>
                 )}
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                    {t("characterStyle")}
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-label={t("characterStyle")}
+                    className="grid grid-cols-2 gap-1 rounded-2xl bg-gray-100 p-1 dark:bg-white/[0.06]"
+                  >
+                    {CHARACTER_STYLES.map((style) => (
+                      <button
+                        key={style}
+                        type="button"
+                        role="radio"
+                        aria-checked={characterStyle === style}
+                        disabled={Boolean(planning) || generating}
+                        onClick={() => chooseStyle(style)}
+                        className={cn(
+                          "rounded-xl px-2 py-1.5 text-xs font-medium transition-colors disabled:opacity-60",
+                          characterStyle === style
+                            ? "bg-white text-gray-900 shadow-theme-xs dark:bg-gray-700 dark:text-white"
+                            : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200",
+                        )}
+                      >
+                        {t(style === "puppet" ? "stylePuppet" : "styleFrames")}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    {t(
+                      characterStyle === "puppet"
+                        ? "stylePuppetHint"
+                        : "styleFramesHint",
+                    )}
+                  </p>
+                  {otherStyle.length > 0 && !planning && (
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                      {t("styleMismatch", { count: otherStyle.length })}
+                    </p>
+                  )}
+                </div>
                 {generating || planning ? (
                   <Button
                     type="button"
@@ -3174,6 +3306,11 @@ export default function BatchPromptDialog({
                         })),
                         packGroups,
                         thumbnailPicks().map(({ key }) => ({
+                          key,
+                          dataUrl: "data:image/png;base64,",
+                        })),
+                        orderSheets,
+                        bodyPicks().map(({ key }) => ({
                           key,
                           dataUrl: "data:image/png;base64,",
                         })),

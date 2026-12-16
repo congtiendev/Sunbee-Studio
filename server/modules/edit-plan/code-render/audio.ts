@@ -15,7 +15,7 @@ export interface SoundGraph {
   count: number;
 }
 
-export function soundGraph(timeline: Timeline, fromMs: number, toMs: number, firstInput: number): SoundGraph {
+export function soundGraph(timeline: Timeline, fromMs: number, toMs: number, firstInput: number, limiter = "alimiter=limit=0.95"): SoundGraph {
   const media = new Map(timeline.media.map((m) => [m.id, m]));
   const clips = timeline.audio.filter((a) => a.startMs < toMs && a.startMs + a.durationMs > fromMs && media.get(a.mediaId) && existsSync(media.get(a.mediaId)!.path));
   const inputs: string[] = [];
@@ -23,7 +23,10 @@ export function soundGraph(timeline: Timeline, fromMs: number, toMs: number, fir
   const chains: string[] = [];
   clips.forEach((a, i) => {
     const path = media.get(a.mediaId)!.path;
-    inputs.push("-i", path);
+    // Looped only when the clip outlasts its file: an endlessly looped input keeps ffmpeg reading it.
+    const fileMs = media.get(a.mediaId)!.durationMs;
+    const loops = a.loop && (!fileMs || a.sourceStartMs + a.durationMs * (a.speed ?? 1) > fileMs);
+    inputs.push(...(loops ? ["-stream_loop", "-1"] : []), "-i", path);
     files.push(path);
     const start = Math.max(0, a.startMs - fromMs);
     const skip = Math.max(0, fromMs - a.startMs);
@@ -53,6 +56,6 @@ export function soundGraph(timeline: Timeline, fromMs: number, toMs: number, fir
     parts.push(`adelay=${start}|${start}`);
     chains.push(`[${firstInput + i}:a]${parts.join(",")}[a${i}]`);
   });
-  const mix = clips.length ? `${clips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${clips.length}:normalize=0:duration=longest,alimiter=limit=0.95[aout]` : "";
+  const mix = clips.length ? `${clips.map((_, i) => `[a${i}]`).join("")}amix=inputs=${clips.length}:normalize=0:duration=longest,${limiter}[aout]` : "";
   return { inputs, files, filter: [...chains, mix].filter(Boolean).join(";"), count: clips.length };
 }

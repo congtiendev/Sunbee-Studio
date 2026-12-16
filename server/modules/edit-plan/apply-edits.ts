@@ -21,13 +21,14 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
 
   /** The automatic sound clip an operation points at: same file, same line, nearest to the recorded offset. */
   const findSfx = (target: SoundTarget): AudioClip | undefined => {
-    let best: { clip: AudioClip; gap: number } | undefined;
+    let best: { clip: AudioClip; gap: number; named: boolean } | undefined;
     for (const clip of timeline.audio) {
       if (clip.role !== "sfx" || mediaPath(clip.mediaId) !== target.path) continue;
       const anchor = anchorAt(timeline.speech ?? timeline.subtitles, clip.startMs);
       if (!anchor || anchor.cueId !== target.anchor.cueId) continue;
       const gap = Math.abs(anchor.offsetMs - target.anchor.offsetMs);
-      if (gap <= SFX_MATCH_MS && (!best || gap < best.gap)) best = { clip, gap };
+      const named = clip.id === target.clipId;
+      if (gap <= SFX_MATCH_MS && (!best || (named && !best.named) || (named === best.named && gap < best.gap))) best = { clip, gap, named };
     }
     return best?.clip;
   };
@@ -70,6 +71,7 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
         const clip = findSfx(op.target);
         const at = timeOfAnchor(timeline.speech ?? timeline.subtitles, op.anchor);
         if (clip && at !== null) {
+          if (op.durationMs !== undefined) resizeSound(timeline, clip, op.durationMs);
           clip.startMs = Math.min(Math.round(at), Math.max(0, endOfTimeline() - clip.durationMs));
           done = true;
         }
@@ -84,7 +86,15 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
           timeline.media.push(media);
         }
         const startMs = Math.min(Math.round(at), Math.max(0, endOfTimeline() - MIN_CLIP_MS));
-        const durationMs = Math.max(MIN_CLIP_MS, Math.min(op.sound.durationMs, PICKED_SFX_MAX_MS, endOfTimeline() - startMs));
+        // An ambience is as long as asked (its file starts again when shorter); an effect plays its file, never long.
+        const wanted = op.ambience ? (op.durationMs ?? AMBIENCE_ADD_MS) : Math.min(op.sound.durationMs, media.durationMs || op.sound.durationMs, PICKED_SFX_MAX_MS);
+        const durationMs = Math.max(MIN_CLIP_MS, Math.min(wanted, endOfTimeline() - startMs));
+        if (op.ambience) {
+          const fadeMs = Math.min(AMBIENCE_FADE_MS, Math.floor(durationMs / 2));
+          timeline.audio.push({ id: `amb-edit-${++added}`, mediaId: media.id, role: "sfx", startMs, durationMs, sourceStartMs: 0, volume: Math.max(0, op.volume), loop: true, fadeInMs: fadeMs, fadeOutMs: fadeMs });
+          done = true;
+          break;
+        }
         timeline.audio.push({
           id: `sfx-edit-${++added}`,
           mediaId: media.id,
@@ -101,7 +111,8 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
       case "music.set": {
         if (!timeline.audio.some((c) => c.role === "music") && !op.sound) break;
         if (op.off) music.off = true;
-        if (op.volume !== undefined) music.scale *= Math.max(0, op.volume);
+        // Never to nothing: a level of 0 would multiply every later level to 0 too ("off" is its own edit).
+        if (op.volume !== undefined) music.scale *= Math.max(0.01, op.volume);
         if (op.sound) {
           music.sound = op.sound;
           music.off = false;
@@ -179,6 +190,15 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
       case "gap.set":
         gaps.push(op);
         continue;
+      case "text.style": {
+        // Only a film drawn by code names its subtitle font this way (CapCut's own fonts are picked by the builder).
+        const { subtitleStyle } = timeline;
+        if (!subtitleStyle.font?.key.startsWith("cover:")) break;
+        if (op.font) subtitleStyle.font = { key: `cover:${op.font.id}`, name: op.font.name, resourceId: op.font.id, effectId: op.font.id, durationMs: 0 };
+        if (op.size !== undefined) subtitleStyle.size = Math.max(0.02, Math.min(0.12, op.size));
+        done = true;
+        break;
+      }
       // Applied by the builder while it lays the shots out.
       case "shot.drop":
       case "layer.box":
@@ -206,6 +226,21 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
     ...(timeline.texts ?? []).map((c) => c.startMs + c.durationMs),
   );
   return { timeline, report };
+}
+
+/** An ambience added by hand: how long when the edit doesn't say, and its fades. */
+const AMBIENCE_ADD_MS = 10_000;
+const AMBIENCE_FADE_MS = 400;
+
+/** A sound made longer or shorter by hand: never past its file unless it loops, its fades and level curve with it. */
+function resizeSound(timeline: Timeline, clip: AudioClip, ms: number): void {
+  const fileMs = timeline.media.find((m) => m.id === clip.mediaId)?.durationMs;
+  const most = !clip.loop && fileMs ? (fileMs - clip.sourceStartMs) / (clip.speed ?? 1) : Infinity;
+  const durationMs = Math.round(Math.max(MIN_CLIP_MS, Math.min(ms, most, timeline.durationMs)));
+  clip.volumeKeyframes = scaleKeyframes(clip.volumeKeyframes, clip.durationMs, durationMs);
+  clip.durationMs = durationMs;
+  if (clip.fadeInMs) clip.fadeInMs = Math.min(clip.fadeInMs, Math.floor(durationMs / 2));
+  if (clip.fadeOutMs) clip.fadeOutMs = Math.min(clip.fadeOutMs, Math.floor(durationMs / 2));
 }
 
 /**
@@ -314,7 +349,7 @@ function applyMusicCueEdits(timeline: Timeline, ops: StoredEditOp[], findCue: (a
         cue.lufs = op.sound.lufs ?? null;
         cue.sourceStartMs = 0;
       }
-      if (op.volume !== undefined) cue.gain = (cue.gain ?? 1) * Math.max(0, op.volume);
+      if (op.volume !== undefined) cue.gain = (cue.gain ?? 1) * Math.max(0.01, op.volume);
     } else if (op.kind === "music.add") {
       const from = timeOfAnchor(speech, op.from);
       const to = timeOfAnchor(speech, op.to);

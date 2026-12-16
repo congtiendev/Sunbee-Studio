@@ -31,8 +31,10 @@ export const CODE_STYLE_FAMILIES: readonly CodeStyleFamily[] = [
 export interface CodeStyle {
   id: string;
   family: CodeStyleFamily;
-  /** The painter module's file stem (`painter/<painter>.py`). */
+  /** The painter module's file stem (`painter/<painter>.py`); empty for a style another engine films. */
   painter: string;
+  /** Set when the style is filmed by its own engine instead of the painter: pop-up paper (skill `papercraft`); chibi pixel (drawn by hand in a 1 px scene, no film engine yet). */
+  engine?: "papercraft" | "pixelchibi";
   /**
    * The style's example as the picker shows it: `<preview>.webp` (the finished picture) and `<preview>.mp4` (it being
    * drawn), made by `scripts/setup-code-video.ts` in `data/code-video/style-previews/`.
@@ -393,6 +395,14 @@ export const CODE_STYLES: readonly CodeStyle[] = [
     enabled: false,
   },
   {
+    id: "papercraft",
+    family: "craft",
+    painter: "",
+    engine: "papercraft",
+    preview: "papercraft",
+    enabled: true,
+  },
+  {
     id: "papercut",
     family: "craft",
     painter: "papercut",
@@ -533,6 +543,14 @@ export const CODE_STYLES: readonly CodeStyle[] = [
     enabled: true,
   },
   {
+    id: "pixelchibi",
+    family: "retro",
+    painter: "",
+    engine: "pixelchibi",
+    preview: "pixelchibi",
+    enabled: false,
+  },
+  {
     id: "vhs",
     family: "retro",
     painter: "vhs",
@@ -641,6 +659,9 @@ export function codeStyleOf(id: unknown): CodeStyle {
   );
 }
 
+/** A code video drawn in this style is filmed in pop-up paper (step "Giấy pop-up"). */
+export const isPaperStyle = (id: unknown): boolean => codeStyleOf(id).engine === "papercraft";
+
 /** The preview files a style may be shown with (the only names the previews route serves). */
 export const CODE_STYLE_PREVIEW_FILES: ReadonlySet<string> = new Set(
   CODE_STYLES.flatMap((s) => [`${s.preview}.webp`, `${s.preview}.mp4`]),
@@ -653,3 +674,6 @@ export function codeStyleProblem(videoFormat: VideoFormat, id: unknown): string 
   if (!codeStyleOf(id).enabled) return "Phong cách này chưa dùng được (chưa thử với cảnh tiếng Việt).";
   return null;
 }
+
+/** A code video drawn in "Hoạt hình": drawn scene by scene by the kit of hand-written drawing code (`cartoon/`), step 2 "Thế giới". */
+export const isCartoonStyle = (id: unknown): boolean => codeStyleOf(id).id === "cartoon";

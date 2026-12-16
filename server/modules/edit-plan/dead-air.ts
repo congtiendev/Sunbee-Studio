@@ -14,10 +14,11 @@ export interface Hole {
   endMs: number;
 }
 
-/** The holes in [0, totalMs] not covered by any voice or effect clip (ambience clips, id `amb-…`, don't cover). */
+/** The holes in [0, totalMs] not covered by any voice or effect clip (ambience clips, id `amb-…`, don't cover — except the
+ * video's opening taste of its place, `amb-…-open`, which is meant to be heard on its own before the voice). */
 export function deadAir(audio: Pick<AudioClip, "id" | "role" | "startMs" | "durationMs">[], totalMs: number, minMs = DEAD_AIR_MS): Hole[] {
   const covers = audio
-    .filter((clip) => !clip.id.startsWith("amb-") && !clip.id.startsWith("bed-"))
+    .filter((clip) => clip.id.endsWith("-open") || (!clip.id.startsWith("amb-") && !clip.id.startsWith("bed-")))
     .map((clip) => [clip.startMs, clip.startMs + clip.durationMs] as const)
     .sort((a, b) => a[0] - b[0]);
   const holes: Hole[] = [];

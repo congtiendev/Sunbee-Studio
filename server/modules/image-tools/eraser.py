@@ -866,6 +866,92 @@ def cmd_erase(req):
     return {"erased": report}
 
 
+def photo_subject(img):
+    """The subject of a product photo: SAM asked for what lies inside a box almost as big as the picture, so the answer
+    is the product (a cable plugged into a phone is one piece), not the backdrop. The best-scoring answer that is
+    neither a speck nor nearly the whole picture; its small holes are filled and its specks dropped."""
+    h, w = img.shape[:2]
+    predictor = sam_predictor(img)
+    box = np.array([w * 0.02, h * 0.02, w * 0.98, h * 0.98])
+    # The product is in the middle and the backdrop at the edges: SAM is told both, and of its answers the one that
+    # touches the picture's border least is the product (a whole-picture box otherwise gets the backdrop).
+    coords = np.array([[w * 0.5, h * 0.5], [w * 0.03, h * 0.03], [w * 0.97, h * 0.03], [w * 0.03, h * 0.97], [w * 0.97, h * 0.97]])
+    labels = np.array([1, 0, 0, 0, 0])
+    masks, scores, _ = predictor.predict(point_coords=coords, point_labels=labels, box=box, multimask_output=True)
+
+    def touch(m):
+        return float(np.concatenate([m[0], m[-1], m[:, 0], m[:, -1]]).mean())
+
+    order = sorted(range(len(masks)), key=lambda i: (touch(masks[i]) > 0.5, -scores[i]))
+    fitting = [i for i in order if 0.02 < masks[i].mean() < 0.9]
+    if not fitting:
+        raise RuntimeError("no subject found")
+    mask = masks[fitting[0]].astype(np.uint8)
+    n, comp, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    biggest = max((stats[i, cv2.CC_STAT_AREA] for i in range(1, n)), default=0)
+    keep = np.zeros_like(mask)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] >= 0.05 * biggest:
+            keep[comp == i] = 1
+    # Holes smaller than a quarter of a percent of the picture are SAM's gaps, not the product's (a loop of cable stays).
+    holes = 1 - keep
+    n, comp, stats, _ = cv2.connectedComponentsWithStats(holes, connectivity=4)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] < 0.0025 * h * w:
+            keep[comp == i] = 1
+    subject = keep > 0
+    # SAM's edge is coarse and leaves bits of backdrop: grabCut settles the band around it by colour.
+    try:
+        k = max(3, int(min(h, w) * 0.01)) | 1
+        kernel = np.ones((k, k), np.uint8)
+        gc = np.full((h, w), cv2.GC_PR_BGD, np.uint8)
+        gc[cv2.dilate(keep, kernel, iterations=2) == 0] = cv2.GC_BGD
+        gc[subject] = cv2.GC_PR_FGD
+        gc[cv2.erode(keep, kernel, iterations=2) > 0] = cv2.GC_FGD
+        cv2.grabCut(np.ascontiguousarray(img[:, :, :3]), gc, None, np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64), 3, cv2.GC_INIT_WITH_MASK)
+        refined = (gc == cv2.GC_FGD) | (gc == cv2.GC_PR_FGD)
+        # Only a refinement: if it threw most of SAM's answer away, SAM's stands.
+        if refined.sum() > 0.8 * subject.sum():
+            subject = refined
+    except cv2.error:
+        pass
+    return drop_backdrop_left_in(img, subject)
+
+
+def drop_backdrop_left_in(img, subject):
+    """What SAM and grabCut still hold of the backdrop: a piece of the subject that reaches the picture's border and is
+    the colour of the backdrop next to it (the grey above a phone's corner). The backdrop's colour is read from what
+    lies outside the subject, blurred over the picture so a gradient is followed."""
+    h, w = subject.shape
+    outside = ~cv2.dilate(subject.astype(np.uint8), np.ones((9, 9), np.uint8)).astype(bool)
+    if outside.sum() < 0.02 * h * w:
+        return subject
+    lab = cv2.cvtColor(np.ascontiguousarray(img[:, :, :3]), cv2.COLOR_BGR2LAB).astype(np.float32)
+    weight = outside.astype(np.float32)
+    sigma = max(h, w) * 0.06
+    field = cv2.GaussianBlur(lab * weight[:, :, None], (0, 0), sigma)
+    mass = cv2.GaussianBlur(weight, (0, 0), sigma)
+    known = mass > 0.02
+    field = field / np.maximum(mass, 1e-3)[:, :, None]
+    like = subject & known & (np.linalg.norm(cv2.GaussianBlur(lab, (0, 0), 1.5) - field, axis=2) < 14)
+    n, comp, stats, _ = cv2.connectedComponentsWithStats(like.astype(np.uint8), connectivity=4)
+    out = subject.copy()
+    for i in range(1, n):
+        x, y, bw, bh, area = stats[i]
+        touches = x == 0 or y == 0 or x + bw == w or y + bh == h
+        if touches and area > 0.002 * h * w:
+            out[comp == i] = False
+    return out
+
+
+def write_subject(req, img, subject):
+    alpha = cv2.GaussianBlur((subject * 255).astype(np.uint8), (5, 5), 0)
+    out = img.copy()
+    out[:, :, 3] = np.minimum(out[:, :, 3], alpha)
+    cv2.imwrite(req["out"], out)
+    return {"removed": round(float((alpha < 128).mean()), 4), "already": False, "by": "sam"}
+
+
 def cmd_background(req):
     img = load(req["image"])
     h, w = img.shape[:2]
@@ -876,6 +962,15 @@ def cmd_background(req):
     # The background's colour: what the border mostly is.
     border = np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])
     colour = np.median(border, axis=0)
+    # A photo whose backdrop is not one flat colour (lit, graded, shadowed, the product running off the edge) is torn by
+    # a flood from the border (cable on grey, 15/12/2026): the product is cut out by SAM, the flood below being the
+    # fallback. A white or flat backdrop keeps the flood: its edge is cleaner.
+    flat = float((np.linalg.norm(border - colour, axis=1) < 10).mean()) >= 0.8
+    if req.get("photo") and not flat:
+        try:
+            return write_subject(req, img, photo_subject(img))
+        except Exception as err:  # SAM or its model missing
+            print(f"photo subject failed: {err}", file=sys.stderr)
     close = np.linalg.norm(lab - colour, axis=2) < 14
     # Background = the close-coloured area reaching the border (also the gaps between frames of a sheet).
     n, comp = cv2.connectedComponents(close.astype(np.uint8), connectivity=4)

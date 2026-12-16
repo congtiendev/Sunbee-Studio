@@ -35,6 +35,7 @@ type DialogState =
   | { kind: "renameCategory"; category: Category }
   | { kind: "deleteCategory"; category: Category }
   | { kind: "renameVideo"; video: VideoSummary }
+  | { kind: "duplicateVideo"; video: VideoSummary }
   | { kind: "deleteVideo"; video: VideoSummary }
   /** The New video dialog, with this category picked when opened from it (it asks for format and genre too). */
   | { kind: "newVideo"; categoryId?: string }
@@ -190,6 +191,19 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
                 v.id === video.id ? { ...v, name } : v,
               ),
             });
+          },
+        };
+      }
+      case "duplicateVideo": {
+        const { video } = dialog;
+        return {
+          title: t("video.duplicateTitle"),
+          placeholder: t("video.namePlaceholder"),
+          initialValue: `${video.name} (${t("video.copySuffix")})`,
+          submitLabel: t("video.duplicate"),
+          onSubmit: async (name) => {
+            const copy = await apiClient.videos.duplicate(video.id, name);
+            update({ videos: [copy, ...videos] });
           },
         };
       }
@@ -368,6 +382,7 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
                           key={video.id}
                           video={video}
                           onRename={() => setDialog({ kind: "renameVideo", video })}
+                          onDuplicate={() => setDialog({ kind: "duplicateVideo", video })}
                           onDelete={() => setDialog({ kind: "deleteVideo", video })}
                         />
                       ))}

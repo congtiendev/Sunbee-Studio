@@ -28,6 +28,7 @@ interface VideoRow {
   real_items: number | null;
   real_item_percent: number | null;
   review_auto_fix: number | null;
+  subtitles_off: number | null;
   swarm_scenes_json: string | null;
   script_choices_json: string | null;
   owner_email: string | null;
@@ -102,6 +103,7 @@ function rowToVideo(row: VideoRow): VideoSummary {
     ...(row.real_items ? { realItems: true } : {}),
     realItemPercent: row.real_item_percent ?? 50,
     ...(row.review_auto_fix ? { reviewAutoFix: true } : {}),
+    ...(row.subtitles_off ? { subtitlesOff: true } : {}),
     ...swarmScenesOf(row.swarm_scenes_json),
     ...scriptChoicesOf(row.script_choices_json),
     categoryName: row.category_name,
@@ -118,7 +120,7 @@ const SELECT_VIDEOS = `
   SELECT v.id, v.category_id, v.name, v.created_at, v.updated_at, v.user_id, v.frame_ratio,
     v.script_version_id, v.target_duration_sec, v.voice_profile_id, v.graphics_skill_id, v.steps_json, v.edit_skill_id,
     v.video_format, v.code_style, v.video_genre, v.setting_document_id, v.real_backgrounds, v.real_background_percent, v.real_items, v.real_item_percent,
-    v.review_auto_fix, v.swarm_scenes_json, v.script_choices_json, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
+    v.review_auto_fix, v.subtitles_off, v.swarm_scenes_json, v.script_choices_json, u.email AS owner_email, c.name AS category_name, p.id AS project_id, p.name AS project_name
   FROM videos v
   JOIN categories c ON c.id = v.category_id AND c.deleted_at IS NULL
   JOIN projects p ON p.id = c.project_id AND p.deleted_at IS NULL
@@ -287,6 +289,7 @@ export interface VideoPipelinePatch {
   realItems?: boolean;
   realItemPercent?: number;
   reviewAutoFix?: boolean;
+  subtitlesOff?: boolean;
   scriptChoices?: ScriptChoices;
   swarmScenes?: number[];
 }
@@ -307,6 +310,7 @@ export function updateVideoPipeline(id: string, patch: VideoPipelinePatch): void
   if (patch.realItems !== undefined) columns.push(["real_items", patch.realItems ? 1 : 0]);
   if (patch.realItemPercent !== undefined) columns.push(["real_item_percent", patch.realItemPercent]);
   if (patch.reviewAutoFix !== undefined) columns.push(["review_auto_fix", patch.reviewAutoFix ? 1 : 0]);
+  if (patch.subtitlesOff !== undefined) columns.push(["subtitles_off", patch.subtitlesOff ? 1 : 0]);
   if (patch.scriptChoices !== undefined) {
     const choices = cleanScriptChoices(patch.scriptChoices);
     columns.push(["script_choices_json", Object.keys(choices).length ? JSON.stringify(choices) : null]);
@@ -353,6 +357,46 @@ export function setVideoFrameRatio(
       .prepare(`UPDATE videos SET frame_ratio = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
       .run(frameRatio, now, id, userId);
   }
+}
+
+/**
+ * A new video in the same category made from another one's writing (the user 13/12/2026: "clone sang v2, lấy kịch
+ * bản, phân cảnh và shot, không lấy prompt"): its settings, every script version (script, scenes, shots, rosters, the
+ * shared-picture plan) and its voice reads (keyed by the words, so still right). Never its pictures: no image prompts,
+ * no picks or their history, no builds, edits, reviews, picture checks or scores — step 2 starts empty. The steps done
+ * go back to the script. Caller has checked access to `sourceId`.
+ */
+export function duplicateVideo(userId: string, sourceId: string, name: string): string {
+  const db = getDb();
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  /** Every column of a table but the ones given (so a column added later is copied too). */
+  const columnsOf = (table: string, except: string[]) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name).filter((c) => !except.includes(c));
+  db.transaction(() => {
+    const keep = columnsOf("videos", ["id", "user_id", "name", "created_at", "updated_at", "deleted_at", "steps_json", "approved_scenes_json", "script_version_id"]);
+    db.prepare(
+      `INSERT INTO videos (id, user_id, name, created_at, updated_at, steps_json, approved_scenes_json, ${keep.join(", ")})
+       SELECT ?, ?, ?, ?, ?, '{"completed":["script"]}', '{}', ${keep.join(", ")} FROM videos WHERE id = ?`,
+    ).run(id, userId, name, now, now, sourceId);
+    const versionCols = columnsOf("script_analyses", ["id", "video_id"]);
+    const live = (db.prepare(`SELECT script_version_id FROM videos WHERE id = ?`).get(sourceId) as { script_version_id: string | null }).script_version_id;
+    const versions = db.prepare(`SELECT id FROM script_analyses WHERE video_id = ? ORDER BY created_at`).all(sourceId) as { id: string }[];
+    let liveCopy: string | null = null;
+    for (const v of versions) {
+      const copy = randomUUID();
+      db.prepare(
+        `INSERT INTO script_analyses (id, video_id, ${versionCols.join(", ")}) SELECT ?, ?, ${versionCols.join(", ")} FROM script_analyses WHERE id = ?`,
+      ).run(copy, id, v.id);
+      if (v.id === live) liveCopy = copy;
+    }
+    db.prepare(`UPDATE videos SET script_version_id = ? WHERE id = ?`).run(liveCopy, id);
+    const voiceCols = columnsOf("voiceover_lines", ["video_id"]);
+    db.prepare(
+      `INSERT INTO voiceover_lines (video_id, ${voiceCols.join(", ")}) SELECT ?, ${voiceCols.join(", ")} FROM voiceover_lines WHERE video_id = ?`,
+    ).run(id, sourceId);
+  })();
+  return id;
 }
 
 export function softDeleteVideo(

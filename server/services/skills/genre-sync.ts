@@ -44,6 +44,7 @@ const GENRE_NAMES: Record<VideoGenre, string> = {
   storytelling: "Kể chuyện",
   documentary: "Phim tài liệu",
   ad: "Quảng cáo",
+  sales: "Bán hàng",
   vlog: "Vlog",
 };
 
@@ -59,7 +60,7 @@ export function syncGenreFolder(caller: Caller, folderName: string, files: Genre
   if (!skillMd) throw new Error(`${folderName}: thiếu SKILL.md.`);
   const { meta } = parseSkillMd(skillMd);
   const genre = meta["sunbee-genre"];
-  if (!isVideoGenre(genre)) throw new Error(`${folderName}: SKILL.md thiếu "sunbee-genre" hợp lệ (comedy, storytelling, documentary, ad, vlog).`);
+  if (!isVideoGenre(genre)) throw new Error(`${folderName}: SKILL.md thiếu "sunbee-genre" hợp lệ (comedy, drama, storytelling, documentary, ad, sales, vlog).`);
   const formatValue = meta["sunbee-format"] ?? "any";
   if (formatValue !== "any" && !isVideoFormat(formatValue)) throw new Error(`${folderName}: "sunbee-format" phải là any, image, code hoặc clip.`);
   const format = formatValue === "any" ? null : (formatValue as VideoFormat);

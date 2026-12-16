@@ -17,6 +17,7 @@ import {
   voicePlanKey,
   type SceneVoice,
 } from "../../../shared/voice-delivery.js";
+import { spelledOut, unmarked } from "../../../shared/voice-tones.js";
 import { firstAvailableProvider, runTask, taskContextFor } from "../../services/ai/task.js";
 import { getDb } from "../../services/db/client.js";
 import { logger } from "../../services/logger.js";
@@ -102,8 +103,11 @@ export function finishVoice(
  */
 export const narrationHash = (text: string, voice?: SceneVoice) => {
   const plan = voicePlanKey(voice);
+  // Words the engine is now given differently (marks left out, shorthand said in full) are read again; other takes stay.
+  const written = text.trim();
+  const words = `${written}${unmarked(written) === written ? "" : "|unmarked"}${spelledOut(written) === written ? "" : "|spelled"}`;
   return createHash("sha256")
-    .update(plan ? `${text.trim()}|plan:${plan}` : text.trim())
+    .update(plan ? `${words}|plan:${plan}` : words)
     .digest("hex")
     .slice(0, 32);
 };

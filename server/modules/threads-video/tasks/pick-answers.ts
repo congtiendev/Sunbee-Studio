@@ -6,6 +6,7 @@ import {
   promptOf,
   providerFor,
 } from "../../../services/ai/task.js";
+import { skillBlock } from "../../script/edit-skill-rules.js";
 
 /** One comment as the AI reads it: its code, who wrote it, its words, its hearts, whether it shows a picture. */
 export interface PickAnswersComment {
@@ -124,7 +125,8 @@ export const pickAnswersTask = defineTask<PickAnswersInput, PickAnswersResult>({
               `Chuỗi ${i + 1} — mở: ${line(t.head)}\n` +
               t.answers.map((a) => `  ↳ ${line(a)}`).join("\n"),
           )
-          .join("\n\n"),
+          .join("\n\n") +
+        skillBlock("threads"),
       // Only codes of the thread's own answers, at most three: a wrong answer is sent back with the reasons.
       check: {
         kind: "threadsVideo.pickAnswers",

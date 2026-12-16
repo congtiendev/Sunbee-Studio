@@ -19,14 +19,18 @@ import type { VideoFormat } from "../../../shared/video-format.js";
  *    - `music` — where background music is needed and which track: the house rules and `sound.md` (the layers, levels, profiles);
  *    - `ambience` — the sound of the place under a scene: the house rules and `sound.md` (how a place is heard, the layers);
  *    - `voice` — how a line is read aloud (mood, pace, laugh/sigh/throat-clear cues): the house rules and §13;
+ *  - `pictures` (the check of the made pictures): image-assets §3, §7, §8 — how a picture must have been drawn;
+ *  - `threads` (the Threads → Video module's choices): threads-video-editing §1–3;
+ * `skill-coverage.test.ts` fails when an AI task reads no rules without a stated reason, or a rule section reaches no step.
  *  - from `shot-design` (breaking a scene into shots):
  *    - `breakdown` — the scene breakdown (`script.analyze`): what the viewer must see, actions written as beginning –
  *                    middle – end, what to note so the shots can be planned;
  *    - `shots`     — shot planning (`script.planShots`): shot size from what the viewer must see, the angle as where the
  *                    viewer stands, the three beats of an action, the odd angle, pacing, how each becomes pictures;
+ *    - `faces`     — shot planning too: how expressions are chosen, drawn and changed (shot-design §12);
  *    - `prompt`    — an image prompt (`asset.imagePrompt`): how each shot size and angle is written into the picture;
  *    - `thumbnail` — the scene thumbnail of a shot (`asset.imagePrompt` in thumbnail mode): image-assets §8 + shot-design §9;
- *    - `reuse`     — the table of pictures to share (`script.planReuse`): the angles a place is seen from, what is its own
+ *    - `reuse`     — the table of pictures to share (`script.planReuse`, with image-assets §5): the angles a place is seen from, what is its own
  *                    picture (the odd angle, the foreground frame), and the cost of pictures;
  *  - from the code video's own skill (`code-video`), code videos only ({@link CODE_ONLY_KINDS}):
  *    - `storyboard` — a scene's shots before its world is painted (`codeVideo.storyboard`): code-video §1 (cinecode's
@@ -56,13 +60,16 @@ export type RulesKind =
   | "voice"
   | "breakdown"
   | "shots"
+  | "faces"
   | "prompt"
   | "reuse"
   | "thumbnail"
   | "storyboard"
   | "world"
   | "film"
-  | "filmReview";
+  | "filmReview"
+  | "pictures"
+  | "threads";
 
 /** Where the skills are (`SUNBEE_SKILLS_DIR`: another copy — a regression reads the skills frozen with its snapshot). */
 export const SKILLS_DIR = () => process.env.SUNBEE_SKILLS_DIR || resolve(process.cwd(), ".claude", "skills");
@@ -75,6 +82,7 @@ const AUDIO = "audio-mix";
 export const FORMAT = "@format";
 const SHOTS = "shot-design";
 const ASSETS = "image-assets";
+const THREADS = "threads-video-editing";
 
 /** Each video format's own editing skill: its numbers (§2) override video-craft's, plus what only that format does. */
 export const FORMAT_SKILL: Record<VideoFormat, string | null> = { image: EDITING, code: "code-video", clip: null };
@@ -131,8 +139,17 @@ export const WANTED: Wanted = {
   ],
   breakdown: [{ skill: SHOTS, file: "rules.md", heading: sections(0, 1, 2, 3, 4, 5, 6, 7, 11) }],
   shots: [{ skill: SHOTS, file: "rules.md", heading: sections(0, 1, 2, 3, 4, 5, 6, 8, 10, 11) }],
-  prompt: [{ skill: SHOTS, file: "rules.md", heading: sections(9) }],
-  reuse: [{ skill: SHOTS, file: "rules.md", heading: sections(3, 5, 8) }],
+  faces: [{ skill: SHOTS, file: "rules.md", heading: sections(12) }],
+  prompt: [
+    { skill: SHOTS, file: "rules.md", heading: sections(9) },
+    { skill: ASSETS, file: "rules.md", heading: sections(7) },
+  ],
+  reuse: [
+    { skill: SHOTS, file: "rules.md", heading: sections(3, 5, 8) },
+    { skill: ASSETS, file: "rules.md", heading: sections(5) },
+  ],
+  pictures: [{ skill: ASSETS, file: "rules.md", heading: sections(3, 7, 8) }],
+  threads: [{ skill: THREADS, file: "rules.md", heading: sections(1, 2, 3) }],
   thumbnail: [
     { skill: ASSETS, file: "rules.md", heading: sections(8) },
     { skill: SHOTS, file: "rules.md", heading: sections(9) },
@@ -213,8 +230,11 @@ const LEGACY_WANTED: Wanted = {
   world: [],
   film: [],
   filmReview: [],
+  pictures: [],
+  threads: [],
   breakdown: [{ skill: SHOTS, file: "SKILL.md", heading: /^## (?:[0-7]\.|11\.)/ }],
   shots: [{ skill: SHOTS, file: "SKILL.md", heading: /^## (?:[0-6]\.|8\.|10\.|11\.)/ }],
+  faces: [],
   prompt: [{ skill: SHOTS, file: "SKILL.md", heading: /^## 9\./ }],
   reuse: [{ skill: SHOTS, file: "SKILL.md", heading: /^## (?:3\.|5\.|8\.)/ }],
   // The scene thumbnail of a shot (one whole picture of it, drawn before its separate pictures): what it shows and how
@@ -332,11 +352,17 @@ export function editSkillRules(kind: RulesKind = "plan"): string | null {
   return rulesFor(kind, "image");
 }
 
+/** A step's rules as a block for the request's text ("" when the skills aren't there). */
+export function skillBlock(kind: RulesKind, lead = "LUẬT CỦA SKILL (đọc kỹ rồi áp dụng; khi lệch với hướng dẫn trên thì luật skill thắng):"): string {
+  const rules = editSkillRules(kind);
+  return rules ? `\n\n${lead}\n${rules}` : "";
+}
+
 /**
  * The steps that exist only for image videos (ChatGPT stills laid by the image builder): another format has its own
  * (a code video plans and reviews its film with `film` / `filmReview`).
  */
-export const IMAGE_ONLY_KINDS: ReadonlySet<RulesKind> = new Set<RulesKind>(["plan", "review", "layout", "prompt", "reuse", "thumbnail"]);
+export const IMAGE_ONLY_KINDS: ReadonlySet<RulesKind> = new Set<RulesKind>(["plan", "review", "layout", "prompt", "reuse", "thumbnail", "faces", "pictures"]);
 
 /** The steps that exist only for code videos (a place painted in code). */
 export const CODE_ONLY_KINDS: ReadonlySet<RulesKind> = new Set<RulesKind>(["storyboard", "world", "film", "filmReview"]);

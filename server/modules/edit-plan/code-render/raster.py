@@ -7,6 +7,7 @@ goes, how large, how dim and which words are all in the line. (Python + OpenCV +
 usage: raster.py <width> <height>
 """
 import json
+import math
 import sys
 from collections import OrderedDict
 
@@ -55,44 +56,51 @@ def blend(roi: np.ndarray, rgb: np.ndarray, alpha: np.ndarray, opacity: float) -
 
 
 def put(canvas: np.ndarray, layer: dict) -> None:
+    """One picture on the canvas at its exact place and size, in fractions of a pixel: rounded to whole pixels, the size
+    and the corner of a slow zoom step at different frames and the picture trembles (each layer at its own beat)."""
     bgr, alpha = load(layer["p"])
     sh, sw = bgr.shape[:2]
     fit = layer["fit"]
     base = max(W / sw, H / sh) if fit == "cover" else min(W / sw, H / sh) if fit == "contain" else 1.0
     k = base * layer["scale"]
-    w, h = max(2, round(sw * k)), max(2, round(sh * k))
-    mode = cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR
-    img = cv2.resize(bgr, (w, h), interpolation=mode)
-    a = cv2.resize(alpha, (w, h), interpolation=mode) if alpha is not None else None
-    if layer["fh"]:
-        img = cv2.flip(img, 1)
-        a = cv2.flip(a, 1) if a is not None else None
-    if layer["rot"]:
-        full = a if a is not None else np.full((h, w), 255, np.uint8)
-        m = cv2.getRotationMatrix2D((w / 2, h / 2), -layer["rot"], 1.0)
-        c, s = abs(m[0, 0]), abs(m[0, 1])
-        nw, nh = int(h * s + w * c), int(h * c + w * s)
-        m[0, 2] += nw / 2 - w / 2
-        m[1, 2] += nh / 2 - h / 2
-        img = cv2.warpAffine(img, m, (nw, nh), flags=cv2.INTER_LINEAR)
-        a = cv2.warpAffine(full, m, (nw, nh), flags=cv2.INTER_LINEAR)
-        h, w = img.shape[:2]
-    x0 = round((layer["x"] + 1) / 2 * W - w / 2)
-    y0 = round((layer["y"] + 1) / 2 * H - h / 2)
-    cx0, cy0, cx1, cy1 = max(0, x0), max(0, y0), min(W, x0 + w), min(H, y0 + h)
+    dw, dh = max(2.0, sw * k), max(2.0, sh * k)
+    if k < 1:  # Shrunk by area first (a warp alone would skip pixels); the warp then does the last fraction.
+        size = (max(2, math.ceil(dw)), max(2, math.ceil(dh)))
+        bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
+        alpha = cv2.resize(alpha, size, interpolation=cv2.INTER_AREA) if alpha is not None else None
+    ih, iw = bgr.shape[:2]
+    # Source pixel → canvas pixel: centred on the layer's place, scaled, mirrored, turned.
+    turn = math.radians(layer["rot"])
+    cos, sin = math.cos(turn), math.sin(turn)
+    ax, ay = (-dw if layer["fh"] else dw) / iw, dh / ih
+    m = np.array([[cos * ax, -sin * ay, 0.0], [sin * ax, cos * ay, 0.0]])
+    centre = np.array([(layer["x"] + 1) / 2 * W, (layer["y"] + 1) / 2 * H])
+    m[:, 2] = centre - m[:, :2] @ np.array([iw / 2, ih / 2])
+    corners = m[:, :2] @ np.array([[0, iw, 0, iw], [0, 0, ih, ih]]) + m[:, 2:]
+    left, top = corners.min(axis=1)
+    right, bottom = corners.max(axis=1)
+    cx0, cy0 = max(0, math.floor(left + 1e-6)), max(0, math.floor(top + 1e-6))
+    cx1, cy1 = min(W, math.ceil(right - 1e-6)), min(H, math.ceil(bottom - 1e-6))
     if cx1 <= cx0 or cy1 <= cy0:
         return
-    sx, sy = cx0 - x0, cy0 - y0
-    part = img[sy : sy + (cy1 - cy0), sx : sx + (cx1 - cx0)]
+    # The same map between pixel centres, from the corner of the visible patch.
+    m[:, 2] += m[:, :2] @ np.array([0.5, 0.5]) - 0.5 - np.array([cx0, cy0])
+    out = (cx1 - cx0, cy1 - cy0)
+    part = cv2.warpAffine(bgr, m, out, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    # An upright picture reaching past every side of its patch covers it whole: no coverage plane to work out.
+    covers = not layer["rot"] and left <= cx0 + 1e-3 and top <= cy0 + 1e-3 and right >= cx1 - 1e-3 and bottom >= cy1 - 1e-3
+    plane = None
+    if alpha is not None or not covers:
+        source = alpha if alpha is not None else np.full((ih, iw), 255, np.uint8)
+        plane = cv2.warpAffine(source, m, out, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
     roi = canvas[cy0:cy1, cx0:cx1]
     dim = layer["dim"]
     if dim:
         part = np.clip(part.astype(np.float32) * max(0.0, 1.0 + dim), 0, 255).astype(np.uint8)
-    if a is None and layer["op"] >= 0.999:
+    if plane is None and layer["op"] >= 0.999:
         roi[:] = part
         return
-    plane = a[sy : sy + (cy1 - cy0), sx : sx + (cx1 - cx0)] if a is not None else np.full(part.shape[:2], 255, np.uint8)
-    blend(roi, part, plane, layer["op"])
+    blend(roi, part, plane if plane is not None else np.full(part.shape[:2], 255, np.uint8), layer["op"])
 
 
 def font(size: int, file) -> ImageFont.FreeTypeFont:

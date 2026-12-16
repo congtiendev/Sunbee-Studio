@@ -131,6 +131,8 @@ export const MIX_MAKEUP_MARGIN_DB = 0.3;
 
 /** A moment a sound could go with, and what it would mean (null: only if the AI finds one). */
 export interface SoundEvent {
+  /** A device still ringing from an earlier shot: its meaning's own sound (never the AI's choice), until `untilMs`. */
+  rings?: { untilMs: number };
   atMs: number;
   /** "planned": a sound the scene step's edit plan asked for (`planned` says what). */
   kind: "appear" | "punchline" | "chapter" | "hero" | "planned";

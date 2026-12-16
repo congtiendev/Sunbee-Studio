@@ -1603,6 +1603,58 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    id: 86,
+    name: "video_subtitles_off",
+    up: (db) => {
+      // A video whose exports and preview leave the narration's subtitles out (step 3's switch).
+      db.exec(`ALTER TABLE videos ADD COLUMN subtitles_off INTEGER NOT NULL DEFAULT 0;`);
+    },
+  },
+  {
+    id: 87,
+    name: "video_product_images",
+    up: (db) => {
+      // A sales video's product photos (step 2): added before the step can make anything, laid into the picture where the product shows.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS video_product_images (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+          file_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_video_product_images_video ON video_product_images(video_id);
+      `);
+    },
+  },
+  {
+    id: 88,
+    name: "video_product_photo_plans",
+    up: (db) => {
+      // Which photo fills which place the scenes ask for, the photo as added when its background was taken out, and the
+      // places themselves (what the AI read from the analyzed script).
+      db.exec(`
+        ALTER TABLE video_product_images ADD COLUMN slot INTEGER;
+        ALTER TABLE video_product_images ADD COLUMN original_file_id TEXT;
+        CREATE TABLE IF NOT EXISTS video_product_photo_plans (
+          video_id TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE,
+          version_id TEXT NOT NULL,
+          plan_json TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    id: 89,
+    name: "video_product_image_reference",
+    up: (db) => {
+      // A reference photo: the user's own photo of the product (any background, a hand holding it is fine) that is attached to
+      // the ChatGPT prompts so the clean cutouts keep the same product. It fills no place of the plan and is never laid in a shot.
+      db.exec(`ALTER TABLE video_product_images ADD COLUMN reference INTEGER NOT NULL DEFAULT 0;`);
+    },
+  },
 ];
 
 export function runNumberedMigrations(db: Database.Database): void {

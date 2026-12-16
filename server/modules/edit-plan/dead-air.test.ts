@@ -15,3 +15,7 @@ void test("holes shorter than the threshold and overlapping clips are fine", () 
   assert.deepEqual(deadAir(audio, 7000), []);
   assert.deepEqual(deadAir([], 3000), [{ startMs: 0, endMs: 3000 }]);
 });
+
+void test("the opening's morning sound before the voice is not a hole", () => {
+  assert.deepEqual(deadAir([clip("amb-1-open", 0, 3000), clip("vo-1", 2100, 2000)], 4100), []);
+});

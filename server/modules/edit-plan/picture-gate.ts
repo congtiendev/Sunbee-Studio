@@ -18,6 +18,8 @@ export function hasAllPictures(
     (asset) =>
       !(asset.type === "image" || asset.type === "graphic") ||
       !needsImage(asset) ||
+      // An ambient sprite brings a background to life; without it the background still stands.
+      Boolean(asset.ambientOf) ||
       picked.has(asset.id),
   );
 }

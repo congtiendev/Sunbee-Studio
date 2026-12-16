@@ -1,7 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
 import type { AudioClip, MusicCue, Timeline } from "@shared/timeline";
-import { cueKey, type Staged } from "./edit-staging";
+import { cueKey, spokenLines, type Staged } from "./edit-staging";
 import { audioContext, loadUrlBuffer, mediaUrl } from "./editor-audio";
 
 /** One sound the player schedules: a file (or a stretch of it) at a time on the video, at a level. */
@@ -15,12 +15,24 @@ export interface PlannedSound {
   fadeInMs?: number;
   fadeOutMs?: number;
   speed?: number;
+  /** The file starts again when it ends (an ambience longer than its recording). */
+  loop?: boolean;
   /** Level over the clip (relative to its start), times `gain`. */
   keyframes?: { atMs: number; volume: number }[];
 }
 
 /** Ambience lies on the music role; the builder names its clips apart. */
 export const isAmbience = (clip: AudioClip) => clip.id.startsWith("amb-") || clip.id.startsWith("bed-");
+
+/**
+ * The music's level as built, a share of its file's own level (the built bed sits well under the voice, about 16 %).
+ * The music sliders show this share times what was staged, so 100 % is the file as "Nghe thử" plays it, and a level
+ * saved earlier shows as it is instead of starting again at 100 %.
+ */
+export function musicBase(timeline: Timeline): number {
+  const volumes = timeline.audio.filter((c) => c.role === "music" && !isAmbience(c) && c.volume > 0).map((c) => c.volume);
+  return volumes.length ? Math.min(...volumes) : 1;
+}
 
 /** The stretch of situational music a moment falls in. */
 export const cueAt = (cues: MusicCue[], ms: number) => cues.find((c) => ms >= c.startMs && ms < c.endMs);
@@ -32,7 +44,7 @@ export const cueAt = (cues: MusicCue[], ms: number) => cues.find((c) => ms >= c.
  */
 export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): PlannedSound[] {
   const media = new Map(timeline.media.map((m) => [m.id, m.path]));
-  const lines = timeline.subtitles;
+  const lines = spokenLines(timeline);
   const stretches = timeline.musicCues ?? [];
   const stretchEdit = (cue: MusicCue) => {
     const anchor = anchorAt(lines, cue.startMs);
@@ -44,11 +56,13 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
     if (!path) continue;
     let gain = clip.volume;
     let startMs = clip.startMs;
+    let durationMs = clip.durationMs;
     if (clip.role === "sfx") {
       const edit = staged.sfx[clip.id];
       if (edit?.remove) continue;
       gain = edit?.volume ?? gain;
       startMs += edit?.shiftMs ?? 0;
+      durationMs = edit?.durationMs ?? durationMs;
     } else if (clip.role === "music" && !isAmbience(clip)) {
       if (stretches.length) {
         const cue = cueAt(stretches, clip.startMs);
@@ -63,8 +77,9 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
     out.push({
       url: mediaUrl(videoId, path),
       startMs,
-      durationMs: clip.durationMs,
+      durationMs,
       sourceStartMs: clip.sourceStartMs,
+      ...(clip.loop ? { loop: true } : {}),
       gain,
       ...(clip.fadeInMs ? { fadeInMs: clip.fadeInMs } : {}),
       ...(clip.fadeOutMs ? { fadeOutMs: clip.fadeOutMs } : {}),
@@ -89,7 +104,9 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
   }
   for (const add of staged.adds) {
     const at = timeOfAnchor(lines, { cueId: add.cueId, offsetMs: add.offsetMs });
-    if (at !== null) out.push({ url: library(add.systemId), startMs: at, durationMs: Infinity, sourceStartMs: 0, gain: add.volume });
+    if (at === null) continue;
+    if (add.ambience) out.push({ url: library(add.systemId), startMs: at, durationMs: add.durationMs ?? 10_000, sourceStartMs: 0, gain: add.volume, loop: true, fadeInMs: 400, fadeOutMs: 400 });
+    else out.push({ url: library(add.systemId), startMs: at, durationMs: Infinity, sourceStartMs: 0, gain: add.volume });
   }
   return out;
 }
@@ -200,7 +217,7 @@ export class TimelinePlayer {
       into += (ctx.currentTime - when) * 1000;
       when = ctx.currentTime;
     }
-    const fileMs = (buffer.duration * 1000 - s.sourceStartMs) / speed;
+    const fileMs = s.loop && Number.isFinite(s.durationMs) ? Infinity : (buffer.duration * 1000 - s.sourceStartMs) / speed;
     const lengthMs = Math.min(Number.isFinite(s.durationMs) ? s.durationMs : fileMs, fileMs);
     const left = lengthMs - into;
     if (left <= 20) return;
@@ -233,7 +250,9 @@ export class TimelinePlayer {
     level.gain.setValueAtTime(s.gain * levelAt(into), when);
     for (const k of points) if (k.atMs > into && k.atMs < into + left) level.gain.linearRampToValueAtTime(s.gain * k.volume, when + (k.atMs - into) / 1000);
     source.connect(fade).connect(level).connect(this.master!);
-    source.start(when, (s.sourceStartMs + into * speed) / 1000, (left * speed) / 1000);
+    const offset = (s.sourceStartMs + into * speed) / 1000;
+    source.loop = s.loop === true;
+    source.start(when, source.loop ? offset % buffer.duration : offset, (left * speed) / 1000);
     this.nodes.push(source);
   }
 }

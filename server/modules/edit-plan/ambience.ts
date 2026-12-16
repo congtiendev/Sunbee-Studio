@@ -1,6 +1,7 @@
 import type { VideoFormat } from "../../../shared/video-format.js";
 import { rulesFor } from "../script/edit-skill-rules.js";
 import { reviewAmbiencePicks } from "./ambience-picks-review.js";
+import { fitsSituation, neededFor, pickForSituation } from "./ambience-situation.js";
 import type { AudioClip } from "../../../shared/timeline.js";
 import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
 import { logger } from "../../services/logger.js";
@@ -13,7 +14,8 @@ import { pickAmbienceTask } from "./tasks/pick-ambience.js";
  * The ambience layer: the sound of the PLACE a scene happens in (a city at night, an office, rain), very
  * quiet under the whole scene. Nobody notices it — but switch it off and the video loses its feel; it's
  * the layer beginners leave out. Chosen per scene by AI from where the scene is ("nơi này nghe như thế
- * nào"); a scene with no clear place, or no matching recording in the library, gets none.
+ * nào"); a scene with no clear place, or no matching recording in the library, gets none. Which recording belongs to
+ * which situation is `ambience-situation.ts`: it checks the AI's pick, and chooses by itself for a code film.
  */
 
 type Caller = { id: string; role: string };
@@ -30,6 +32,9 @@ const NOT_PLACE = /horror|suspen|tension|glitch|music|song|beat/i;
 /** Ramps at a segment's edges, and the cross-fade between passes of a short recording. */
 const EDGE_FADE_MS = 1500;
 const LOOP_CROSSFADE_MS = 1500;
+/** The opening's own taste of the place: this long, this much above the bed. */
+const OPENING_MS = 3000;
+const OPENING_LIFT_DB = 9;
 /** Boost / cut at most this much to reach the target. */
 const MAX_BOOST_DB = 12;
 const MAX_CUT_DB = 45;
@@ -53,6 +58,8 @@ export interface AmbienceSegment {
   lufs: number | null;
   startMs: number;
   endMs: number;
+  /** The first scene of the stretch. */
+  scene: number;
 }
 
 /** The library's place recordings. */
@@ -113,21 +120,51 @@ export async function ambienceFor(caller: Caller, scenes: AmbienceScene[], forma
   if (reviewed.changes.length > 0) logger.info("ambience picks reviewed", { changes: reviewed.changes });
   const chosen = reviewed.chosen;
   const byId = new Map(options.map((s) => [s.id, s]));
-  const lufsOf = new Map<string, number | null>();
-  const segments: AmbienceSegment[] = [];
+  const heard = new Map<number, (typeof options)[number]>();
   const stoodIn: number[] = [];
+  /** Scenes whose pick does not belong to their situation (birds over a café): swapped for one that does, or left bare. */
+  const misfit = new Set<number>();
   /** The scenes whose place has a sound the library lacks (the AI named the recording it wanted). */
   const lacking = new Set(input.filter((scene) => (cache[keyOf(scene)] ?? "").includes("\u0000")).map((scene) => scene.index));
-  for (const scene of [...scenes].sort((a, b) => a.startMs - b.startMs)) {
+  for (const scene of scenes) {
     let sound = byId.get(chosen.get(scene.index) ?? "none");
-    // RULE (12/12/2026, V1: the library had no "daytime living room", every scene got none): an indoor scene whose
-    // place sound the library lacks gets the plain room tone as its temporary bed (audio-mix §10: never a look-alike
-    // recording — only room tone), and the recording it lacks is still asked for. Abstract scenes stay without.
-    if (!sound && lacking.has(scene.index)) {
-      sound = standInFor(scene.setting, options);
-      if (!sound) continue;
-      stoodIn.push(scene.index);
+    if (sound && !fitsSituation(sound, scene.setting)) {
+      misfit.add(scene.index);
+      sound = pickForSituation(scene.setting, options, scene.startMs === 0);
+    } else if (!sound && lacking.has(scene.index)) {
+      // RULE (12/12/2026, V1: the library had no "daytime living room", every scene got none): a place the library lacks
+      // gets the bed its situation allows meanwhile (indoors the room tone of the hour), and the recording is still asked for.
+      sound = pickForSituation(scene.setting, options, scene.startMs === 0);
+      if (sound) stoodIn.push(scene.index);
     }
+    if (sound) heard.set(scene.index, sound);
+  }
+  const kept = await stretches(scenes, (index) => heard.get(index));
+  const names = [...new Set(kept.map((s) => s.name))];
+  // What the library lacks, per place: told to the person (they add it by hand), never a silent none.
+  const wantedBy = new Map<string, number[]>();
+  for (const scene of scenes) {
+    const asked = (cache[keyOf(input.find((s) => s.index === scene.index)!)] ?? "").split("\u0000")[1]?.trim();
+    const need = asked || (misfit.has(scene.index) ? neededFor(scene.setting) : undefined);
+    const fromPick = byId.get(chosen.get(scene.index) ?? "none");
+    if (need && (!fromPick || misfit.has(scene.index))) wantedBy.set(need, [...(wantedBy.get(need) ?? []), scene.index]);
+  }
+  return {
+    segments: kept,
+    missing: false,
+    wanted: [...wantedBy].map(([need, sceneList]) => ({ need, scenes: sceneList })),
+    note: kept.length
+      ? `Âm nền nơi chốn: ${kept.length} đoạn (${names.join(", ")}), rất nhỏ dưới giọng.${stoodIn.length ? ` Cảnh ${stoodIn.join(", ")} chưa có bản khớp: tạm dùng bản hợp tình huống cho khỏi hở im lặng.` : ""}${misfit.size ? ` Cảnh ${[...misfit].join(", ")}: bản AI chọn không hợp nơi và giờ của cảnh, đã bỏ.` : ""}${reviewed.changes.length ? ` Xem lại theo skill: chỉnh ${reviewed.changes.length} cảnh để một nơi giữ một bản (${[...new Set(reviewed.changes.map((c) => c.why))].join("; ")}).` : ""}`
+      : "Âm nền: không cảnh nào có nơi chốn khớp bản âm nền trong thư viện.",
+  };
+}
+
+/** Consecutive scenes hearing the same recording are one stretch; a stretch too short to be heard is left out. */
+async function stretches(scenes: AmbienceScene[], soundOf: (index: number) => ReturnType<typeof candidates>[number] | undefined): Promise<AmbienceSegment[]> {
+  const segments: AmbienceSegment[] = [];
+  const lufsOf = new Map<string, number | null>();
+  for (const scene of [...scenes].sort((a, b) => a.startMs - b.startMs)) {
+    const sound = soundOf(scene.index);
     if (!sound) continue;
     const last = segments.at(-1);
     // The same place going on: one stretch, no fade between scenes.
@@ -147,36 +184,32 @@ export async function ambienceFor(caller: Caller, scenes: AmbienceScene[], forma
       lufs: lufsOf.get(sound.id) ?? null,
       startMs: scene.startMs,
       endMs: scene.startMs + scene.durationMs,
+      scene: scene.index,
     });
   }
-  const kept = segments.filter((s) => s.endMs - s.startMs >= MIN_SEGMENT_MS);
-  const names = [...new Set(kept.map((s) => s.name))];
-  // What the library lacks, per place: told to the person (they add it by hand), never a silent none.
-  const wantedBy = new Map<string, number[]>();
-  for (const scene of input) {
-    const need = (cache[keyOf(scene)] ?? "").split("\u0000")[1]?.trim();
-    if (need && !byId.get(chosen.get(scene.index) ?? "none")) wantedBy.set(need, [...(wantedBy.get(need) ?? []), scene.index]);
-  }
-  return {
-    segments: kept,
-    missing: false,
-    wanted: [...wantedBy].map(([need, sceneList]) => ({ need, scenes: sceneList })),
-    note: kept.length
-      ? `Âm nền nơi chốn: ${kept.length} đoạn (${names.join(", ")}), rất nhỏ dưới giọng.${stoodIn.length ? ` Cảnh ${stoodIn.join(", ")} chưa có bản khớp: tạm dùng room tone gần nhất cho khỏi hở im lặng.` : ""}${reviewed.changes.length ? ` Xem lại theo skill: chỉnh ${reviewed.changes.length} cảnh để một nơi giữ một bản (${[...new Set(reviewed.changes.map((c) => c.why))].join("; ")}).` : ""}`
-      : "Âm nền: không cảnh nào có nơi chốn khớp bản âm nền trong thư viện.",
-  };
+  return segments.filter((s) => s.endMs - s.startMs >= MIN_SEGMENT_MS);
 }
 
-/** Words of a place outdoors, of night, of the day. */
-const OUTDOOR = /ngoài trời|ngoài sân|sân |vườn|công viên|vỉa hè|ngoài phố|đường phố|con đường|ngõ|chợ|làng|bãi biển|bờ sông|cánh đồng/i;
-const NIGHT = /ban đêm|đêm khuya|nửa đêm|khuya|buổi tối|tối muộn/i;
-
-/** The plain bed for an indoor place the library has no recording of: a room tone (the night one at night). Outdoors: none. */
-function standInFor<T extends { name: string }>(setting: string, options: T[]): T | undefined {
-  const indoors = !OUTDOOR.test(setting) || /trong nhà|trong phòng|phòng /i.test(setting);
-  if (!indoors) return undefined;
-  const tones = options.filter((s) => /room tone/i.test(s.name));
-  return (NIGHT.test(setting) ? tones.find((s) => /đêm|night/i.test(s.name)) : tones.find((s) => !/đêm|night/i.test(s.name))) ?? tones[0];
+/**
+ * The place sound of a video whose film is already drawn: chosen by each scene's situation alone (no AI call).
+ * `recordings` are all the library's place recordings, so a film's own beds can be told from its effects.
+ */
+export async function situationAmbience(scenes: AmbienceScene[]): Promise<{ segments: AmbienceSegment[]; wanted: { need: string; scenes: number[] }[]; recordings: string[] }> {
+  const options = candidates();
+  const heard = new Map(scenes.map((s) => [s.index, pickForSituation(s.setting, options, s.startMs === 0)]));
+  const wantedBy = new Map<string, number[]>();
+  for (const scene of scenes) {
+    const need = heard.get(scene.index) ? undefined : neededFor(scene.setting);
+    if (need) wantedBy.set(need, [...(wantedBy.get(need) ?? []), scene.index]);
+  }
+  return {
+    segments: await stretches(scenes, (index) => heard.get(index)),
+    wanted: [...wantedBy].map(([need, list]) => ({ need, scenes: list })),
+    recordings: options.flatMap((s) => {
+      const found = findSystemSound(s.id);
+      return found ? [systemSoundPath(found)] : [];
+    }),
+  };
 }
 
 /** A stretch's clips, levelled to `targetLufs` (a short recording loops with cross-fades), faded in and out. */
@@ -202,6 +235,22 @@ export function ambienceClips(segment: AmbienceSegment, mediaId: string, targetL
       fadeOutMs: Math.min(last ? EDGE_FADE_MS : LOOP_CROSSFADE_MS, Math.floor(length / 3)),
     });
     at = last ? totalMs : at + length - LOOP_CROSSFADE_MS;
+  }
+  // RULE (V2 s1, 14/12/2026, "mở đầu cảnh tĩnh nên có tiếng chim hoặc tiếng gà gáy"): the video opens on its place —
+  // a sound one can recognise (not a room tone) is heard plainly in the first seconds, then settles under the voice.
+  if (segment.startMs === 0 && !/room ?tone/i.test(segment.name)) {
+    const length = Math.min(OPENING_MS, totalMs);
+    clips.push({
+      id: `amb-${n}-open`,
+      mediaId,
+      role: "sfx",
+      startMs: 0,
+      durationMs: length,
+      sourceStartMs: 0,
+      volume: Math.round(volume * 10 ** (OPENING_LIFT_DB / 20) * 1000) / 1000,
+      fadeInMs: Math.min(100, length),
+      fadeOutMs: Math.floor(length / 2),
+    });
   }
   return clips;
 }

@@ -26,7 +26,7 @@ import { loadPlanSetup, type Caller } from "./plan-setup.js";
  * BUMP IT with every change to how a plan is laid out or timed (22/11/2026: V4 kept showing a plan saved before the
  * pace and layout rules changed, because nothing in the fingerprint knew the rules had).
  */
-export const BUILD_RULES_VERSION = 71;
+export const BUILD_RULES_VERSION = 81;
 
 const hash = (value: unknown) => createHash("sha1").update(JSON.stringify(value)).digest("hex").slice(0, 20);
 

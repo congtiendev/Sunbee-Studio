@@ -20,7 +20,7 @@ import {
   type TrackKey,
 } from "@shared/swarm-editor";
 import { swarmTextColor } from "@shared/swarm-motion";
-import { memo, useEffect, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { AudioIcon, EyeIcon, LockIcon, MagnetIcon, PlayIcon, SplitIcon, TextIcon, ZoomIcon } from "./icons";
 import { SwarmCursor } from "./swarm-cursor";
 
@@ -209,6 +209,8 @@ export interface EditorEditMode {
   /** The mix's level now (0–1), for the meters. */
   level: number;
   monitor: ReactNode;
+  /** A switch under the monitor, beside "Fit" (e.g. the subtitles on or off). */
+  monitorSwitch?: { label: string; title: string; on: boolean; onToggle: () => void };
   side: ReactNode;
   sideTabs: string[];
   /** The buttons at the top right (save, export, settings). */
@@ -239,6 +241,64 @@ export interface EditorEditMode {
   onZoom: (direction: 1 | -1) => void;
   /** The window's start, as a share of the video. */
   onScroll: (share: number) => void;
+  /** Clips moved (and lengthened) by hand on the timeline. */
+  drag?: ClipDrag;
+}
+
+export interface ClipDrag {
+  /** "move": the clip can be dragged along; "both": its right edge changes its length too. */
+  can: (clipId: string) => "move" | "both" | null;
+  /** `deltaSec`: display seconds from where the press began; `done` on release. */
+  onDrag: (clipId: string, mode: "move" | "resize", deltaSec: number, done: boolean) => void;
+}
+
+/** A press this near a clip's right edge (screen pixels) takes the edge. */
+const EDGE_GRAB_PX = 6;
+
+/** How far a press has to travel before it drags rather than picks. */
+const DRAG_FROM_PX = 3;
+
+const clipAtPointer = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>("[data-clip]") ?? null;
+
+/** What a press at `x` on a clip would do. */
+function grabOf(drag: ClipDrag, el: HTMLElement, x: number): "move" | "resize" | null {
+  const can = drag.can(el.dataset.clip ?? "");
+  if (!can) return null;
+  const box = el.getBoundingClientRect();
+  return can === "both" && box.right - x <= Math.min(EDGE_GRAB_PX, box.width / 3) ? "resize" : "move";
+}
+
+/** Follows a press on a clip until it is let go; `dragged` is told once it really moved (it was not a click). */
+function pressClip(e: PointerEvent<HTMLDivElement>, edit: EditorEditMode, dragged: () => void) {
+  const drag = edit.drag;
+  const el = clipAtPointer(e.target);
+  if (!drag || !el || e.button !== 0) return;
+  const mode = grabOf(drag, el, e.clientX);
+  if (!mode) return;
+  const id = el.dataset.clip!;
+  const startX = e.clientX;
+  // The stage is drawn at its own size and scaled: screen pixels back to the stage's.
+  const scale = el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+  let moving = false;
+  const seconds = (x: number) => (x - startX) / scale / pxPerSecond;
+  const move = (event: globalThis.PointerEvent) => {
+    if (!moving) {
+      if (Math.abs(event.clientX - startX) < DRAG_FROM_PX) return;
+      moving = true;
+      dragged();
+      edit.onSelect(id);
+    }
+    drag.onDrag(id, mode, seconds(event.clientX), false);
+  };
+  const end = (event: globalThis.PointerEvent) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    if (moving) drag.onDrag(id, mode, seconds(event.clientX), true);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 
 /** How a clip shows an edit not saved yet. */
@@ -339,6 +399,7 @@ export function EditorStage({
   /** After the build: the real video, to play and edit. */
   edit?: EditorEditMode;
 }) {
+  const wasDragged = useRef(false);
   const tc = (sec: number) => timecode(sec, plan.timeScale, plan.timeOffset ?? 0);
   const sprites = binSprites(media);
   const sceneShown = previewSceneAt(plan, ms);
@@ -621,6 +682,26 @@ export function EditorStage({
       <div className="absolute flex items-center" style={{ left: L.program.x + 10, top: 360, width: L.program.w - 20, height: 16, fontSize: 10 }}>
         <span style={{ color: TC, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{tc(playhead)}</span>
         <span style={{ marginInlineStart: 14, color: TEXT }}>{labels.fit} ▾</span>
+        {edit?.monitorSwitch && (
+          <button
+            type="button"
+            onClick={edit.monitorSwitch.onToggle}
+            aria-pressed={edit.monitorSwitch.on}
+            title={edit.monitorSwitch.title}
+            className="cursor-pointer"
+            style={{
+              marginInlineStart: 14,
+              padding: "0 6px",
+              borderRadius: 3,
+              lineHeight: "14px",
+              background: edit.monitorSwitch.on ? BLUE : "#2C2C2C",
+              color: edit.monitorSwitch.on ? BRIGHT : TEXT,
+              textDecoration: edit.monitorSwitch.on ? "none" : "line-through",
+            }}
+          >
+            {edit.monitorSwitch.label}
+          </button>
+        )}
         <span className="ms-auto" style={{ color: TEXT }}>
           {labels.full} ▾
         </span>
@@ -815,12 +896,42 @@ export function EditorStage({
           </div>
         );
       })}
-      {/* A press on a clip picks it (after the build). */}
+      {/* A press on a clip picks it (after the build); some are dragged. */}
       <div
+        onPointerDown={
+          edit?.drag
+            ? (e) => {
+                wasDragged.current = false;
+                pressClip(e, edit, () => (wasDragged.current = true));
+              }
+            : undefined
+        }
+        onPointerOver={
+          edit?.drag
+            ? (e) => {
+                const el = clipAtPointer(e.target);
+                if (el && edit.drag!.can(el.dataset.clip ?? "")) el.style.cursor = "grab";
+              }
+            : undefined
+        }
+        onPointerMove={
+          edit?.drag
+            ? (e) => {
+                const el = clipAtPointer(e.target);
+                const grab = el ? grabOf(edit.drag!, el, e.clientX) : null;
+                if (el && grab) el.style.cursor = grab === "resize" ? "ew-resize" : "grab";
+              }
+            : undefined
+        }
         onClick={
           edit
             ? (e) => {
-                const el = (e.target as HTMLElement).closest("[data-clip]");
+                // The release that ends a drag is not a pick.
+                if (wasDragged.current) {
+                  wasDragged.current = false;
+                  return;
+                }
+                const el = clipAtPointer(e.target);
                 edit.onSelect(el?.getAttribute("data-clip") ?? null);
               }
             : undefined

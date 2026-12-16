@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import type { RequiredAsset } from "../../../shared/types.js";
 import {
   alignLines,
+  onVoiceCues,
+  phoneLeftRinging,
   balancedLines,
   changeTarget,
   lastFrameQuote,
@@ -49,6 +51,21 @@ void test("a line break in the narration ends a subtitle line", () => {
     "Tuần đầu tiên: hỗn loạn",
     "Tuần đầu chắc chắn là loạn nhất.",
   ]);
+});
+
+void test("a sentence closing its quote ends a subtitle line, a quote inside a sentence doesn't (14/12/2026)", () => {
+  assert.deepEqual(subtitleLines('"Lịch...lịch sử gì cơ??" WTF!!!!?'), ['"Lịch...lịch sử gì cơ??"', "WTF!!!!?"]);
+  assert.deepEqual(subtitleLines('Em hỏi "thật không?" rồi đi.'), ['Em hỏi "thật không?" rồi đi.']);
+});
+
+void test("a short shout is found when the voice says it (14/12/2026)", () => {
+  const clock = speechClock(['"Lịch...lịch sử gì cơ??"', "WTF!!!!?"], [
+    [0, 2000],
+    [2000, 2800],
+  ]);
+  assert.equal(clock("WTF!!!!?", 1900, 3000), 2000);
+  // A short plain word stays unmatched: it turns up all over a narration.
+  assert.equal(clock("gì", 0, 3000), null);
 });
 
 void test("re-broken titles never break inside a quote", () => {
@@ -118,4 +135,30 @@ void test("a character that only blinks and talks is flagged for a new picture",
   const still = { ...asset("Người dẫn đang nói, tay giơ lên"), layer: "cutout" } as RequiredAsset;
   assert.ok(stillCharacter(still, true, { paths: ["a.png"] }), "a single picture can't act");
   assert.equal(stillCharacter(still, false, { paths: ["a.png"] }), null, "not a person");
+});
+
+void test("a subtitle shows when its words are heard, and a silence parts its line (14/12/2026)", () => {
+  const cues = [
+    { from: 0, to: 3064, text: "Một buổi sáng nọ," },
+    { from: 3064, to: 6800, text: "với lấy điện thoại, thấy một thông báo:" },
+  ];
+  const pauses = [{ startMs: 2900, endMs: 3220 }, { startMs: 4060, endMs: 4280 }];
+  const shown = onVoiceCues(cues, pauses, [{ at: 3192, ms: 170 }, { at: 4244, ms: 1550 }]);
+  assert.deepEqual(
+    shown.map((c) => [c.line, c.part, c.text, c.from]),
+    [
+      [0, "", "Một buổi sáng nọ,", 0],
+      [1, "", "với lấy điện thoại,", 3192],
+      [1, "b", "thấy một thông báo:", 4244],
+    ],
+  );
+  assert.equal(shown[1]!.to, 4244);
+  // No clause mark to part it at: the line stays whole.
+  assert.equal(onVoiceCues([{ from: 0, to: 4000, text: "thấy một thông báo" }], [], [{ at: 2000, ms: 900 }]).length, 1);
+});
+
+void test("a buzzing phone is still heard while it lies there, not once it's held (14/12/2026)", () => {
+  assert.ok(phoneLeftRinging(["bàn tay ngái ngủ với về phía máy", "Điện thoại người dẫn nằm ngửa sát mặt gỗ"]));
+  assert.ok(!phoneLeftRinging(["Bàn tay phải của Người dẫn cầm Điện thoại người dẫn dựng đứng"]));
+  assert.ok(!phoneLeftRinging(["Người dẫn nhìn thẳng ống kính"]));
 });

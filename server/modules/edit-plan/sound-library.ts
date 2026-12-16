@@ -26,6 +26,15 @@ import {
  */
 export const SOUND_MEANINGS = {
   notify: { vi: "điện thoại nhận thông báo (ping mềm, ngắn)", comedy: false },
+  vibrate: {
+    vi: "điện thoại đang RUNG rè rè (trên mặt bàn, mặt tủ, trong túi) — khi lời/hình nói máy rung, không thay bằng ping",
+    comedy: false,
+  },
+  rustle: {
+    vi: "tay quờ, lục tìm, kéo chăn: vải/đồ vật sột soạt",
+    comedy: false,
+  },
+  rooster: { vi: "gà gáy — trời vừa sáng (chỉ cảnh sáng sớm)", comedy: false },
   tap: { vi: "chạm/mở màn hình, nút UI (click khô)", comedy: false },
   tick: {
     vi: "xác nhận trung tính, hiện thông tin, đánh dấu (tick nhỏ)",
@@ -123,6 +132,9 @@ const LONG_MEANINGS = new Set<SoundMeaning>([
 /** Which sounds mean what, read off their names (and, where a name misleads, how they sound). */
 const NAMED: [SoundMeaning, RegExp, ((f: SoundFeatures) => boolean)?][] = [
   ["notify", /^ping$|notif|message|\bting\b/i],
+  ["vibrate", /vibrat|điện thoại rung|rung rè/i],
+  ["rustle", /rustl|sột soạt/i],
+  ["rooster", /rooster|gà gáy sáng|cock ?crow/i, (f) => f.activeMs <= 4000],
   [
     "tap",
     /mouse click(?! double)|apple mouse|\bclick\b(?!.*transition)/i,
@@ -379,6 +391,9 @@ export function soundLibrary(): Promise<LibrarySound[]> {
  * a small icon with no meaning of its own gets a soft pop.
  */
 export const APPEAR_MEANING: [RegExp, SoundMeaning][] = [
+  [/điện thoại[^.,;]{0,12}rung|rung bần bật|rung rè/i, "vibrate"],
+  [/gà (?:trống )?gáy/i, "rooster"],
+  [/sột soạt|quờ quạng/i, "rustle"],
   [
     /thông báo|notification|tin nhắn mới|màn hình (?:điện thoại )?sáng/i,
     "notify",

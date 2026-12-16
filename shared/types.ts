@@ -1,6 +1,7 @@
 import type { EditRecipe } from "./edit-recipe.js";
 import type { SceneTime, VideoFormat, VideoGenre } from "./video-format.js";
 import type { SceneVoice, VoiceMood } from "./voice-delivery.js";
+import type { CharacterStyle, PuppetFace } from "./puppet.js";
 
 export interface NamedApiKey {
   id: string;
@@ -202,6 +203,8 @@ export interface Video {
   realItemPercent?: number;
   /** On: the AI's look at each build fixes what it finds on its own; off: the user confirms each fix first. */
   reviewAutoFix?: boolean;
+  /** Leave the narration's subtitles out of the preview and every export (on-screen words stay). */
+  subtitlesOff?: boolean;
   /** Step 3's "Bầy con trỏ": scenes where a flock of cursors flies over the picture at the start (absent: off). */
   swarmScenes?: number[];
   /** What the user picked in step 1 for this video's script (the AI vendor, model, effort, language); absent: the defaults. */
@@ -260,6 +263,8 @@ export interface VideoUpdateRequest {
   /** Integer 0–100. */
   realItemPercent?: number;
   reviewAutoFix?: boolean;
+  /** Leave the narration's subtitles out of the preview and every export (on-screen words stay). */
+  subtitlesOff?: boolean;
   /** Scene numbers; [] turns it off. */
   swarmScenes?: number[];
   scriptChoices?: ScriptChoices;
@@ -446,11 +451,39 @@ export interface RequiredAsset {
    */
   sourceLock?: "real" | "drawn";
   /**
+   * An ambient sprite (13/12/2026, the user: "bg tạo ra các thành phần trong đó vẫn đứng đơ"): the id of the background
+   * this looping sprite brings to life — one thing of it that moves in life (a ceiling fan, a curtain, leaves, ripples on
+   * a river, smoke), drawn alone and laid exactly over its own spot on that background, under every other layer, looped.
+   * Its `box` is only the planner's guess (often made before the background is drawn): the build reads the real spot off
+   * the picked background (`edit-plan/ambient-boxes.ts`). Not a picture of the shot's thumbnail; no layout rule moves it.
+   */
+  ambientOf?: string;
+  /**
+   * A body picture of the "puppet" character style (`shared/puppet.ts`): one fixed pose whose mouth and eyes the app
+   * pastes from its face sheet. `face`: the person says the words now, or only reacts; `eyes`: the sheet's sixth cell.
+   */
+  puppet?: PuppetFace;
+  /**
+   * The face sheet of a puppet body: the id of that body picture. Not a layer of the frame — it is only cut into the
+   * body's mouth and eyes.
+   */
+  faceOf?: string;
+  /**
    * Graphics only: on-screen words (a title, a label, a list, a number) that the
    * editor writes with its own text tool — no image to generate. The exact words,
    * lines split by "\n"; `description` says the look (colour, emphasis).
    */
   text?: string;
+}
+
+/** A looping sprite of a thing that moves in a background (`RequiredAsset.ambientOf`). */
+export function isAmbient(asset: Pick<RequiredAsset, "ambientOf">): boolean {
+  return Boolean(asset.ambientOf);
+}
+
+/** A drawn background of a shot that can carry ambient sprites (not a real photo, not a card of words). */
+export function livingCandidate(asset: RequiredAsset): boolean {
+  return asset.type === "image" && asset.layer === "scene" && needsImage(asset) && !isRealBackground(asset) && !isAmbient(asset);
 }
 
 /** Words the editor writes itself (CapCut text), not a picture. */
@@ -585,6 +618,8 @@ export interface ScriptScene {
    * Absent on versions analyzed before this field existed (see "extract narration").
    */
   narration?: string;
+  /** How this scene's shots were planned to animate people (`shared/puppet.ts`); absent: "frames". */
+  characterStyle?: CharacterStyle;
   visualDescription: string;
   estimatedDurationSec: number;
   narrativeRole: SceneNarrativeRole;
@@ -794,6 +829,19 @@ export interface SettingPlace {
 }
 
 /** Plans the shots and pictures of a few scenes (the prompt step does this before writing their prompts). */
+/** POST /api/script/plan-ambience: ambient sprites for the backgrounds of a range of scenes (shots kept). */
+export interface ScriptPlanAmbienceRequest {
+  videoId: string;
+  versionId: string;
+  fromScene: number;
+  toScene: number;
+}
+
+export interface ScriptPlanAmbienceResponse {
+  version: ScriptAnalysisRecord | null;
+  added: number;
+}
+
 export interface ScriptPlanShotsRequest {
   videoId: string;
   versionId: string;
@@ -805,6 +853,8 @@ export interface ScriptPlanShotsRequest {
   rebuildShared?: boolean;
   /** A redo asked from the box of problems: planned on Sonnet (cheaper) instead of Opus. */
   lightModel?: boolean;
+  /** How people are animated in the shots of this call; absent: what each scene already has ("frames" for a new one). */
+  characterStyle?: CharacterStyle;
 }
 
 /** POST /api/script/plan-shared: the pictures shared across a breakdown + the setting details, made before its ranges. */
@@ -1379,6 +1429,7 @@ export type StoredFileKind =
   | "voiceover"
   | "threads-image"
   | "threads-card"
+  | "product-image"
   | "threads-video";
 
 export interface StoredFile {

@@ -62,7 +62,8 @@ const r = (spec: RuleSpec) => spec;
 
 export const RULES: RuleSpec[] = [
   // ---- pace ----
-  r({ id: "PACE_BREATH", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"] }),
+  r({ id: "PACE_SHOT_WORDS", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"] }),
+  r({ id: "PACE_BREATH", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"], after: ["PACE_SHOT_WORDS"] }),
   r({ id: "PACE_HOLD", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"], after: ["PACE_BREATH"] }),
   r({ id: "PACE_ITEM_BREATH", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"], after: ["PACE_BREATH", "PACE_HOLD"] }),
   r({ id: "PACE_SCENE_HOLD", stage: "pace", owner: "edit", writes: ["timing"], appliesTo: ["shot"], after: ["PACE_ITEM_BREATH"] }),
@@ -174,6 +175,10 @@ export const RULES: RuleSpec[] = [
   r({ id: "LAY_PEOPLE_SPREAD", stage: "compose", owner: "edit", writes: ["x", "y", "size"], appliesTo: ["person"], respectsPin: true, after: ["LAY_DIAGRAM_T06"] }),
   r({ id: "CAM_STORY", stage: "compose", owner: "edit", writes: ["camera", "x", "y", "size"], appliesTo: ["item"] }),
   r({ id: "CAM_STILL_FOR_READING", stage: "compose", owner: "edit", writes: ["camera"], appliesTo: ["shot"], after: ["CAM_STORY"] }),
+  // A shot of 2 s or more with no camera move drifts in slowly (13/12/2026); a reading shot holds still (it runs first).
+  r({ id: "CAM_MIN_DRIFT", stage: "compose", owner: "edit", writes: ["camera"], appliesTo: ["shot"], after: ["CAM_STORY", "CAM_STILL_FOR_READING"] }),
+  // (The backdrop enlarged behind a cut-in to the same person, `cut-in.ts`; laid before the camera moves it.)
+  r({ id: "CAM_CUT_IN_BACKDROP", stage: "compose", owner: "edit", writes: ["camera", "size"], appliesTo: ["shot"], after: ["CAM_MIN_DRIFT"] }),
   // ---- timing ----
   r({ id: "MOT_ITEM_ON_CUE", stage: "timing", owner: "edit", writes: ["timing"], appliesTo: ["item", "text"] }),
   r({
@@ -187,10 +192,14 @@ export const RULES: RuleSpec[] = [
     // HERO_WAIT_MS of the cut, so the frame is never bare paper; the rest still wait for their words.)
   }),
   r({ id: "MOT_SUBJECT_ON_CUT", stage: "timing", owner: "edit", writes: ["timing"], appliesTo: ["item"], after: ["MOT_FIRST_ON_CUT"] }),
-  r({ id: "TIM_REVEAL_ANCHORED", stage: "timing", owner: "edit", writes: ["timing"], appliesTo: ["item"], after: ["MOT_SUBJECT_ON_CUT"] }),
+  // (A thing a hand in the shot reaches for or holds comes on with the hand, though the voice names it later.)
+  r({ id: "MOT_REACHED_ON_CUT", stage: "timing", owner: "edit", writes: ["timing"], appliesTo: ["item"], after: ["MOT_SUBJECT_ON_CUT"] }),
+  r({ id: "TIM_REVEAL_ANCHORED", stage: "timing", owner: "edit", writes: ["timing"], appliesTo: ["item"], after: ["MOT_REACHED_ON_CUT"] }),
   r({ id: "MOT_WALK_IN", stage: "timing", owner: "edit", writes: ["timing", "x"], appliesTo: ["person"] }),
   r({ id: "MOT_WALK_OUT", stage: "timing", owner: "edit", writes: ["timing", "x"], appliesTo: ["person"], after: ["MOT_WALK_IN"] }),
   r({ id: "MOT_LOOP_STEADY", stage: "timing", owner: "picture", writes: ["picture"], appliesTo: ["person"] }),
+  // A person's poses change only at the voice's breaks (13/12/2026): a one-off/talking-while-acting sheet, not a loop.
+  r({ id: "MOT_POSE_ON_BREAK", stage: "timing", owner: "edit", writes: ["picture"], appliesTo: ["person"], after: ["MOT_LOOP_STEADY"] }),
   // ---- content zone ----
   r({ id: "LAY_SIGN_HERO", stage: "content", owner: "edit", writes: ["x", "y", "size"], appliesTo: ["item"] }),
   r({ id: "LAY_PRESENTER", stage: "content", owner: "edit", writes: ["x"], appliesTo: ["person"], respectsPin: true }),

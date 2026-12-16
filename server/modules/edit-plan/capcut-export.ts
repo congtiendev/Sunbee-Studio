@@ -1,7 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HANDOVER_BLOCKED, type CapcutExportRequest, type CapcutExportResponse, type EditPlanResponse } from "../../../shared/edit-plan.js";
+import { shownTimeline } from "../../../shared/timeline.js";
 import { versionedDraftName } from "../../services/capcut/paths.js";
+import { getVideo } from "../../services/db/videos-repo.js";
 import { writeCapcutDraft } from "../../services/capcut/writer.js";
 import { planInputsKey } from "./build-inputs.js";
 import { openDraftInCapcut, type CapcutOpenResult } from "./capcut-launch.js";
@@ -63,7 +65,9 @@ export async function exportToCapcut(caller: Caller, videoId: string, request: O
   const plan = skippedScenes(asked, range).length > 0 ? await buildEditedPlan(caller, videoId, range) : asked;
   // Each export is the video's next version, named so CapCut's list shows it: "V3_canh1-5_<video>".
   const version = await nextDraftVersion(videoId);
-  const draft = await writeCapcutDraft(plan.timeline, {
+  // The video's subtitle switch: what's written and compared leaves them out, the saved plan keeps them.
+  const timeline = shownTimeline(plan.timeline, getVideo(caller.id, caller.role === "admin", videoId)?.subtitlesOff);
+  const draft = await writeCapcutDraft(timeline, {
     folderName: versionedDraftName(plan.timeline.name, version, { from: range.fromScene, to: range.toScene }),
   });
   await recordDraftVersion(videoId, version);
@@ -90,7 +94,7 @@ export async function exportToCapcut(caller: Caller, videoId: string, request: O
           })
       : { note: "" };
   // The MP4 CapCut made, compared with the plan shot by shot (no AI): kept with this build's score.
-  if (opened.mp4) measureRenderDriftLater(videoId, plan, opened.mp4.file);
+  if (opened.mp4) measureRenderDriftLater(videoId, { ...plan, timeline }, opened.mp4.file);
   const notes = [
     note,
     opened.note,

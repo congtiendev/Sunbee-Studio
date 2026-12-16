@@ -70,6 +70,7 @@ export function withoutSpriteHeader(prompt: string): string {
       /Sprite sheet: ONE image laid out as a grid[^.]*every cell\.\s*/g,
       "",
     )
+    .replace(SAME_SIZE_SENTENCE, "")
     .trim();
 }
 
@@ -78,8 +79,15 @@ export function withoutSpriteHeader(prompt: string): string {
  * was cut in every frame; s3/2: a checkerboard was drawn as the "transparent" background and printed into the picture).
  */
 function spriteSentence(cols: number, rows: number): string {
-  return `Sprite sheet: ONE image laid out as a grid of ${cols} columns by ${rows} rows (${cols * rows} equal cells), no numbers, no cell borders, plain solid uncluttered background of one flat colour (never a checkerboard or any pattern), each cell holding its whole subject with an empty margin on every side — nothing touches or crosses a cell's edge except a cut the description asks for (a body cut at the bottom edge, a wrist at the edge), the same subject at the same size and position in every cell.`;
+  return `Sprite sheet: ONE image laid out as a grid of ${cols} columns by ${rows} rows (${cols * rows} equal cells), no numbers, no cell borders, plain solid uncluttered background of one flat colour (never a checkerboard or any pattern), each cell holding its whole subject with an empty margin on every side — nothing touches or crosses a cell's edge except a cut the description asks for (a body cut at the bottom edge, a wrist at the edge), the same subject at the same size and position in every cell. ${SAME_SIZE_SENTENCE}`;
 }
+
+/**
+ * RULE (13/12/2026, the user: "kích thước phải khớp nhau tuyệt đối tránh bị rung lắc khi ghép sprite"): frames are laid
+ * one after another, so whatever is redrawn differently in a cell shakes — draw frame 1, then change only what moves.
+ */
+const SAME_SIZE_SENTENCE =
+  "Draw frame 1 first, exactly as this character stands in the scene's reference frame; every other frame is a copy of frame 1 where ONLY the moving part changes (mouth, eyes, the arm or hand that acts) — identical head size, body size, outline, clothes, hair, feet or cut line and position in every cell, pixel for pixel wherever nothing moves.";
 
 /**
  * The grid sentence of a sprite sheet: the grid its description names ("8 khung (4×2)"), else the grid of the frame
@@ -245,7 +253,7 @@ export function relockPrompt(
   for (const line of [FIGURE_LINE, OLD_FIGURE_LINE])
     if (rest.startsWith(line)) rest = rest.slice(line.length).trimStart();
   // An older sprite sentence is made the current one for its grid (the margins and the plain background are new).
-  rest = rest.replace(/^Sprite sheet: ONE image laid out as a grid of (\d+) columns by (\d+) rows[^.]*every cell\./, (_m, c: string, r: string) =>
+  rest = rest.replace(new RegExp(`^Sprite sheet: ONE image laid out as a grid of (\\d+) columns by (\\d+) rows[^.]*every cell\\.(?:\\s*${escapeRe(SAME_SIZE_SENTENCE)})?`), (_m, c: string, r: string) =>
     spriteSentence(Number(c), Number(r)),
   );
   return assemblePrompt({

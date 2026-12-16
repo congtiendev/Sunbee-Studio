@@ -6,6 +6,7 @@ import {
   promptOf,
   providerFor,
 } from "../../../services/ai/task.js";
+import { skillBlock } from "../../script/edit-skill-rules.js";
 
 export interface PickMemesInput {
   /** The cards of the video in the order they play: `index` points back at one, the words go in whole. */
@@ -246,7 +247,8 @@ export const pickMemesTask = defineTask<PickMemesInput, PickMemesResult>({
             (s) =>
               `[${s.index}]${s.meme ? " [meme]" : ""} ${s.name}${s.seconds ? ` (${s.seconds.toLocaleString("vi-VN")} giây)` : ""} — dùng khi: ${s.use}`,
           )
-          .join("\n"),
+          .join("\n") +
+        skillBlock("threads"),
       ...(input.images?.length
         ? {
             images: input.images.map((i) => i.image),

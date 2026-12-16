@@ -2,21 +2,25 @@ import {
   DownloadIcon,
   LayerIcon,
   LayoutIcon,
+  PlayIcon,
   TextIcon,
   type IconProps,
 } from "@/icons";
 import { type ComponentType } from "react";
 import type { VideoStudioStepKey } from "../types";
-import AssetsStep from "./assets";
-import EditPlanStep from "./edit-plan";
+import EditPlanStep from "./edit-plan/step";
+import FilmStep from "./film";
 import RenderStep from "./render";
 import ScriptStep from "./script";
+import { AssetsStepWithPhotos, WorldStepWithPhotos } from "./product-photos";
 import { SCRIPT_SOURCES } from "./script/sources/registry";
 import type { StepSaveHandle } from "./step-save";
 import { ALL_STUDIO_STEP_KEYS, STUDIO_STEP_KEYS, type VideoFormat } from "@shared/video-format";
 
 export interface StepComponentProps {
   videoId: string;
+  /** The video's format: a step two formats share works differently in each. */
+  videoFormat: VideoFormat;
   /** Mark the step done, which unlocks "Next" when the step requires completion. */
   onComplete: () => void;
   /** Report a long-running AI call in progress, so step switching is blocked until it finishes. */
@@ -25,6 +29,8 @@ export interface StepComponentProps {
   onSaveChange?: (handle: StepSaveHandle | null) => void;
   /** The step renamed the video (e.g. "Dùng làm tên video" in step 1's packaging): the studio's header shows the new name. */
   onVideoRenamed?: (name: string) => void;
+  /** The step says why "Next" must stay off for now (null = nothing holds it); cleared when the step closes. */
+  onBlockNext?: (reason: string | null) => void;
   /** A code video's drawing style (null for other formats); changes when the header picks another. */
   codeStyle?: string | null;
 }
@@ -76,7 +82,19 @@ const STEP_DEFINITIONS: StepDefinition[] = [
   {
     key: "assets",
     icon: LayerIcon,
-    Component: AssetsStep,
+    Component: AssetsStepWithPhotos,
+    requiresCompletion: false,
+  },
+  {
+    key: "world",
+    icon: LayerIcon,
+    Component: WorldStepWithPhotos,
+    requiresCompletion: false,
+  },
+  {
+    key: "film",
+    icon: PlayIcon,
+    Component: FilmStep,
     requiresCompletion: false,
   },
   {

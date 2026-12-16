@@ -19,8 +19,8 @@ export interface FilmCriterionSpec {
 export const FILM_STANDARD: FilmCriterionSpec[] = [
   {
     key: "alive",
-    vi: "Nhân vật không đứng hình khi trong khung (trừ nhịp giữ phản ứng); đang nói thì miệng mấp máy",
-    codes: [{ code: "MOT_HELD_STILL" }, { code: "AST_LOW_MOTION" }, { code: "AST_POSE_JUMPS" }],
+    vi: "Nhân vật không đứng hình khi trong khung (trừ nhịp giữ phản ứng); đang nói thì miệng mấp máy; đổi tư thế chỉ ở chỗ ngắt lời",
+    codes: [{ code: "MOT_HELD_STILL" }, { code: "AST_LOW_MOTION" }, { code: "AST_POSE_JUMPS" }, { code: "MOT_POSE_MID_WORD" }, { code: "AST_FACE_SHEET" }],
   },
   {
     key: "frame",
@@ -45,8 +45,14 @@ export const FILM_STANDARD: FilmCriterionSpec[] = [
   },
   {
     key: "look",
-    vi: "Mọi ảnh cùng một nét vẽ, đồ vật liên tục giữa các shot, không nền ca-rô giả trong suốt, nhân vật có bóng dưới chân",
-    codes: [{ code: "AST_STYLE_MISMATCH" }, { code: "AST_FAKE_TRANSPARENCY" }, { code: "LAY_ENTITY_DUPLICATE" }],
+    vi: "Mọi ảnh cùng một nét vẽ, nhân vật không mềm hơn nền, đồ vật liên tục giữa các shot và không hiện hai bản khi chuyển cảnh, không nền ca-rô giả trong suốt, nhân vật có bóng dưới chân",
+    codes: [
+      { code: "AST_STYLE_MISMATCH" },
+      { code: "AST_FAKE_TRANSPARENCY" },
+      { code: "LAY_ENTITY_DUPLICATE" },
+      { code: "AST_UPSCALED" },
+      { code: "TRANS_DOUBLE_OBJECT" },
+    ],
   },
   {
     key: "sound",

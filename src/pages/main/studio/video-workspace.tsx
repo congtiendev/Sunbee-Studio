@@ -10,6 +10,7 @@ import SaveButton from "@/pages/main/studio/save-button";
 import ScrollButtons from "@/pages/main/studio/scroll-buttons";
 import Stepper from "@/pages/main/studio/stepper";
 import { stepsFor } from "@/pages/main/studio/steps/registry";
+import { isPaperStyle } from "@shared/code-styles";
 import type { StepSaveHandle } from "@/pages/main/studio/steps/step-save";
 import type { VideoStudioStepKey } from "@/pages/main/studio/types";
 import type { VideoFormat } from "@shared/video-format";
@@ -61,21 +62,29 @@ export default function VideoWorkspace({
   >(() => new Set());
   // The active step's own AI call in progress — switching away would abandon it.
   const [stepBusy, setStepBusy] = useState(false);
+  // Why the active step keeps "Next" off (e.g. a sales video's missing product photos), reported by the step.
+  const [nextBlock, setNextBlock] = useState<string | null>(null);
   // The active step's unsaved work, reported through `useStepSave`.
   const [saveHandle, setSaveHandle] = useState<StepSaveHandle | null>(null);
   const dirty = Boolean(saveHandle?.dirty);
 
-  const steps = studioSteps.map((step) => ({
-    key: step.key,
-    label: t(`steps.${step.key}`),
-    hint: t(`steps.${step.key}Hint`),
-    icon: step.icon,
-  }));
+  const steps = studioSteps.map((step) => {
+    // A code video's "editPlan" step edits its finished film, and its "world" step in pop-up paper films the scenes:
+    // each has its own name.
+    const label =
+      videoFormat === "code" && step.key === "editPlan" ? "filmEdit" : videoFormat === "code" && step.key === "world" && isPaperStyle(codeStyle) ? "paperWorld" : step.key;
+    return {
+      key: step.key,
+      label: t(`steps.${label}`),
+      hint: t(`steps.${label}Hint`),
+      icon: step.icon,
+    };
+  });
 
   const activeStep = studioSteps[activeIndex]!;
   const isLastStep = activeIndex === steps.length - 1;
   const canGoNext =
-    !activeStep.requiresCompletion || completedSteps.has(activeStep.key);
+    (!activeStep.requiresCompletion || completedSteps.has(activeStep.key)) && !nextBlock;
 
   // Finished steps are saved on the video, so a reload doesn't lock "Next" again.
   useEffect(() => {
@@ -176,8 +185,10 @@ export default function VideoWorkspace({
           <ActiveStepComponent
             key={activeStep.key}
             videoId={videoId}
+            videoFormat={videoFormat}
             onComplete={() => markStepComplete(activeStep.key)}
             onBusyChange={setStepBusy}
+            onBlockNext={setNextBlock}
             onSaveChange={setSaveHandle}
             onVideoRenamed={onVideoRenamed}
             codeStyle={codeStyle}
@@ -211,7 +222,7 @@ export default function VideoWorkspace({
             type="button"
             onClick={handleNext}
             disabled={!canGoNext || stepBusy}
-            title={stepBusy ? t("navigation.busyHint") : undefined}
+            title={stepBusy ? t("navigation.busyHint") : (nextBlock ?? undefined)}
             className="gap-1.5 rounded-full"
           >
             {t("navigation.next")}

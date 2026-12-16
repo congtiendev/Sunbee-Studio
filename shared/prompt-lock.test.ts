@@ -377,3 +377,14 @@ void test("what a text says is not there is not named", () => {
     ["Điện thoại"],
   );
 });
+
+test("a sprite's grid sentence asks for frames that match exactly, once, and relocking keeps it once", async () => {
+  const { spriteHeaderOf, relockPrompt, withoutSpriteHeader } = await import("./prompt-lock.js");
+  const header = spriteHeaderOf("Sprite sheet 8 khung (4×2): Người dẫn giơ tay")!;
+  assert.match(header, /grid of 4 columns by 2 rows/);
+  assert.match(header, /Draw frame 1 first/);
+  const prompt = assemblePrompt({ anchor: "Flat crayon style.", header, body: "Người dẫn giơ tay chào." });
+  const again = relockPrompt(relockPrompt(prompt, { anchor: "Flat crayon style." }), { anchor: "Flat crayon style." });
+  assert.equal(again.split("Draw frame 1 first").length - 1, 1);
+  assert.doesNotMatch(withoutSpriteHeader(prompt), /Draw frame 1 first|Sprite sheet/);
+});

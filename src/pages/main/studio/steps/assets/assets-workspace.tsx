@@ -3,6 +3,7 @@ import { ArrowLeftRightIcon, BrushIcon, CameraIcon, MusicIcon, PlayIcon, SearchI
 import { cn } from "@/utils";
 import { canSwapSource, sourceOf, type AssetSource } from "@shared/asset-source";
 import { FRAME_RATIOS } from "@shared/frame-ratio";
+import { isSpriteSheetText } from "@shared/prompt-lock";
 import {
   isEditorText,
   isRealPhoto,
@@ -44,6 +45,10 @@ function groupsOf(scene: ScriptScene) {
 /** Editor text and plain-colour backdrops: the edit makes them, nothing to pick. */
 const madeInEdit = (asset: RequiredAsset) => isEditorText(asset) || Boolean(solidBackdropColor(asset));
 
+/** A picked picture the builder may play frame by frame: a sheet by its words, or any cut-out (it may come back a sheet). */
+const playable = (asset: RequiredAsset, pick: SceneResource | undefined) =>
+  pick?.candidate.mediaType === "image" && (isSpriteSheetText(asset.description) || asset.layer === "cutout");
+
 const PANEL = "rounded-lg border border-[#2E2E2E] bg-[#1B1B1B]";
 const HEAD = "flex h-9 shrink-0 items-center gap-2 border-b border-[#2E2E2E] px-3 text-[11px] font-semibold tracking-wide text-[#8A8A8A] uppercase";
 
@@ -63,6 +68,9 @@ export interface AssetsWorkspaceProps {
   onBatchPrompt: () => void;
   onRestore: () => void;
   onCheck: () => void;
+  /** Adds looping sprites for the things that move in each background ("Cho nền chuyển động"). */
+  onAmbience: () => void;
+  ambienceBusy: boolean;
   check: { running: boolean; wrong: number } | null;
   /** The real-photo switches, shares and lists (drawn by the step), and how many photos are still missing. */
   realPanel: ReactNode;
@@ -76,6 +84,8 @@ export interface AssetsWorkspaceProps {
   swapping: string | null;
   onClear: (assetId: string) => void;
   clearing: string | null;
+  /** Plays a picked sprite sheet the way the builder will. */
+  onSpritePreview: (asset: RequiredAsset) => void;
 }
 
 /**
@@ -253,6 +263,14 @@ export function AssetsWorkspace(p: AssetsWorkspaceProps) {
                 >
                   {t("restorePicks.openButton")}
                 </DarkMenuItem>
+                <DarkMenuItem
+                  onClick={() => {
+                    close();
+                    p.onAmbience();
+                  }}
+                >
+                  {t(p.ambienceBusy ? "ambience.running" : "ambience.button")}
+                </DarkMenuItem>
               </>
             )}
           </DarkPopover>
@@ -411,6 +429,20 @@ export function AssetsWorkspace(p: AssetsWorkspaceProps) {
                                   <SearchIcon className="size-3.5" />
                                 </span>
                               )}
+                              {playable(asset, pick) && isSpriteSheetText(asset.description) && (
+                                <span
+                                  role="button"
+                                  tabIndex={-1}
+                                  title={t("spritePreview.open")}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    p.onSpritePreview(asset);
+                                  }}
+                                  className="absolute end-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-full bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[#2D8CEB]"
+                                >
+                                  <PlayIcon className="size-3.5" />
+                                </span>
+                              )}
                               {pick && pick.assetDescription !== asset.description && (
                                 <span className="absolute start-1.5 top-1.5 rounded bg-[#F5B83D] px-1 text-[9px] font-bold text-black" title={t("outdated")}>
                                   !
@@ -479,6 +511,14 @@ export function AssetsWorkspace(p: AssetsWorkspaceProps) {
                           () => p.onResearch(scene, slotIndex, slot),
                           { primary: true },
                         )}
+                        {playable(slot, pick) &&
+                          darkButton(
+                            <>
+                              <PlayIcon className="size-3.5" />
+                              {t("spritePreview.open")}
+                            </>,
+                            () => p.onSpritePreview(slot),
+                          )}
                         <div className="grid grid-cols-2 gap-1.5">
                           {canSwapSource(slot) &&
                             darkButton(

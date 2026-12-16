@@ -60,6 +60,10 @@ const HELD_YX_PP = 0.006;
 const STILL_SHOT_MS = 2500;
 const STILL_SHOT_SCALE = 0.01;
 const STILL_SHOT_SHIFT = 0.01;
+/** A cutout shown bigger than its own pixels by more than this looks soft beside a sharp backdrop (`AST_UPSCALED`). */
+const UPSCALE_MAX = 1.6;
+/** A cutout of the shot going out still shown this long over the next shot's backdrop: two copies are seen. */
+const DOUBLE_OVERLAP_MS = 60;
 /** Words may not bleed at all: a letter cut by the edge reads wrong (a picture's deliberate bleed is OFF_FRAME). */
 const TEXT_OFF_FRAME = 0.005;
 
@@ -104,6 +108,57 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
   const where = (l: Layer) => ({ sceneIndex: l.sceneIndex, shotOrder: l.shotOrder, layerIds: [l.clip.id] });
   const pct = (v: number) => `${Math.round(v * 100)}%`;
 
+  // RULE (13/12/2026, the user's review of V2_code: "nhân vật mềm hơn background… ô sprite 362–443 px bị phóng thành nhân
+  // vật lớn trong khung 1080p"): a picture shown bigger than its own pixels by more than UPSCALE_MAX looks soft next to
+  // a sharp backdrop. The picture is too small for the shot: a bigger drawing (fewer cells on its sheet) at step 2.
+  for (const l of cutouts) {
+    const m = media.get(l.clip.mediaId);
+    if (!m?.width || !m.height) continue;
+    const contain = Math.min(canvas.width / m.width, canvas.height / m.height);
+    const scales = l.clips.flatMap((c) => [c.transform.scale, ...(c.keyframes ?? []).map((k) => k.scale ?? c.transform.scale)]);
+    const upscale = contain * Math.max(...scales);
+    if (upscale <= UPSCALE_MAX) continue;
+    diag({
+      ruleId: "AST_UPSCALED",
+      severity: "warning",
+      ...where(l),
+      message: `Ảnh hiện to gấp ${upscale.toFixed(1)} lần điểm ảnh gốc (${m.width}×${m.height} px) nên mềm, nhoè hơn nền: vẽ lại ở bước 2 cho người chiếm trọn chiều cao ô (sprite 8 khung 4×2 trên tấm ngang), hoặc chỉ vẽ phần cử động thành sprite riêng trên một thân ảnh đơn.`,
+      owner: "asset",
+      autoFixed: false,
+    });
+  }
+
+  // RULE (13/12/2026, the user's review of V2_code: "hai điện thoại cùng lúc ở 9 s"): while two shots overlap (a
+  // dissolve, a soft join) a cutout of the shot going out lies over the backdrop of the shot coming in — when that
+  // backdrop has the same thing drawn in, it shows twice. A join over pictures is a cut; only a bare backdrop melts.
+  const spanOf = (l: Layer) => ({
+    from: Math.min(...l.clips.map((c) => c.startMs)),
+    to: Math.max(...l.clips.map((c) => c.startMs + c.durationMs)),
+  });
+  const shotStart = new Map<string, number>();
+  for (const l of all) shotStart.set(l.shot, Math.min(shotStart.get(l.shot) ?? Infinity, spanOf(l).from));
+  const doubled = new Set<string>();
+  for (const back of all.filter((l) => l.clip.role === "background")) {
+    const b = spanOf(back);
+    for (const cut of cutouts) {
+      if (cut.shot === back.shot || doubled.has(`${cut.shot}>${back.shot}`)) continue;
+      // The cutout's shot began before this backdrop's: it is the one going out.
+      if ((shotStart.get(cut.shot) ?? 0) >= (shotStart.get(back.shot) ?? 0)) continue;
+      const c = spanOf(cut);
+      const overlap = Math.min(b.to, c.to) - Math.max(b.from, c.from);
+      if (overlap < DOUBLE_OVERLAP_MS) continue;
+      doubled.add(`${cut.shot}>${back.shot}`);
+      diag({
+        ruleId: "TRANS_DOUBLE_OBJECT",
+        severity: "warning",
+        ...where(cut),
+        message: `Lớp ${cut.clip.id} của shot ${cut.shot} còn hiện ${Math.round(overlap)} ms trên nền của shot ${back.shot} khi chuyển cảnh: nền mới vẽ sẵn cùng vật thì người xem thấy hai bản. Nối có lớp đè phải là cắt thẳng.`,
+        owner: "builder",
+        autoFixed: false,
+      });
+    }
+  }
+
   /**
    * How far a thing hangs out of the frame through its whole time — the camera's push-in and an entrance's overshoot
    * included, not only where it rests (V4 s14/3, 27/11/2026: "SỨC KHỎE" sat inside the frame at rest, the push-in
@@ -140,7 +195,8 @@ export function checkFrame(timeline: Timeline, diag: Diag): void {
   for (const l of cutouts) {
     const { bottom, top } = l.box;
     // (A figure walking in or out is beyond the edge at the start or the end of its time: that is the walk.)
-    const out = l.walking
+    // (A background's moving thing is part of the background: the frame cuts it as it cuts the wall behind it.)
+    const out = l.walking || /-a\d+$/.test(l.clip.id.replace(/-\d+$/, ""))
       ? null
       : hangsOut(l.clips, (clip, scale) => {
           const m = media.get((clip as VisualClip).mediaId);

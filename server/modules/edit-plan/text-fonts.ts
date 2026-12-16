@@ -39,7 +39,8 @@ export interface TextFonts {
 /** The face the width estimate was calibrated on (Coiny reads 1.1× the estimate) and its measured sample width. */
 const CALIBRATION = { faceWidth: 1.1, sampleEms: 25.3 };
 // (Not Coiny by default: a bubbly game face over paper-cut art read as from another app — V4 27/11/2026.)
-const DEFAULT_KEYS = { title: "font:Kanit_Black", body: "font:Nunito", emphasis: "font:Kanit_Black" };
+// (Hand lettering for titles since 13/12/2026, the user: "chữ viết tay" — printed words looked pasted on drawings.)
+const DEFAULT_KEYS = { title: "font:Grandstander_Regular", body: "font:Nunito", emphasis: "font:Grandstander_Regular" };
 const DEFAULT_LOOK: TextLook = {
   titleColor: "#8b1a1a",
   bodyColor: "#2b1d14",
@@ -49,7 +50,7 @@ const DEFAULT_LOOK: TextLook = {
   shadow: "none",
 };
 /** Bump when what's cached per pick changes. */
-const PICK_VERSION = 2;
+const PICK_VERSION = 3;
 /** Reference pictures shown to the AI (more cost more and add little). */
 const MAX_STYLE_IMAGES = 2;
 /** The sample every candidate writes on the specimen. */

@@ -260,7 +260,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       warnings.push({ code: "sfxMissing", detail: err instanceof Error ? err.message : String(err) });
     }
     const roleOf = new Map(version.scenes.map((sc) => [sc.index, sc.narrativeRole ?? ""]));
-    const moments = kept.map((event, n) => ({
+    const moments = kept.flatMap((event, n) => event.rings ? [] : [{
       id: `m${n + 1}`,
       kind: event.kind,
       atSec: Math.round(event.atMs / 100) / 10,
@@ -272,7 +272,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         .slice(0, 300),
       sceneRole: roleOf.get(event.sceneIndex) ?? "",
       ...(event.meaning ? { hint: event.meaning } : {}),
-    }));
+    }]);
     // Each scene as a whole, for a bed under it: a drone under a tense scene, ticking under a deadline.
     const plannedBed = (sceneIndex: number) => version.scenes.find((v) => v.index === sceneIndex)?.bed;
     const moodMoments = scenes.filter((s) => plannedBed(s.sceneIndex) !== "none").map((s) => {
@@ -403,7 +403,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
     /** Held reactions whose chosen sound could not sound on the face (riser/bed/spent braam), given another. */
     const holdFixed: string[] = [];
     for (const [n, event] of kept.entries()) {
-      const pick = ai.picks.get(`m${n + 1}`);
+      const pick = event.rings ? undefined : ai.picks.get(`m${n + 1}`);
       const unsounded = () => {
         if (event.mustSound) silentHolds.push(`${event.about.slice(0, 80)} (cảnh ${event.sceneIndex}, ${(event.atMs / 1000).toFixed(1)} s)`);
       };
@@ -487,7 +487,13 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
         1,
         // RULE (22/11/2026, "sound cần phát hết đã chứ"): an effect plays to its own end — the sounding part and its
         // tail — never cut by the next cut or by the video's end (the end waits for it, below). Only a braam is capped.
-        Math.min(sound.durationMs - from, sound.activeMs + SFX_TAIL_MS, meaning === "braam" ? BRAAM_MAX_MS : SOUND_PLAYOUT_MAX_MS),
+        // A buzzing phone's file is its pattern (buzz … buzz): played whole; carried into a later shot, only to its end.
+        Math.min(
+          sound.durationMs - from,
+          meaning === "vibrate" ? sound.durationMs : sound.activeMs + SFX_TAIL_MS,
+          meaning === "braam" ? BRAAM_MAX_MS : SOUND_PLAYOUT_MAX_MS,
+          event.rings ? event.rings.untilMs - atMs : Infinity,
+        ),
       );
       // Under the voice by how loud it sounds (~9 dB under the voice's loudness while it speaks, ~4 dB in a
       // pause — a comic accent after the line), its peak kept under the voice's own.

@@ -81,7 +81,8 @@ function pickedPictures(caller: Caller, videoId: string, scenes: ScriptScene[]):
   const out: Picked[] = [];
   for (const scene of scenes)
     for (const asset of scene.requiredAssets) {
-      if (!needsImage(asset) || isEditorText(asset)) continue;
+      // (A face sheet is heads with their mouths open: not a picture of the scene to hold against its story.)
+      if (!needsImage(asset) || isEditorText(asset) || asset.faceOf) continue;
       const pick = picks.get(asset.id);
       const fileId = pick ? /^\/api\/files\/([^/?#]+)$/.exec(pick.candidate.url)?.[1] : undefined;
       const file = fileId ? getFileForUser(caller.id, admin, fileId) : null;

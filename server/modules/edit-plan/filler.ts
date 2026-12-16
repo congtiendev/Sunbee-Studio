@@ -1,6 +1,7 @@
 import type { RequiredAsset, SceneResource, ScriptScene } from "../../../shared/types.js";
 import { hasProviderKey, promptOf, runTask, taskContextFor } from "../../services/ai/task.js";
 import { logger } from "../../services/logger.js";
+import { editSkillRules } from "../script/edit-skill-rules.js";
 import { addToItemCache, itemKey, readItemCache } from "./item-cache.js";
 import { pickFillerTask, type FillerShot } from "./tasks/pick-filler.js";
 
@@ -55,7 +56,7 @@ export async function fillersFor(
   const empty: FillerResult = { assets: new Map(), resources: [], note: "" };
   const ctx = taskContextFor(caller.id);
   if (!hasProviderKey(ctx, "claude")) return empty;
-  const isPicture = (a: RequiredAsset) => a.layer === "cutout" && a.type === "image" && !a.text;
+  const isPicture = (a: RequiredAsset) => a.layer === "cutout" && a.type === "image" && !a.text && !a.faceOf;
   // The video's own pictures that could illustrate something: single items/icons it already has a pick for.
   const library = allScenes.flatMap((scene) =>
     scene.requiredAssets
@@ -77,7 +78,7 @@ export async function fillersFor(
     if (approved.has(scene.index)) continue;
     const orders = [...new Set((scene.shots ?? []).map((s) => s.order))];
     for (const order of orders) {
-      const here = scene.requiredAssets.filter((a) => a.shot === order && a.layer === "cutout" && (a.type === "image" || a.type === "graphic"));
+      const here = scene.requiredAssets.filter((a) => a.shot === order && a.layer === "cutout" && !a.faceOf && (a.type === "image" || a.type === "graphic"));
       if (here.some((a) => isCharacter(a) || isReadable(a))) continue;
       // Only a shot on a PLAIN backdrop (bare paper, a flat colour): a picture of a room or a street is not "bare".
       const backdrop = scene.requiredAssets.find((a) => a.shot === order && a.layer !== "cutout" && a.type === "image");
@@ -121,7 +122,7 @@ export async function fillersFor(
   if (bare.length === 0) return empty;
   const todo = bare.slice(0, MAX_FILLED);
 
-  const promptKey = itemKey(promptOf(ctx, pickFillerTask, "system"));
+  const promptKey = itemKey(promptOf(ctx, pickFillerTask, "system") + (editSkillRules("layout") ?? ""));
   const keyOf = (s: FillerShot) => itemKey([FILLER_VERSION, promptKey, s]);
   const cache = await readItemCache<{ assetId: string; box: [number, number, number, number]; why: string } | "none">(CACHE_DIR);
   const ask = todo.filter((b) => !(keyOf(b.fillerShot) in cache));

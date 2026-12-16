@@ -4,6 +4,7 @@ import type { VideoFormat } from "../../../shared/video-format.js";
 import type { User } from "../../../shared/types.js";
 import { buildImagePlan, checkPicturePace, type SceneRange } from "./build-timeline.js";
 import type { Diag } from "./finish-plan.js";
+import { buildCodePlan } from "./code-film/build.js";
 import { keepBackdropsCovering } from "./backdrop-cover.js";
 import { checkFrame } from "./frame-checks.js";
 import { loadPlanSetup } from "./plan-setup.js";
@@ -27,6 +28,8 @@ export async function buildEditPlan(caller: Caller, videoId: string, range: Scen
       return plan;
     }
     case "code":
+      // The film is already drawn: its manifest is the plan (the range of scenes doesn't cut a finished film).
+      return buildCodePlan(setup);
     case "clip":
       throw new Error("Dạng video này chưa được hỗ trợ.");
   }

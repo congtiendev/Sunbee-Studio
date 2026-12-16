@@ -13,6 +13,7 @@ import {
   promptOf,
   providerFor,
 } from "../../../services/ai/task.js";
+import { skillBlock } from "../../script/edit-skill-rules.js";
 
 export interface ChooseStyleInput {
   /** The post the video is made from (its words whole), its topic, and a few of its most liked comments. */
@@ -37,8 +38,8 @@ export interface ChooseStyleResult {
   reason: string;
 }
 
-/** A Threads video is never a film: its genres are the ones it was made with, "drama" left out. */
-const THREADS_GENRES = VIDEO_GENRES.filter((g) => g !== "drama");
+/** A Threads video is never a film: its genres are the ones it was made with, "drama" left out; a post that sells is "ad" ("sales" is a studio genre with its own script shape). */
+const THREADS_GENRES = VIDEO_GENRES.filter((g) => g !== "drama" && g !== "sales");
 
 const SCHEMA = {
   type: "object",
@@ -106,7 +107,8 @@ export const chooseStyleTask = defineTask<ChooseStyleInput, ChooseStyleResult>({
         `BÀI${input.topic ? ` (chủ đề: ${input.topic})` : ""}:\n${input.post}\n\n` +
         `BÌNH LUẬN NHIỀU LIKE:\n${input.comments.length > 0 ? input.comments.map((c) => `- ${c}`).join("\n") : "(chưa có)"}\n\n` +
         `GIỌNG ĐỌC (số | tên | mô tả):\n${list(input.voices)}\n\n` +
-        `NHẠC NỀN (số | tên | dùng khi):\n${list(input.tracks)}`,
+        `NHẠC NỀN (số | tên | dùng khi):\n${list(input.tracks)}` +
+        skillBlock("threads"),
       effort: "low",
       schema: SCHEMA,
       schemaName: "threads_video_style",

@@ -190,7 +190,8 @@ export async function findDuplicates(
       (a, b) => a - b,
     );
     for (const shot of shots) {
-      const assets = scene.requiredAssets.filter((a) => a.shot === shot && (a.type === "image" || a.type === "graphic"));
+      // (A face sheet is not on screen: it shows the same person as its body on purpose.)
+      const assets = scene.requiredAssets.filter((a) => a.shot === shot && !a.faceOf && (a.type === "image" || a.type === "graphic"));
       const bg = assets.find((a) => a.layer === "scene") ?? lastBg;
       if (bg) lastBg = bg;
       if (approved.has(scene.index)) continue;
@@ -450,7 +451,7 @@ export function removeBackground(caller: Caller, req: ImageToolsBackgroundReques
   const file = fileOf(caller, req.fileId);
   return withTemp(async (dir) => {
     const out = join(dir, "out.png");
-    await runImageTool({ cmd: "background", image: file.absolutePath, out });
+    await runImageTool({ cmd: "background", image: file.absolutePath, out, photo: req.photo === true });
     return keep(caller, out, file.originalName);
   });
 }

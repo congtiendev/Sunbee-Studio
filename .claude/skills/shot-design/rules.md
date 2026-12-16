@@ -75,6 +75,7 @@ Không chia ba khi: lời giải thích hay ý trừu tượng (chia theo ý và
 - Ảnh tĩnh cần thời gian để nhìn: mỗi shot ≥ 2 s, trung bình ≥ 2,2 s; hình có chữ cần đọc ≥ 3 s.
 - Số shot của cảnh ≤ thời lượng lời ÷ 2,2 (tối thiểu 1; lời tính ở 17,7 ký tự/s): lời 4 s → 1–2 shot. Shot thừa bị bộ dựng bỏ, vẽ thừa là phí lượt ảnh.
 - Nhịp giữ phản ứng: sau câu chốt/câu đùa/cú sốc, shot CUỐI cảnh có thể là phản ứng giữ 2–2,5 s không lời (ngơ ngác, sững) — đánh dấu `holdReaction: true`, `purpose` "Phản ứng — giữ …", kèm một âm phản ứng. Shot này phát sau lời nên không tính vào số shot trên; mỗi cảnh được thêm đúng một. [PACE_HOLD_REACTION]
+- Chữ cảm thán phản ứng (WTF!?, Hả?!) đặt ở shot phản ứng (cận mặt), không ở shot còn đang giơ vật hay đang kể.
 - Lời đọc quyết định độ dài cảnh: không kéo dài lời để nhồi shot. Bộ dựng chỉ cắt ở chỗ nghỉ của giọng.
 - Shot toàn/viễn có hành động ≤ 4 s; cảnh ≥ 6 s không để một shot.
 - Mỗi shot cho thấy **một điều mới** (thông tin, hành động, phản ứng, câu chốt). Lời chào, giới thiệu kênh, lưu ý, câu cầu nối không có ý mới không thành shot riêng:
@@ -125,7 +126,8 @@ Luật tách lớp (skill `image-assets`) áp cho từng shot và thắng khi l�
 - Ba nhịp thường cần: nền toàn (hoặc dùng lại), nền cận cho chi tiết, sprite tay/đồ vật. Nhịp trung có thể là đẩy máy trên ảnh toàn nếu chi tiết đã rõ.
 - Cùng nơi, cùng góc → dùng lại nền (mô tả y hệt), theo bảng dùng chung. Góc lạ và khung tiền cảnh là ảnh riêng: chỉ dùng khi đáng.
 - Sprite động tác (phát một lượt: với tay, đứng dậy, cầm lên) cần shot ≥ 2,4 s mang trọn một câu: động tác chiếm ≤ 70% shot rồi dừng một nhịp; lời ngắn hơn thì gộp với câu kề bên. Ngắn hơn 1,5 s dùng ảnh tĩnh, cutout trượt hoặc chuyển động máy.
-- Cảnh không được đứng như ảnh chụp: shot > 2,5 s mà nền có thứ ngoài đời đang chuyển động (quạt, màn hình, đồng hồ, cây lá, nước, rèm, khói, xe, người xa) hoặc người đang làm việc tay (lăn chuột, cuộn màn hình, gõ phím) thì thứ đó là một sprite lặp riêng 8 khung (4×2) — chỉ vật/bàn tay, đúng chỗ của nó trên nền, nền vẽ chỗ đó giống khung 1 — vẽ đúng chỗ trong ảnh cảnh mẫu.
+- Cảnh không được đứng như ảnh chụp: shot > 2,5 s mà nền có thứ ngoài đời đang chuyển động (quạt, màn hình, đồng hồ, cây lá, nước, rèm, khói, xe, người xa) hoặc người đang làm việc tay (lăn chuột, cuộn màn hình, gõ phím) thì thứ đó là một sprite lặp riêng 8 khung (4×2) — chỉ vật/bàn tay, đúng chỗ của nó trên nền, nền vẽ chỗ đó giống khung 1 — vẽ đúng chỗ trong ảnh cảnh mẫu. Ghi rõ trong `requiredAssets` từng vật tự động có trong shot: điện thoại rung, con trỏ chuột, ô bình luận/thông báo hiện lần lượt, quạt quay — mỗi thứ một lớp, không vẽ chết vào nền.
+- Người cỡ trung/cận: sprite 4 khung (2×2), giữ nguyên đầu–vai–hông, chỉ đổi mắt, miệng, một tay; đổi dáng lớn = shot/ảnh mới, cắt ở chỗ ngắt lời.
 - Đoạn người dẫn giải thích: không ba nhịp, không góc lạ; hình minh hoạ theo ý, bố cục A–D.
 
 ## 9. Viết prompt ảnh theo cỡ cảnh và góc máy
@@ -182,3 +184,25 @@ Ví dụ liệt kê đủ nhịp. Số shot thật theo §6: lời ngắn hơn t
 **C. "Khát quá, Minh mở tủ lạnh lấy hộp sữa."** chân bước tới (cực cận) → tay kéo cửa tủ (cực cận) → trung · `lowAngle` · GÓC LẠ từ trong tủ nhìn ra (nền bếp + sprite Minh + cutout kệ) → cận · `pov` · tay phải vào từ mép dưới-phải cầm hộp sữa → toàn · Minh đi ra, cửa tủ khép (kết).
 
 **D. Người dẫn: "Một ly cà phê có khoảng 95 mg caffeine."** Không phải hành động: không ba nhịp, không góc lạ. Một shot trung người dẫn (bố cục A) + item ly cà phê, chữ "95 mg" hiện đúng lúc nhắc; có thể thêm shot cận item nhấn con số.
+
+## 12. Biểu cảm khuôn mặt
+
+1. Mỗi người trong một shot mang MỘT tâm trạng, chọn theo Ý của câu đang nói (không theo từng chữ), giữ suốt shot. Đổi khi ý đổi: hết câu hoặc sang shot mới, không đổi giữa câu.
+2. Tâm trạng vẽ trên CẢ mặt cùng lúc — lông mày, mắt, khóe miệng cùng một ý:
+
+| Tâm trạng | Lông mày | Mắt | Miệng |
+|---|---|---|---|
+| Bình thường | ngang | mở vừa | khép phẳng |
+| Vui | nhướng nhẹ | mở sáng hoặc cong cười | cong lên |
+| Buồn | đầu trong nhướng lên | mí sụp, nhìn xuống | khóe trễ, nhỏ |
+| Lo, ngại | nhíu, đầu trong nhướng | liếc bên | nhỏ, méo một bên |
+| Bực, nghi | hạ thấp, chụm giữa | nheo, liếc | mím lệch |
+| Ngạc nhiên | nhướng cao | mở to | tròn nhỏ |
+| Tự đắc, mỉa | một bên nhướng | nửa mí | nhếch một bên |
+
+3. Miệng lúc nói nhỏ và giữ đúng tâm trạng (buồn nói miệng trễ, vui nói miệng cong); không hở răng.
+4. NHE RĂNG chỉ đi cùng TRỐ MẮT (sốc, đau, sợ, cạn lời): một mặt giữ nguyên ở nhịp phản ứng, không chen vào lúc đang nói.
+5. Người nghe phản ứng bằng MẮT (liếc, nheo, mở to), miệng khép.
+6. Chớp mắt ngắn (~0,2 s) mỗi 2–3 s; nhắm mắt lâu (~1 s) là thở dài, nhớ lại, hài lòng — có chủ ý, không rải ngẫu nhiên.
+7. Đổi mặt là một nhịp diễn: giữ mặt cũ cho người xem đọc rồi đổi hẳn, giữ mặt mới ≥ 1 s; đầu và thân đứng yên khi mặt đổi.
+8. Biểu cảm là điều cần xem thì đi cận; khung toàn không trông vào nét mặt.

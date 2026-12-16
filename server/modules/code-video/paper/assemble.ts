@@ -1,0 +1,413 @@
+import { createHash } from "node:crypto";
+import { existsSync, statSync } from "node:fs";
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { basename, extname, join, relative } from "node:path";
+import type { User } from "../../../../shared/types.js";
+import { VIDEO_GENRE_WORDS } from "../../../../shared/video-format.js";
+import { dataDir } from "../../../env.js";
+import { logger } from "../../../services/logger.js";
+import {
+  memeGapFor,
+  MUSIC_UNDER_VOICE_MAX_DB,
+  MUSIC_UNDER_VOICE_MIN_DB,
+  RISER_BREATH_MS,
+  RISER_MAX_MS,
+  RISER_MIN_GAP_MS,
+  RISER_MIN_MS,
+  SFX_IN_PAUSE_UNDER_DB,
+  SFX_MIN_GAP_MS,
+  SFX_PEAK_IN_PAUSE_UNDER_DB,
+  SFX_PEAK_UNDER_VOICE_PEAK_DB,
+  SFX_TAIL_MS,
+  SFX_UNDER_VOICE_DB,
+  COMEDY_MAX_MS,
+  SOUND_PLAYOUT_MAX_MS,
+  sfxVolume,
+  soundLevel,
+  VOICE_GAIN_RANGE_DB,
+  VOICE_PEAK_CEILING_DB,
+  VOICE_TARGET_LUFS,
+  voiceLoudness,
+} from "../../edit-plan/audio-levels.js";
+import { filmDir, type FilmManifest, type FilmSound } from "../../edit-plan/code-film/build.js";
+import { integratedLufs, pausesBetween } from "../../edit-plan/music-bed.js";
+import { findSystemSound, getSystemSoundLibrary, systemSoundPath } from "../../assets/sound-effects/system-catalog.js";
+import { musicCueClips, musicCuesFor } from "../../edit-plan/music-cues.js";
+import { loadPlanSetup } from "../../edit-plan/plan-setup.js";
+import { soundPicksFor } from "../../edit-plan/sound-direction.js";
+import { SOUND_MEANINGS, soundLibrary, type LibrarySound } from "../../edit-plan/sound-library.js";
+import type { SoundMomentItem } from "../../edit-plan/tasks/pick-sounds.js";
+import { isBuilt, loadState, clipFile, stillFile, type SceneState } from "./film.js";
+import { paperDir } from "./kit.js";
+import { ffmpeg, PAPER_FPS } from "./runtime.js";
+import { LEAD_MS, sceneMs } from "./timing.js";
+
+/**
+ * The filmed scenes put together into the film "Dựng" opens (`edit-plan/code-film`): their clips joined, the voice on
+ * them, Sunbee's effects on the moments the storyboard named, music where the script asks for it, the subtitles. The
+ * place ambience is chosen when the plan is made (`withPlaceSound`). The film holds the unbroken run of filmed scenes
+ * from the first one (scenes are made in order).
+ */
+
+/** Subtitles: Sunbee's Vietnamese cover font, in the lower band the scenes keep clear. */
+const SUBTITLE: FilmManifest["subtitle"] = {
+  fontId: "7267823191416902205",
+  fontName: "ReadexPro-bold",
+  size: 0.034,
+  color: "#ffffff",
+  strokeColor: "#1e1618",
+  strokeWidth: 0.07,
+  y: 0.83,
+};
+
+const rel = (file: string) => relative(dataDir(), file).split("\\").join("/");
+
+/** A library sound kept beside the film (the manifest only names files of the data folder). */
+async function keep(workDir: string, path: string): Promise<string> {
+  const dir = join(workDir, "sounds");
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${createHash("sha1").update(path).digest("hex").slice(0, 10)}-${basename(path, extname(path)).slice(0, 40)}${extname(path)}`);
+  if (!existsSync(file)) await copyFile(path, file);
+  return rel(file);
+}
+
+/**
+ * The scenes as one continuous picture. Each scene was filmed with a quiet lead before its voice and a tail after it, so
+ * laid end to end the words stopped for over a second at every cut. Here each clip loses most of that quiet and the
+ * clips dissolve into each other (the next scene's picture arrives just before its first word), so the voice runs on
+ * from one scene to the next with a breath between sentences. All lengths are whole frames.
+ */
+const FRAME_MS = 1000 / PAPER_FPS;
+/** A page turns just before the new scene shows; a paper sound within this of the join counts as that page; the sound is at most this long. */
+const PAPER_JOIN_LEAD_MS = 120;
+const PAPER_JOIN_REACH_MS = 350;
+const PAPER_JOIN_MAX_MS = 1300;
+/** The page-turning sounds of the library, in the order they take turns (the default for a scene change). */
+const PAPER_LEAVES = ["paper:page-flip", "paper:page-flip-02", "paper:page-turn", "paper:page-flip-03", "paper:page-flip-04", "paper:page-flip-sound-effect-no-copyrhgt-sound-effect-lnc"];
+const HEAD_FRAMES = 5;
+const OVERLAP_FRAMES = 7;
+const KEEP_TAIL_FRAMES = 11;
+
+interface Laid {
+  trimHead: number;
+  trimTail: number;
+  /** Where the scene starts in the film, and how long it is before the next one dissolves in (ms). */
+  startMs: number;
+  durationMs: number;
+}
+
+function layScenes(run: { state: SceneState; durationMs: number }[]): Laid[] {
+  const frames = (ms: number) => Math.round(ms / FRAME_MS);
+  const laid: Laid[] = [];
+  let at = 0;
+  run.forEach((s, i) => {
+    const last = i === run.length - 1;
+    const total = frames(s.durationMs);
+    const trimHead = i === 0 ? 0 : HEAD_FRAMES;
+    const afterVoice = total - frames(LEAD_MS) - frames(s.state.voiceMs);
+    const trimTail = last ? 0 : Math.max(0, afterVoice - KEEP_TAIL_FRAMES);
+    const kept = total - trimHead - trimTail;
+    const own = last ? kept : kept - OVERLAP_FRAMES;
+    laid.push({ trimHead, trimTail, startMs: Math.round(at * FRAME_MS), durationMs: Math.round(own * FRAME_MS) });
+    at += own;
+  });
+  return laid;
+}
+
+async function joinScenes(videoId: string, clips: string[], run: { durationMs: number }[], laid: Laid[], stamp: string): Promise<string> {
+  const dir = paperDir(videoId);
+  const out = join(dir, `picture-${createHash("sha1").update(`${stamp}|v2`).digest("hex").slice(0, 12)}.mp4`);
+  if (!existsSync(out)) {
+    const sec = (ms: number) => (ms / 1000).toFixed(4);
+    const parts = clips.map((_, i) => `[${i}:v]trim=start=${sec(laid[i]!.trimHead * FRAME_MS)}:end=${sec(run[i]!.durationMs - laid[i]!.trimTail * FRAME_MS)},setpts=PTS-STARTPTS,fps=${PAPER_FPS},format=yuv420p[v${i}]`);
+    let chain = "v0";
+    for (let i = 1; i < clips.length; i++) {
+      parts.push(`[${chain}][v${i}]xfade=transition=fade:duration=${sec(OVERLAP_FRAMES * FRAME_MS)}:offset=${sec(laid[i]!.startMs)}[x${i}]`);
+      chain = `x${i}`;
+    }
+    const args = clips.flatMap((c) => ["-i", c]);
+    await ffmpeg([...args, "-filter_complex", parts.join(";"), "-map", `[${chain}]`, "-an", "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", `${out}.tmp.mp4`]);
+    await rename(`${out}.tmp.mp4`, out);
+  }
+  for (const name of await readdir(dir)) {
+    if (/^picture-\w+\.mp4$/.test(name) && join(dir, name) !== out) await rm(join(dir, name), { force: true }).catch(() => {});
+  }
+  return out;
+}
+
+/** Writes the film's manifest from the filmed scenes. Returns how many scenes it holds, and what to tell the person. */
+export async function assembleFilm(user: User, videoId: string, options: { musicBed?: string } = {}): Promise<{ scenes: number; notes: string[] }> {
+  const setup = loadPlanSetup(user, videoId);
+  const filmed: { index: number; state: SceneState; durationMs: number }[] = [];
+  // Scenes the person asked to cut out of the film (`skip.json` beside the scenes): filmed and kept, just not in the film.
+  const skipped: number[] = await readFile(join(paperDir(videoId), "skip.json"), "utf8").then((t) => (JSON.parse(t) as { scenes?: number[] }).scenes ?? [], () => []);
+  for (const scene of setup.version.scenes) {
+    const state = await loadState(videoId, scene.index);
+    if (!isBuilt(videoId, scene, state)) break;
+    if (skipped.includes(scene.index)) continue;
+    filmed.push({ index: scene.index, state: state!, durationMs: sceneMs(state!.shots) });
+  }
+  if (filmed.length === 0) return { scenes: 0, notes: ["Cảnh đầu chưa quay xong: chưa ghép được phim (phim ghép lần lượt từ cảnh đầu)."] };
+  const laid = layScenes(filmed);
+  const picture = await joinScenes(videoId, filmed.map((s) => clipFile(videoId, s.index)), filmed, laid, filmed.map((s) => `${s.index}:${s.state.builtAt}:${Math.round(statSync(clipFile(videoId, s.index)).mtimeMs)}`).join("|"));
+  const run: FilmRunScene[] = filmed.map((s, i) => {
+    const l = laid[i]!;
+    const head = l.trimHead * FRAME_MS;
+    const placed = s.state.shots.flatMap((shot) => {
+      const startMs = Math.max(0, Math.round(shot.startMs - head));
+      const endMs = Math.min(l.durationMs, Math.round(shot.startMs + shot.durationMs - head));
+      return endMs > startMs ? [{ ...shot, startMs, durationMs: endMs - startMs }] : [];
+    });
+    return { index: s.index, state: s.state, startMs: l.startMs, durationMs: l.durationMs, shiftMs: Math.round(head), placed };
+  });
+  const lead = (scene: number) => LEAD_MS - (run.find((s) => s.index === scene)?.shiftMs ?? 0);
+  return composeFilm({
+    user, videoId, setup, run, picture, engine: "papercraft", fps: PAPER_FPS, workDir: paperDir(videoId),
+    leadMs: lead, stillOf: (scene, order) => stillFile(videoId, scene, order), ...(options.musicBed ? { musicBed: options.musicBed } : {}),
+  });
+}
+
+/** A scene of a film to compose: where it sits, its voice take, subtitle lines and shots (each with the sounds it asks for). */
+export interface FilmRunScene {
+  index: number;
+  state: Pick<SceneState, "voiceFile" | "voiceMs" | "lines" | "shots">;
+  startMs: number;
+  durationMs: number;
+  /** The quiet cut from the start of the scene's clip (its sounds and shots were timed from the uncut clip). */
+  shiftMs?: number;
+  /** The scene's shots as laid in the film (relative to its start); absent: the shots of its state. */
+  placed?: { order: number; startMs: number; durationMs: number }[];
+}
+
+export interface ComposeOptions {
+  user: User;
+  videoId: string;
+  setup: ReturnType<typeof loadPlanSetup>;
+  run: FilmRunScene[];
+  /** The scenes' clips as one picture (without words and sound). */
+  picture: string;
+  engine: NonNullable<FilmManifest["engine"]>;
+  fps: number;
+  /** A folder of this video's film maker, where the library sounds are kept. */
+  workDir: string;
+  /** Where the voice starts in a scene. */
+  leadMs: (scene: number) => number;
+  /** The still picture of a shot. */
+  stillOf: (scene: number, order: number) => string;
+  /** A library music track laid under the whole film (a choice made for one video; the app's own rule keeps music to the stretches that need it). */
+  musicBed?: string;
+}
+
+/** The film's manifest from filmed scenes: voice (house loudness), the sound step's effects, music, subtitles. */
+export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: number; notes: string[] }> {
+  const { user, videoId, setup, run, picture, engine, fps, workDir, leadMs, stillOf, musicBed } = opts;
+  const notes: string[] = [];
+  const durationMs = run.reduce((sum, s) => sum + s.durationMs, 0);
+
+  const voice: FilmSound[] = [];
+  const captions: FilmManifest["captions"] = [];
+  for (const s of run) {
+    if (!s.state.voiceFile) continue;
+    const heard = await voiceLoudness(s.state.voiceFile);
+    // Brought to the house loudness; the few peaks this lifts over the ceiling are held by the film's limiter at export
+    // (holding the gain back instead left the MP4 2 dB quiet).
+    const gain = heard ? Math.max(-VOICE_GAIN_RANGE_DB, Math.min(VOICE_GAIN_RANGE_DB, VOICE_TARGET_LUFS - heard.integrated)) : 0;
+    voice.push({
+      scene: s.index, file: rel(s.state.voiceFile), atMs: s.startMs + leadMs(s.index), inMs: 0, durationMs: s.state.voiceMs, fileMs: s.state.voiceMs,
+      volume: Math.round(10 ** (gain / 20) * 1000) / 1000, fadeInMs: 15, fadeOutMs: 15,
+    });
+    for (const line of s.state.lines) captions.push({ scene: s.index, startMs: s.startMs + leadMs(s.index) + line.fromMs, durationMs: line.toMs - line.fromMs, text: line.text });
+  }
+  const speech = captions.map((c) => ({ startMs: c.startMs, endMs: c.startMs + c.durationMs }));
+  const speaking = (from: number, to: number) => speech.find((c) => c.startMs < to && c.endMs > from);
+  const genre = setup.video.videoGenre;
+
+  // ---- effects: the moments the storyboard named, each given a library sound by the app's sound step
+  const moments: (SoundMomentItem & { atMs: number; scene: number })[] = run.flatMap((s) =>
+    s.state.shots.flatMap((shot) =>
+      shot.sounds.map((sound, n) => {
+        const atMs = Math.max(s.startMs, Math.round(s.startMs + shot.startMs + Math.min(Math.max(0, sound.at * 1000), Math.max(0, shot.durationMs - 100)) - (s.shiftMs ?? 0)));
+        return {
+          id: `m${s.index}-${shot.order}-${n + 1}`,
+          kind: "planned" as const,
+          atSec: Math.round(atMs / 100) / 10,
+          what: sound.what,
+          said: captions.filter((c) => c.startMs < atMs + 1500 && c.startMs + c.durationMs > atMs - 1500).map((c) => c.text).join(" "),
+          sceneRole: setup.version.scenes.find((v) => v.index === s.index)?.narrativeRole ?? "",
+          atMs,
+          scene: s.index,
+        };
+      }),
+    ),
+  );
+  const sounds: FilmManifest["sounds"] = [];
+  if (moments.length) {
+    const library = await soundLibrary();
+    const chosen = await soundPicksFor(
+      user,
+      moments.map(({ atMs: _atMs, scene: _scene, ...m }) => m),
+      library,
+      new Map(moments.map((m) => [m.id, { sceneIndex: m.scene, startSec: (run.find((s) => s.index === m.scene)?.startMs ?? 0) / 1000 }])),
+      genre ? VIDEO_GENRE_WORDS[genre] : undefined,
+      memeGapFor(genre),
+      "code",
+    );
+    if (chosen.note) notes.push(chosen.note);
+    if (chosen.wanted.length) notes.push(`Thư viện âm còn thiếu: ${chosen.wanted.join("; ")}`);
+    const byId = new Map(library.map((sound) => [sound.id, sound]));
+    const paperAt: number[] = [];
+    const place = async (sound: LibrarySound, scene: number, atMs: number, inMs: number, length: number, fadeInMs: number, fadeOutMs: number) => {
+      const level = await soundLevel(sound.path, inMs, length);
+      const over = speaking(atMs, atMs + Math.min(length, 800));
+      if (sound.id.startsWith("paper:")) paperAt.push(atMs);
+      sounds.push({
+        kind: "sfx", scene, file: await keep(workDir, sound.path), atMs, inMs, durationMs: length, fileMs: sound.durationMs, fadeInMs, fadeOutMs,
+        volume: level === null ? 0.3 : sfxVolume(level, VOICE_PEAK_CEILING_DB, over ? SFX_UNDER_VOICE_DB : SFX_IN_PAUSE_UNDER_DB, over ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB),
+      });
+    };
+    let last = -Infinity;
+    let lastRiser = -Infinity;
+    for (const moment of [...moments].sort((a, b) => a.atMs - b.atMs)) {
+      const pick = chosen.picks.get(moment.id);
+      const sound = pick?.soundId ? byId.get(pick.soundId) : undefined;
+      if (!pick || !sound) continue;
+      const comedy = SOUND_MEANINGS[pick.meaning].comedy;
+      let atMs = moment.atMs;
+      // A comic accent answers the words, it doesn't talk over them (audio-mix: it lands after the line).
+      if (comedy || sound.meme) {
+        const over = speaking(atMs, atMs + 300);
+        if (over) atMs = over.endMs;
+      }
+      if (atMs - last < SFX_MIN_GAP_MS || atMs >= durationMs - 200) continue;
+      const lead = pick.leadInId ? byId.get(pick.leadInId) : undefined;
+      if (lead && atMs - lastRiser >= RISER_MIN_GAP_MS) {
+        const end = atMs - RISER_BREATH_MS;
+        const length = Math.min(lead.activeMs, RISER_MAX_MS, end);
+        if (length >= RISER_MIN_MS) {
+          await place(lead, moment.scene, end - length, Math.max(0, lead.startMs + lead.activeMs - length), length, Math.min(250, Math.floor(length / 3)), 20);
+          lastRiser = atMs;
+        }
+      }
+      const whole = Math.min(sound.activeMs + SFX_TAIL_MS, sound.durationMs - sound.startMs, comedy ? COMEDY_MAX_MS : SOUND_PLAYOUT_MAX_MS);
+      const length = Math.min(whole, durationMs - atMs);
+      await place(sound, moment.scene, atMs, sound.startMs, length, 0, length < whole ? Math.min(300, Math.floor(length / 3)) : 0);
+      last = atMs;
+    }
+
+    // Paper: every scene change is a page turning, so it always has a paper sound (the default), whatever else the sound
+    // step put there (its own sounds stay). One already there within the join's reach is not doubled. The leaves rotate.
+    const joins = run.filter((s, n) => n > 0 && s.startMs < durationMs - 600);
+    let leaf = -1;
+    for (const s of joins) {
+      const at = Math.max(0, s.startMs - PAPER_JOIN_LEAD_MS);
+      if (paperAt.some((x) => Math.abs(x - at) <= PAPER_JOIN_REACH_MS)) continue;
+      const has = PAPER_LEAVES.filter((id) => byId.has(id));
+      if (!has.length) {
+        notes.push("Thư viện chưa có âm giấy (lật trang) cho chỗ chuyển cảnh.");
+        break;
+      }
+      leaf = (leaf + 1) % has.length;
+      const sound = byId.get(has[leaf]!)!;
+      await place(sound, s.index, at, sound.startMs, Math.min(sound.activeMs + SFX_TAIL_MS, sound.durationMs - sound.startMs, PAPER_JOIN_MAX_MS), 0, 40);
+    }
+  }
+
+  // ---- music: only on the stretches that need it (the script's marks, else the app's music step), never under it all
+  let music: FilmManifest["music"];
+  if (musicBed && voice.length > 0) {
+    // One track under the whole film, well under the voice and swelling a little in its pauses; in at the first frame, out slowly.
+    const track = getSystemSoundLibrary().sounds.find((t) => t.id === musicBed && t.category === "music");
+    const found = track && findSystemSound(track.id);
+    if (!track || !found) notes.push(`Không thấy bài nhạc nền ${musicBed} trong thư viện.`);
+    else {
+      const path = systemSoundPath(found);
+      const trackMs = Math.round(track.duration * 1000);
+      const endMs = Math.min(durationMs, trackMs);
+      const under = Math.min(MUSIC_UNDER_VOICE_MAX_DB, Math.max(MUSIC_UNDER_VOICE_MIN_DB, 20));
+      const cue = {
+        name: track.name, path, durationMs: trackMs, lufs: await integratedLufs(path, Math.min(track.duration, 60), 0), targetLufs: VOICE_TARGET_LUFS - under,
+        startMs: 0, endMs, sourceStartMs: 0, fadeInMs: 1500, fadeOutMs: 3000, need: "một lớp nhạc nhẹ liền mạch giữa các cảnh", mood: "nhẹ, đều",
+      };
+      music = { media: [{ id: "mus1", file: await keep(workDir, path), durationMs: trackMs }], clips: musicCueClips(cue, "mus1", pausesBetween(speech, durationMs), [], 1), bed: { name: track.name, lufs: cue.lufs, targetLufs: cue.targetLufs } };
+      notes.push(`Nhạc nền chạy suốt phim: ${track.name}${endMs < durationMs ? " (bài ngắn hơn phim: dừng trước cuối)" : ""}.`);
+    }
+  } else if (setup.recipe.music.enabled && setup.recipe.music.volumeDb > -40 && voice.length > 0) {
+    const under = Math.min(MUSIC_UNDER_VOICE_MAX_DB, Math.max(MUSIC_UNDER_VOICE_MIN_DB, -setup.recipe.music.volumeDb));
+    try {
+      const picked = await musicCuesFor(
+        user,
+        run.map((s) => {
+          const scene = setup.version.scenes.find((v) => v.index === s.index);
+          return {
+            index: s.index,
+            startMs: s.startMs,
+            durationMs: s.durationMs,
+            said: scene?.narration ?? "",
+            setting: scene?.visualDescription ?? "",
+            drone: false,
+            ...(scene?.music ? { music: scene.music } : {}),
+          };
+        }),
+        speech,
+        durationMs,
+        VOICE_TARGET_LUFS - under,
+        genre ? VIDEO_GENRE_WORDS[genre] : undefined,
+        "code",
+      );
+      if (picked.note) notes.push(picked.note);
+      const pauses = pausesBetween(speech, durationMs);
+      const media: NonNullable<FilmManifest["music"]>["media"] = [];
+      const clips: NonNullable<FilmManifest["music"]>["clips"] = [];
+      for (const [n, cue] of picked.cues.entries()) {
+        const id = `mus${n + 1}`;
+        media.push({ id, file: await keep(workDir, cue.path), durationMs: cue.durationMs });
+        clips.push(...musicCueClips(cue, id, pauses, [], n + 1));
+      }
+      if (clips.length) music = { media, clips };
+    } catch (err) {
+      logger.warn("paper film music", { videoId, error: err instanceof Error ? err.message : String(err) });
+      notes.push("Chưa chọn được nhạc nền cho phim.");
+    }
+  }
+
+  const manifest: FilmManifest = {
+    version: 1,
+    engine,
+    videoId,
+    fps,
+    width: setup.canvas.width,
+    height: setup.canvas.height,
+    durationMs,
+    picture: rel(picture),
+    pictureHasWords: false,
+    scenes: run.map((s) => ({ index: s.index, startMs: s.startMs, durationMs: s.durationMs })),
+    shots: run.flatMap((s) =>
+      (s.placed ?? s.state.shots).map((shot) => ({ scene: s.index, order: shot.order, startMs: s.startMs + shot.startMs, durationMs: shot.durationMs, still: rel(stillOf(s.index, shot.order)) })),
+    ),
+    voice,
+    sounds,
+    captions,
+    subtitle: SUBTITLE,
+    ...(music ? { music } : {}),
+  };
+  const dir = filmDir(videoId);
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, "manifest.json");
+  // A film made another way is kept beside, never lost.
+  const before = await readFile(file, "utf8").catch(() => null);
+  if (before && (JSON.parse(before) as FilmManifest).engine !== engine) {
+    await writeFile(join(dir, `manifest.before-${engine}.json`), before);
+    notes.push(`Video này đã có bản phim làm cách khác: đã giữ lại ở manifest.before-${engine}.json. Các chỉnh tay cũ ở bước Dựng có thể không còn khớp.`);
+  }
+  await writeFile(`${file}.tmp`, JSON.stringify(manifest, null, 1));
+  await rename(`${file}.tmp`, file);
+  return { scenes: run.length, notes };
+}
+
+/** How many scenes the paper film on disk holds (0: none yet; a film made another way is not one). */
+export async function filmScenes(videoId: string): Promise<number> {
+  const manifest = await readFile(join(filmDir(videoId), "manifest.json"), "utf8").catch(() => null);
+  if (!manifest) return 0;
+  const film = JSON.parse(manifest) as FilmManifest;
+  return film.engine === "papercraft" ? film.scenes.length : 0;
+}

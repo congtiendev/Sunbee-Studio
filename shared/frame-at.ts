@@ -34,6 +34,8 @@ export interface FrameLayer {
   flipH: boolean;
   /** −1..1, 0 = as drawn (the backdrop dimmed while illustrations are on). */
   brightness: number;
+  /** Video media only (`video` option): the moment of the file that shows now. */
+  sourceMs?: number;
 }
 
 /** Words on screen: a pop-up text or a subtitle. */
@@ -61,6 +63,8 @@ export interface Frame {
 export interface FrameOptions {
   /** Include decoration layers (`DECOR_LAYER` and above: the swarm of cursors). Default false. */
   decor?: boolean;
+  /** Include video clips, each with its `sourceMs` (the editor's player; the code renderer draws pictures only). */
+  video?: boolean;
 }
 
 const live = (clip: { startMs: number; durationMs: number }, ms: number) =>
@@ -74,7 +78,10 @@ export function createFrameAt(
   const media = new Map(timeline.media.map((m) => [m.id, m]));
   const visual = timeline.visual
     .filter((clip) => options.decor || clip.layer < DECOR_LAYER)
-    .filter((clip) => media.get(clip.mediaId)?.kind === "image")
+    .filter((clip) => {
+      const kind = media.get(clip.mediaId)?.kind;
+      return kind === "image" || (options.video === true && kind === "video");
+    })
     .sort((a, b) => a.layer - b.layer || a.startMs - b.startMs);
   const { subtitleStyle } = timeline;
   const { y: subtitleY, ...subtitleLook } = subtitleStyle;
@@ -98,6 +105,9 @@ export function createFrameAt(
         opacity: tr.opacity,
         flipH: clip.flip?.horizontal === true,
         brightness: keyframeValue(clip.keyframes, "brightness", rel) ?? 0,
+        ...(media.get(clip.mediaId)!.kind === "video"
+          ? { sourceMs: (clip.sourceStartMs ?? 0) + rel * (clip.speed ?? 1) }
+          : {}),
       });
     }
     const words: FrameWord[] = [];

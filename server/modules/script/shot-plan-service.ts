@@ -21,6 +21,16 @@ import type {
   User,
   VisualPlan,
 } from "../../../shared/types.js";
+import { isAmbient } from "../../../shared/types.js";
+import {
+  faceSheetDescription,
+  isFaceSheet,
+  puppetBodyDescription,
+  type CharacterStyle,
+  type EyeKind,
+  type FaceMode,
+  type Mood,
+} from "../../../shared/puppet.js";
 import {
   MissingApiKeyError,
   hasProviderKey,
@@ -42,11 +52,13 @@ import { editSkillRules } from "./edit-skill-rules.js";
 import { furnitureFaultText, furnitureFaults } from "./furniture-check.js";
 import { detachedHandsFaults, detachedHandsText, limbBesideBodyFaults, limbBesideBodyText } from "./hands-check.js";
 import { planEditForVideo } from "./plan-edit-service.js";
+import { planAmbienceForScenes } from "./ambience-service.js";
 import {
   getScriptAnalysisById,
   mergeAnalyzedScenes,
   setVisualPlan,
 } from "./repo.js";
+import { insertProductPhotos } from "../assets/product-photo-insert.js";
 import { planReuseTask } from "./tasks/plan-reuse.js";
 import {
   pickedAssetIdsOf,
@@ -100,6 +112,62 @@ function keepAssetIds(
       };
     }
     return { ...asset, id: match!.id };
+  });
+}
+
+/** The planner's extra words on an asset in the puppet style, before they are turned into the asset's own fields. */
+type PlannedPuppetAsset = RequiredAsset & { face?: string; mood?: Mood; eyes?: EyeKind };
+
+/** A person picture the planner marked to animate: a single cutout, not a sheet. */
+function animatedFace(asset: PlannedPuppetAsset): boolean {
+  return (asset.face === "talk" || asset.face === "react") && asset.type === "image" && asset.layer === "cutout" && !isSheet(asset);
+}
+
+/** What a puppet plan must not do, in words to ask again with. */
+function puppetFaults(assets: PlannedPuppetAsset[]): string[] {
+  return assets
+    .filter((a) => (a.face === "talk" || a.face === "react") && isSheet(a))
+    .map(
+      (a) =>
+        `kiểu "thân cố định + mặt rời": người nói hoặc phản ứng tại chỗ đang là sprite sheet ("${a.description.slice(0, 100)}") → MỘT ảnh cutout đơn một tư thế (miệng và mắt app tự ghép)`,
+    );
+}
+
+/**
+ * A plan's people in their puppet form: the planner's `face`/`mood`/`eyes` become `RequiredAsset.puppet` and the body's
+ * words say the face is free and how it looks. In the frames style (and for every other asset) the extra words go.
+ */
+function puppetBodies(assets: PlannedPuppetAsset[], style: CharacterStyle): RequiredAsset[] {
+  return assets.map((planned) => {
+    const { face, mood, eyes, ...asset } = planned;
+    if (style !== "puppet" || !animatedFace(planned)) return asset;
+    const puppet = {
+      face: face as FaceMode,
+      mood: mood ?? "neutral",
+      // Teeth and talking don't mix.
+      eyes: eyes === "grimace" && face === "talk" ? ("shock" as const) : (eyes ?? "blink"),
+    };
+    return { ...asset, puppet, description: puppetBodyDescription(asset.description, puppet.mood) };
+  });
+}
+
+/** Each puppet body with its face sheet after it; an old sheet of the same body and words keeps its id (and its pick). */
+function withFaceSheets(assets: RequiredAsset[], old: RequiredAsset[]): RequiredAsset[] {
+  return assets.flatMap((body) => {
+    if (!body.puppet) return [body];
+    const description = faceSheetDescription(body.description, body.puppet.mood, body.puppet.eyes);
+    const same = old.find((a) => a.faceOf === body.id && a.description === description);
+    const sheet: RequiredAsset = {
+      id: same?.id ?? randomUUID(),
+      type: "image",
+      source: "generate",
+      layer: "cutout",
+      description,
+      placement: "Không đặt lên hình: tấm mặt để app ghép miệng và mắt lên thân",
+      ...(body.shot !== undefined ? { shot: body.shot } : {}),
+      faceOf: body.id,
+    };
+    return [body, sheet];
   });
 }
 
@@ -327,7 +395,7 @@ function libraryFor(
   for (const scene of scenes) {
     if (indices.includes(scene.index)) continue;
     for (const asset of scene.requiredAssets) {
-      if (!needsPicture(asset)) continue;
+      if (!needsPicture(asset) || isFaceSheet(asset)) continue;
       for (const name of asset.sets ?? []) setNames.add(name);
       const kind = isSheet(asset)
         ? "sprite"
@@ -508,7 +576,13 @@ export async function planShotsForRange(
   const batch = version.scenes
     .filter((s) => s.index >= req.fromScene && s.index <= req.toScene)
     .slice(0, PLAN_SHOTS_BATCH * 2)
-    .map((s) => (req.fresh ? { ...s, shots: [], requiredAssets: [] } : s));
+    .map((s) =>
+      req.fresh
+        ? { ...s, shots: [], requiredAssets: [] }
+        : // (The ambient sprites are not the planner's: they are kept below with their background.)
+          // (A face sheet is the app's own too: made again from the new plan below.)
+          { ...s, requiredAssets: s.requiredAssets.filter((a) => !isAmbient(a) && !isFaceSheet(a)) },
+    );
   if (batch.length === 0)
     throw new Error("Không có cảnh nào trong khoảng đã chọn.");
   const indices = batch.map((s) => s.index);
@@ -545,11 +619,15 @@ export async function planShotsForRange(
     ...model,
   };
   const before = version.scenes.find((s) => s.index === indices[0]! - 1);
-  const ask = (scenes: ScriptScene[], fix?: string) =>
+  /** How a scene's people are animated: what was asked, else what it was planned with. */
+  const styleOf = (index: number): CharacterStyle =>
+    req.characterStyle ?? version!.scenes.find((s) => s.index === index)?.characterStyle ?? "frames";
+  const askStyle = (scenes: ScriptScene[], style: CharacterStyle, fix?: string) =>
     runTask(
       planShotsTask,
       {
         ...common,
+        ...(style === "puppet" ? { characterStyle: style } : {}),
         scenes,
         ...(before ? { previousScene: before } : {}),
         sharedPlan: sharedPlanFor(
@@ -564,6 +642,13 @@ export async function planShotsForRange(
       },
       ctx,
     );
+  // One call plans one style; a redo over scenes of both (no style asked: each keeps its own) asks once per style.
+  const ask = async (scenes: ScriptScene[], fix?: string) => {
+    const styles = [...new Set(scenes.map((s) => styleOf(s.index)))];
+    const answers = [];
+    for (const style of styles) answers.push(await askStyle(scenes.filter((s) => styleOf(s.index) === style), style, fix));
+    return { scenes: answers.flatMap((a) => a.scenes) };
+  };
 
   const planned = new Map((await ask(batch)).scenes.map((s) => [s.index, s]));
   // The checks: what a planned scene must never do (each problem in words, to ask again for that scene).
@@ -633,6 +718,8 @@ export async function planShotsForRange(
         (a) =>
           `ảnh AI vẽ phương tiện/đồ vật lớn (\"${a.description.slice(0, 110)}\") → KHÔNG vẽ: tách thành tài nguyên riêng 'Ảnh thật (tách nền): <vật>, nhìn <góc>' (type image, layer cutout, đặt TRƯỚC sprite trong requiredAssets của shot); sprite người chỉ vẽ dáng ngồi/đứng (yên vô hình) và ghi 'không vẽ xe'`,
       ),
+    // A puppet-style person who talks or reacts is one picture, never a sheet.
+    ...(styleOf(p.index) === "puppet" ? puppetFaults(p.requiredAssets) : []),
     ...denseSprites(p).map(
       ({ asset, frames, sec }) =>
         `sprite ${frames} khung trong shot ${sec} giây quá dày (\"${asset.description.slice(0, 80)}\") → tối đa ~8 khung mỗi 1,5 giây: bớt khung hoặc kéo dài shot`,
@@ -687,15 +774,23 @@ export async function planShotsForRange(
   let scenes = version.scenes.map((scene): ScriptScene => {
     const plan = planned.get(scene.index);
     if (!plan) return scene;
-    const requiredAssets = keepAssetIds(
-      scene.requiredAssets,
-      plan.requiredAssets,
+    const style = styleOf(scene.index);
+    const keptPlan = keepAssetIds(
+      scene.requiredAssets.filter((a) => !isAmbient(a) && !isFaceSheet(a)),
+      puppetBodies(plan.requiredAssets, style),
     );
+    // A background kept (same words, same id) keeps its ambient sprites and their picks.
+    const backgrounds = new Set(keptPlan.map((a) => a.id));
+    const requiredAssets = [
+      // Each puppet body is followed by its face sheet (the old one, with its pick, when its words are the same).
+      ...withFaceSheets(keptPlan, scene.requiredAssets.filter(isFaceSheet)),
+      ...scene.requiredAssets.filter((a) => a.ambientOf && backgrounds.has(a.ambientOf)),
+    ];
     const kept = new Set(requiredAssets.map((a) => a.id));
     dropped.push(
       ...scene.requiredAssets.map((a) => a.id).filter((id) => !kept.has(id)),
     );
-    return { ...scene, shots: plan.shots, requiredAssets };
+    return { ...scene, shots: plan.shots, requiredAssets, characterStyle: style };
   });
   // The "nền ảnh thật" switch: the planned backgrounds of the chosen places become real photos (the choice is kept
   // on the plan across batches); off, a background that was a real photo is drawn again and its photo pick goes.
@@ -733,6 +828,23 @@ export async function planShotsForRange(
   // The box of problems about these scenes' old pictures: the pictures are new now.
   resolvePictureIssuesOfScenes(req.videoId, [...planned.keys()]);
 
+  // RULE (13/12/2026, the user: "lần sau tạo bg có cảnh vật thì ít nhất chúng cần chuyển động"): the planned backgrounds
+  // get their ambient sprites — the things in them that move in life, each a looping sprite over its own spot.
+  try {
+    version = (await planAmbienceForScenes(caller, req.videoId, version.id, indices)).version ?? version;
+  } catch (err) {
+    logger.warn("ambient sprites after shots", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+  // A sales video's product photos go into the planned shots as real photos, so nothing is drawn for the product.
+  try {
+    version = insertProductPhotos(caller, req.videoId, version.id)?.version ?? version;
+  } catch (err) {
+    logger.warn("product photos after shots", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
   // The planned scenes get their edit plan (transitions, sounds, places) now that they have shots.
   try {
     version = await planEditForVideo(caller, req.videoId, version.id, {

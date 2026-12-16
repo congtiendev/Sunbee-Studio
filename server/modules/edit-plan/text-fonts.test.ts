@@ -7,6 +7,6 @@ void test("the house fonts, asked of no one: a video with no words of its own on
   const fonts = await defaultTextFonts("Video code: chữ trên hình đã vẽ trong phim.");
   assert.equal(fonts.chosenBy, "default");
   assert.equal(fonts.reason, "Video code: chữ trên hình đã vẽ trong phim.");
-  assert.equal(fonts.title.key, "font:Kanit_Black");
+  assert.equal(fonts.title.key, "font:Grandstander_Regular");
   assert.equal(fonts.body.key, "font:Nunito");
 });

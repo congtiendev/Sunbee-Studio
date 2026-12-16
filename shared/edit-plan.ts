@@ -115,6 +115,8 @@ export interface EditPlanResponse {
   review?: EditReviewState;
   /** Who decided each picture's place and which rules moved it after (the reviewer reads it; absent: older plans). */
   layoutTrace?: EditLayoutTrace[];
+  /** A code video's film: the picture is one finished video, so only its sounds and words are edited here. */
+  codeFilm?: { pictureHasWords: boolean };
 }
 
 /**
@@ -271,6 +273,8 @@ export interface EditReviewExport {
   /** The scenes it covers ("canh1-10" in its name); absent for an export of the whole video. */
   fromScene?: number;
   toScene?: number;
+  /** The words of the film's `.srt` beside it: none of them is drawn in the picture, a player shows them. */
+  captions?: { startMs: number; durationMs: number; text: string }[];
 }
 
 /** GET /api/edit-plan/review/exports — the exports found, newest first; `planBuiltAt`: when the saved build was made. */
@@ -537,6 +541,8 @@ export interface CodeMp4ExportRequest {
   force?: boolean;
   fromScene?: number;
   toScene?: number;
+  /** A code video's film: the subtitles drawn into the picture (else left out, with an .srt beside the MP4). */
+  burnSubtitles?: boolean;
 }
 
 export interface CodeMp4ExportResponse {
@@ -598,6 +604,48 @@ export interface EditStyleLearnResponse {
   summary: string;
   effects: string[];
   measurements: EditStyleMeasurements;
+}
+
+/** The made-up voice a sprite preview plays against: 2 s speaking / 1 s quiet, all speaking, or all quiet. */
+export type SpritePreviewTalk = "pattern" | "always" | "never";
+
+/**
+ * GET /api/edit-plan/sprite-preview?videoId=&assetId=&person=&talk= — step 2's sprite preview: the picked sheet cut by
+ * the builder's own code (frames at `…/sprite-preview/frame?…&i=`) and the order it would show them in a shot.
+ */
+export interface SpritePreviewResponse {
+  assetId: string;
+  sourceUrl: string;
+  sourceWidth: number;
+  sourceHeight: number;
+  grid: { cols: number; rows: number; frames: number };
+  /** Where the grid came from: the words, the clear gutters, the picture's own cells, or none (one picture). */
+  gridFrom: "words" | "gutters" | "picture" | "none";
+  /** Cut as a person (lined up on the body); `guessedPerson` is what the words say. */
+  person: boolean;
+  guessedPerson: boolean;
+  hints: { bust: boolean; inPlace: boolean; limb: boolean };
+  /** Every cut frame has this size (the frames share one box). */
+  frameWidth: number;
+  frameHeight: number;
+  frames: number;
+  /** Per frame: outline change against the first frame / against the frame before it (0–1). */
+  frameShape?: number[];
+  frameStep?: number[];
+  /** Frames that differ visibly from the one kept before. */
+  distinct?: number;
+  /** How the builder plays it: a loop (talking/idle), once across the shot while talking, or an action once. */
+  mode: "loop" | "spread" | "once";
+  frameMs: number;
+  /** A loop uses only the frames that keep the pose. */
+  loopFrames?: number[];
+  /** A person talking while acting: frames grouped in poses, each changed at a break of the voice. */
+  poses?: number[][];
+  talk: SpritePreviewTalk;
+  talkPattern: { onMs: number; cycleMs: number };
+  durationMs: number;
+  /** Which frame shows when (ms from the shot's start), as `spriteSchedule` lays it. */
+  schedule: { frame: number; from: number; to: number }[];
 }
 
 /** GET /api/edit-plan/build-preview?videoId=&fromScene=&toScene= — what step 3's "đội agent dựng" view shows while a build runs. */

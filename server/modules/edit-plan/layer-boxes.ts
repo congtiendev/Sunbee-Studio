@@ -13,7 +13,7 @@ import { boxOf } from "../script/schema.js";
 import { isSpriteSheet } from "./sprites.js";
 import { placeLayersTask, type LayerShotInput } from "./tasks/place-layers.js";
 import { composeShotTask, type ComposeRelation, type ComposeShotDef } from "./tasks/compose-shot.js";
-import { againstBox, coverOf, gridOf, LOCATE_MAX_SHIFT, LOCATE_MIN_SCORE, LOCATE_AGREED_SCORE, ThumbnailLocator, type PickedPicture } from "./thumbnail-locate.js";
+import { againstBox, anotherThing, coverOf, gridOf, LOCATE_MIN_SCORE, LOCATE_AGREED_SCORE, ThumbnailLocator, type PickedPicture } from "./thumbnail-locate.js";
 
 type Caller = { id: string; role: string };
 type Scene = ScriptAnalysisRecord["scenes"][number];
@@ -90,14 +90,16 @@ export interface ComposedRelation {
 }
 
 /** A layer the builder lays over the background: a cutout picture, a sprite sheet, a line of editor text. */
-const isLayer = (a: RequiredAsset) => a.layer === "cutout" && (a.type === "image" || a.type === "graphic");
+// (Not a background's ambient sprite: laid by the builder over its spot on the background, outside the layout.)
+// (Nor a puppet body's face sheet: it is only cut into the body's mouth and eyes.)
+const isLayer = (a: RequiredAsset) => a.layer === "cutout" && (a.type === "image" || a.type === "graphic") && !a.ambientOf && !a.faceOf;
 
 /** The shots of a scene as the placing task reads them: each shot's own background and layers. */
 function shotsOf(scene: Scene): (LayerShotInput & { backgroundAsset?: RequiredAsset; layerAssets: RequiredAsset[] })[] {
   const shots = [...(scene.shots ?? [])].sort((a, b) => a.order - b.order);
   const orders = new Set(shots.map((s) => s.order));
   const ofShot = (order: number) =>
-    scene.requiredAssets.filter((a) => a.shot === order || ((!a.shot || !orders.has(a.shot)) && order === shots[0]?.order));
+    scene.requiredAssets.filter((a) => !a.ambientOf && !a.faceOf && (a.shot === order || ((!a.shot || !orders.has(a.shot)) && order === shots[0]?.order)));
   let lastBackground: RequiredAsset | undefined;
   return shots.map((shot) => {
     const own = ofShot(shot.order);
@@ -143,7 +145,7 @@ async function shotThumbnailImage(picture: PickedPicture): Promise<string | null
 }
 
 /** A small PNG of a picture (a sprite sheet: its first cell) for the task to look at, cached; with its aspect. */
-async function thumbnailOf(picture: PickedPicture, asset: RequiredAsset): Promise<{ dataUrl: string; aspect: number } | null> {
+export async function thumbnailOf(picture: PickedPicture, asset: RequiredAsset): Promise<{ dataUrl: string; aspect: number } | null> {
   const grid = await gridOf(picture, asset);
   // Named by the file it is made from as well (2/12/2026: a copy of the picture made by the build under the same file id
   // — the old desk-strip removal — was read back by later builds as the picture itself).
@@ -561,8 +563,11 @@ export async function layerBoxesFor(
           );
           continue;
         }
-        if (shift > LOCATE_MAX_SHIFT) {
-          unmeasured.set(layerKey, `chỗ khớp nhất cách khung AI ${Math.round(shift * 100)}% khung hình — có thể là vật khác giống nó`);
+        if (anotherThing(score, at, box)) {
+          unmeasured.set(
+            layerKey,
+            `chỗ khớp nhất cách khung AI ${Math.round(shift * 100)}% khung hình, cỡ ×${sizeRatio.toFixed(2)} — có thể là vật khác giống nó`,
+          );
           continue;
         }
         const exact = { left: round(at.left), top: round(at.top), width: round(at.width), height: round(at.height) };

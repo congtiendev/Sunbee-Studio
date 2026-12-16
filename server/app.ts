@@ -18,6 +18,7 @@ import promptsRouter from "./routes/prompts.js";
 import settingsRouter from "./routes/settings.js";
 import templatesRouter from "./routes/templates.js";
 import videosRouter from "./routes/videos.js";
+import productImagesRouter from "./routes/product-images.js";
 
 export function createApp() {
   const app = express();
@@ -45,6 +46,7 @@ export function createApp() {
   app.use("/api/projects", projectsRouter);
   app.use("/api/categories", categoriesRouter);
   app.use("/api/videos", videosRouter);
+  app.use("/api/videos", productImagesRouter);
   app.use("/api/data", dataRouter);
   app.use("/api/files", filesRouter);
   app.use("/api/documents", documentsRouter);

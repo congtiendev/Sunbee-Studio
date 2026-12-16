@@ -16,6 +16,7 @@ import { loadPlanSetup, type Caller } from "../plan-setup.js";
 import { approvedScenesOf, BUILD_RULES_VERSION } from "../build-inputs.js";
 import { VOICE_TARGET_LUFS } from "../audio-levels.js";
 import { loadSavedPlan } from "../saved-plans.js";
+import { editSkillRules } from "../../script/edit-skill-rules.js";
 import {
   reviewExportTask,
   type ExportFinding,
@@ -210,6 +211,7 @@ async function look(
         durationSec,
         audio,
         ...(handled.length ? { handled } : {}),
+        ...(video.videoFormat === "image" ? { skillRules: editSkillRules("review") ?? undefined } : {}),
         provider: "claude",
       },
       ctx,

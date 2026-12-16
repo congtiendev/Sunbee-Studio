@@ -1,6 +1,7 @@
 import { defaultModelFor } from "../../../../shared/script-cost-estimate.js";
 import type { ProviderKey } from "../../../services/ai/providers/index.js";
 import { defineTask, promptOf, providerFor } from "../../../services/ai/task.js";
+import { skillBlock } from "../../script/edit-skill-rules.js";
 
 /**
  * The AI looks at the picked pictures beside their words (V4 24/11/2026: after 17 builds scenes 1–5 still showed the
@@ -120,7 +121,10 @@ export const checkPicturesTask = defineTask<CheckPicturesInput, PictureVerdict[]
         : null,
     ]
       .filter(Boolean)
-      .join("\n\n");
+      .join("\n\n")
+      // (Not part of a check's saved key: a changed rule is applied to new and changed pictures, it never re-judges
+      // the ones already passed.)
+      .concat(skillBlock("pictures", "LUẬT VẼ CỦA SKILL (để biết ảnh phải ra sao; vẫn chỉ báo lỗi người xem nhận ra, đúng tiêu chí ở trên):"));
     const result = await providerFor(ctx, input.provider).generateStructured<{
       pictures: { id: string; seen?: string; problems?: { text?: string; viewerSees?: boolean }[]; minor?: string[] }[];
     }>({

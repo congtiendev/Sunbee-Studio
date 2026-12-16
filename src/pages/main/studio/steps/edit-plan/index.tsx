@@ -138,6 +138,7 @@ export default function EditPlanStep({
   const [learnOpen, setLearnOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [videoName, setVideoName] = useState("");
+  const [subtitlesOff, setSubtitlesOff] = useState(false);
   /** The settings asked for before a build, and per scene what it keeps as built before / builds now. */
   const [buildOpen, setBuildOpen] = useState(false);
   const [buildScenes, setBuildScenes] = useState<EditBuildSceneStatus[]>([]);
@@ -288,6 +289,7 @@ export default function EditPlanStep({
         setEditSkills(templates.filter((skill) => skill.type === "editing"));
         setSkillChoice(video.editSkillId ?? ANALYSIS_SKILL);
         setVideoName(video.name);
+        setSubtitlesOff(video.subtitlesOff === true);
         // Opening the step builds nothing and exports nothing: only the "Dựng" button does (user, 23/11/2026:
         // "không tự động dựng mà phải cần tôi bấm"). A saved plan that is out of date says so.
       })
@@ -311,6 +313,18 @@ export default function EditPlanStep({
       });
       await load();
     } catch (err) {
+      setError(errorMessage(err));
+    }
+  };
+
+  /** The monitor's subtitle switch: kept on the video, so every export follows it. */
+  const toggleSubtitles = async () => {
+    const off = !subtitlesOff;
+    setSubtitlesOff(off);
+    try {
+      await apiClient.videos.update(videoId, { subtitlesOff: off });
+    } catch (err) {
+      setSubtitlesOff(!off);
       setError(errorMessage(err));
     }
   };
@@ -795,6 +809,8 @@ export default function EditPlanStep({
               onOpenSettings={() => setSettingsOpen(true)}
               {...(editorHeader ? { header: editorHeader } : {})}
               onBusyChange={onBusyChange}
+              subtitlesOff={subtitlesOff}
+              onToggleSubtitles={() => void toggleSubtitles()}
             />
           )}
 

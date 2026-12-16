@@ -29,6 +29,8 @@ import {
 import { chunkScriptText, mergeAnalyzeResults, splitFramesInto } from "./chunking.js";
 import { loadScriptContext, videoFrameRatioFor, videoGenreWordsFor, visualStyleFor } from "./context-loader.js";
 import { getVideo, updateVideoPipeline } from "../../services/db/videos-repo.js";
+import { needsProductImages } from "../../../shared/product-images.js";
+import { makeProductPhotoPlan } from "../assets/product-photo-plan-service.js";
 import { getScriptAnalysisById, saveScriptVersion, updateAnalyzedScenes } from "./repo.js";
 import { analyzeScriptTask } from "./tasks/analyze.js";
 import { extractCharactersTask } from "./tasks/extract-characters.js";
@@ -166,6 +168,18 @@ export async function analyzeScriptForUser(
       characterRoster = (await completeRosterForVersion(caller, version.id)).characterRoster ?? characterRoster;
     } catch (err) {
       logger.warn("complete roster after analyze", { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  // A sales video's scenes say how many product photos they ask for: known as soon as the breakdown is done, so step 2
+  // opens with its places ready instead of reading the scenes then (non-fatal: step 2 offers the button too).
+  if (req.videoId) {
+    const video = getVideo(caller.id, caller.role === "admin", req.videoId);
+    if (video && needsProductImages(video.videoGenre)) {
+      try {
+        await makeProductPhotoPlan(caller, video, version);
+      } catch (err) {
+        logger.warn("product photo plan after analyze", { error: err instanceof Error ? err.message : String(err) });
+      }
     }
   }
   // Shots, pictures and the edit plan come at the prompt step, a few scenes at a time (`planShotsForRange`).

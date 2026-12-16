@@ -1,3 +1,4 @@
+import { EYE_KINDS, MOODS, type CharacterStyle } from "../../../../shared/puppet.js";
 import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
 import type {
   RequiredAsset,
@@ -42,6 +43,8 @@ export interface PlanShotsInput {
   fix?: string;
   /** The video's "nền ảnh thật" switch is on: wide/medium backgrounds are empty places (people are sprites on top). */
   realBackgrounds?: boolean;
+  /** How people are animated (`shared/puppet.ts`); absent: "frames" (sprite sheets). */
+  characterStyle?: CharacterStyle;
   videoGenre?: string;
   visualStyle?: string;
   frameRatio?: string;
@@ -57,6 +60,18 @@ export interface PlanShotsInput {
  */
 export const REAL_BACKGROUND_PLAN_RULE =
   "NỀN ẢNH THẬT ĐANG BẬT (nền của những nơi chỉ xuất hiện MỘT lần trong video, từ MỘT góc, sẽ là ảnh chụp thật; nơi lặp lại qua nhiều cảnh hoặc nhiều góc luôn do AI vẽ một lần rồi dùng lại để giống nhau — vì vậy một nơi dùng lại thì ĐỪNG đổi mô tả nền giữa các shot, và một nơi chỉ có một lần thì chỉ cần MỘT nền): ở shot TOÀN/TRUNG cảnh của một nơi, nền là NƠI CHỐN KHÔNG NGƯỜI — ghi rõ 'không người' trong mô tả nền; ghế, sofa, bàn là đồ nội thất có sẵn trong nền (sofa trống) hoặc thuộc sprite của người ngồi; MỌI người đang diễn (kể cả nhiều người ngồi cạnh nhau) là sprite/cutout riêng ghép lên nền. KHÔNG vẽ sẵn người vào nền toàn/trung cảnh và KHÔNG nhắc tên nhân vật trong mô tả nền (nói 'chỗ trống bên trái', không nói 'chừa chỗ cho Tùng'). Mô tả nền toàn/trung cảnh chỉ nói loại nơi, đồ vật cố định, giờ trong ngày và màu — như bức ảnh chụp một căn phòng trống. Vẽ sẵn người vào nền chỉ khi người nằm/ngồi lún trong đồ mềm (giường, chăn, bồn tắm, sofa lún) hoặc ở khung cận/POV/qua vai cần giấu chỗ ghép; những khung đó vẫn là nền vẽ.";
+
+/**
+ * The "puppet" character style: a person talking or reacting where they are is one fixed picture, and only the mouth and
+ * eyes move (pasted by the app from a face sheet it adds itself).
+ */
+export const PUPPET_PLAN_RULE =
+  "KIỂU DIỄN NHÂN VẬT: THÂN CỐ ĐỊNH + MẶT RỜI (thắng mọi luật sprite sheet ở trên đối với NGƯỜI NÓI, NGHE hay PHẢN ỨNG tại chỗ):\n" +
+  "- Mỗi người như vậy trong một shot là MỘT ảnh cutout ĐƠN (KHÔNG sprite sheet, KHÔNG nhiều khung): một tư thế giữ suốt shot (cử chỉ tay một lần thì chọn tư thế có sẵn tay đó), mặt nhìn thẳng hoặc 3/4, không gì che miệng và mắt (cốc, micro, điện thoại để dưới cằm hoặc sang bên). Đổi tư thế hay đổi tâm trạng = đổi shot. Miệng và mắt cử động do app ghép từ một tấm mặt riêng (app TỰ tạo, ĐỪNG liệt kê).\n" +
+  "- Chỉ HÀNH ĐỘNG THẬT của cả người hay tay chân (đi, đứng dậy, vỗ tay, đếm ngón tay, ném, ngã) mới là sprite sheet như cũ.\n" +
+  '- Mỗi mục requiredAssets ghi `face`: "talk" (ảnh đơn của người đang NÓI chính lời đọc lúc shot chạy — miệng nhép theo lời), "react" (người đó đang nghe, nghĩ hay phản ứng, lời đọc là của người dẫn — miệng khép, chỉ mắt diễn), "none" (mọi thứ khác: nền, đồ vật, chữ, sprite hành động, người quay lưng hay không thấy mặt).\n' +
+  '- `mood`: tâm trạng của người đó trong shot, theo ý câu đang nói: "neutral", "happy", "sad", "worried", "annoyed", "surprised", "smug" (mục không có mặt: "neutral").\n' +
+  '- `eyes`: ô thứ sáu của tấm mặt — "blink" (chớp mắt, mặc định), hoặc MỘT cú đổi mặt giữa shot khi câu có nhịp đó: "shock" (trợn, con ngươi co), "grimace" (trố mắt VÀ nhe răng — chỉ cho "react"), "side" (liếc), "closed" (nhắm mắt thở dài, nhớ lại).';
 
 export interface PlanShotsOutput {
   scenes: {
@@ -95,6 +110,30 @@ const SCHEMA = {
   },
   required: ["scenes"],
   additionalProperties: false,
+} as const;
+
+/** The puppet style's answer: each asset also says whether it is a face to animate, its mood and its eyes. */
+const PUPPET_ASSET_SCHEMA = {
+  ...REQUIRED_ASSET_ITEM_SCHEMA,
+  properties: {
+    ...REQUIRED_ASSET_ITEM_SCHEMA.properties,
+    face: { type: "string", enum: ["talk", "react", "none"] },
+    mood: { type: "string", enum: MOODS },
+    eyes: { type: "string", enum: EYE_KINDS },
+  },
+  required: [...REQUIRED_ASSET_ITEM_SCHEMA.required, "face", "mood", "eyes"],
+} as const;
+const PUPPET_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    scenes: {
+      ...SCHEMA.properties.scenes,
+      items: {
+        ...SCHEMA.properties.scenes.items,
+        properties: { ...SCHEMA.properties.scenes.items.properties, requiredAssets: { type: "array", items: PUPPET_ASSET_SCHEMA } },
+      },
+    },
+  },
 } as const;
 
 const FRAME_SHAPE: Record<string, string> = {
@@ -159,6 +198,9 @@ export const planShotsTask = defineTask<PlanShotsInput, PlanShotsOutput>({
     const editingStyle = input.editingStyle?.trim();
     // How a director breaks a scene into shots (skill shot-design), read from its file each run.
     const shotRules = editSkillRules("shots");
+    // How expressions are chosen and changed (shot-design §12).
+    const faceRules = editSkillRules("faces");
+    const puppet = input.characterStyle === "puppet";
     const text = [
       input.videoGenre ? `Thể loại video: ${input.videoGenre}.` : null,
       input.frameRatio
@@ -180,6 +222,7 @@ export const planShotsTask = defineTask<PlanShotsInput, PlanShotsOutput>({
         ? `ẢNH ĐÃ CÓ ở các cảnh khác (mô tả | loại | dùng ở cảnh, số lần):\n${input.library}`
         : null,
       input.realBackgrounds ? REAL_BACKGROUND_PLAN_RULE : null,
+      puppet ? PUPPET_PLAN_RULE : null,
       input.previousScene
         ? `Cảnh ngay trước (CHỈ để nối mạch, KHÔNG trả về): ${JSON.stringify({
             index: input.previousScene.index,
@@ -204,11 +247,12 @@ export const planShotsTask = defineTask<PlanShotsInput, PlanShotsOutput>({
         (shotRules
           ? `\n\nLUẬT CỦA SKILL CHIA CẢNH shot-design — đọc kỹ rồi áp dụng cho từng shot (chọn cỡ cảnh từ điều người xem cần thấy, góc máy từ chỗ đặt người xem, ba nhịp của mỗi hành động, nhịp và độ dài); khi lệch với luật VẼ SẴN hay TÁCH RỜI ở trên thì luật tách lớp thắng, nhưng shot vẫn giữ đúng ý của nó:\n${shotRules}`
           : "") +
+        (faceRules ? `\n\nBIỂU CẢM NHÂN VẬT (ghi đúng vào mô tả ảnh người, đúng tâm trạng của câu đang nói):\n${faceRules}` : "") +
         (editingStyle
           ? `\n\nPhong cách dựng/phân cảnh cố định (bắt buộc áp dụng khi chia shot, chọn cỡ cảnh, góc máy và nhịp cắt): ${editingStyle}`
           : ""),
       text,
-      schema: SCHEMA,
+      schema: puppet ? PUPPET_SCHEMA : SCHEMA,
       schemaName: "plan_shots",
     });
     if (!result?.scenes?.length)

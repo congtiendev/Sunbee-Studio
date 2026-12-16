@@ -31,6 +31,7 @@ export default function EditorLibrary({
   onAddSound,
   onUseMusic,
   lockTab,
+  startCategory = "",
 }: {
   sounds: SystemSound[];
   /** The music track staged to replace the bed (highlighted). */
@@ -39,12 +40,14 @@ export default function EditorLibrary({
   onUseMusic: (sound: SystemSound) => void;
   /** Show only this tab (the caller knows whether it wants a sound or a music track). */
   lockTab?: "sound" | "music";
+  /** The category open at first (the caller knows what is looked for). */
+  startCategory?: string;
 }) {
   const t = useTranslations("videoStudio.editPlan.editor.library");
   const [pickedTab, setTab] = useState<"sound" | "music">("sound");
   const tab = lockTab ?? pickedTab;
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(startCategory);
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playingId, setPlayingId] = useState("");
 

@@ -2,7 +2,7 @@ import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
 import type { EditPlanScene } from "@shared/edit-plan";
 import { VIDEO_SECONDS, type ClipTiming, type EditorClip, type EditorPlan, type TrackKey } from "@shared/swarm-editor";
 import { DECOR_LAYER, type Timeline } from "@shared/timeline";
-import { cueKey, type Staged } from "./edit-staging";
+import { cueKey, spokenLines, type Staged } from "./edit-staging";
 import { mediaUrl } from "./editor-audio";
 import { isAmbience } from "./editor-playback";
 
@@ -51,7 +51,7 @@ interface Span {
 /** Every clip of the plan (with the staged additions), on the editor's tracks. */
 export function spansOf(videoId: string, timeline: Timeline, staged: Staged, words: { picture: string; voice: string; character: string }): Span[] {
   const media = new Map(timeline.media.map((m) => [m.id, m]));
-  const lines = timeline.subtitles;
+  const lines = spokenLines(timeline);
   const out: Span[] = [];
   // Pictures: each shot's background on V1; each cut-out (its sprite frames as one) on V2.
   const layers = new Map<string, Span>();
@@ -67,7 +67,7 @@ export function spansOf(videoId: string, timeline: Timeline, staged: Staged, wor
         durationMs: clip.durationMs,
         label: scene !== undefined ? `${words.picture} ${scene}` : words.picture,
         ...(scene !== undefined ? { scene } : {}),
-        ...(m ? { src: mediaUrl(videoId, m.path) } : {}),
+        ...(m ? { src: mediaUrl(videoId, m.poster ?? m.path) } : {}),
       });
       continue;
     }
@@ -82,17 +82,21 @@ export function spansOf(videoId: string, timeline: Timeline, staged: Staged, wor
     out.push(span);
   }
   for (const text of timeline.texts ?? []) out.push({ ref: { kind: "text", id: text.id }, track: "text", startMs: text.startMs, durationMs: text.durationMs, label: staged.text[text.id]?.text ?? text.text.replace(/\s*\n\s*/g, " ") });
-  for (const cue of lines) out.push({ ref: { kind: "subtitle", id: cue.id }, track: "subtitle", startMs: cue.startMs, durationMs: cue.durationMs, label: staged.text[cue.id]?.text ?? cue.text });
+  for (const cue of timeline.subtitles) {
+    const edit = staged.text[cue.id];
+    out.push({ ref: { kind: "subtitle", id: cue.id }, track: "subtitle", startMs: cue.startMs + (edit?.startDeltaMs ?? 0), durationMs: cue.durationMs + (edit?.durationDeltaMs ?? 0), label: edit?.text ?? cue.text });
+  }
   for (const clip of timeline.audio) {
     const name = baseName(media.get(clip.mediaId)?.path ?? clip.id);
     const scene = clip.origin?.sceneIndex;
     if (clip.role === "voice")
       out.push({ ref: { kind: "voice", id: clip.id }, track: "voice", startMs: clip.startMs, durationMs: clip.durationMs, label: scene !== undefined ? `${words.voice} ${scene}` : words.voice });
-    else if (isAmbience(clip)) out.push({ ref: { kind: "ambience", id: clip.id }, track: "ambience", startMs: clip.startMs, durationMs: clip.durationMs, label: name });
     else if (clip.role === "sfx") {
       const swap = staged.adds.find((a) => a.replaces === clip.id);
-      out.push({ ref: { kind: "sfx", id: clip.id }, track: "sfx", startMs: clip.startMs, durationMs: clip.durationMs, label: swap ? `${name} → ${swap.name}` : name });
-    }
+      const edit = staged.sfx[clip.id];
+      const track = isAmbience(clip) ? ("ambience" as const) : ("sfx" as const);
+      out.push({ ref: { kind: track, id: clip.id }, track, startMs: clip.startMs + (edit?.shiftMs ?? 0), durationMs: edit?.durationMs ?? clip.durationMs, label: swap ? `${name} → ${swap.name}` : name });
+    } else if (isAmbience(clip)) out.push({ ref: { kind: "ambience", id: clip.id }, track: "ambience", startMs: clip.startMs, durationMs: clip.durationMs, label: name });
   }
   // The music: the stretches that score the video (or one track under all of it), and the ones added.
   const stretches = timeline.musicCues ?? [];
@@ -111,7 +115,7 @@ export function spansOf(videoId: string, timeline: Timeline, staged: Staged, wor
   staged.adds.forEach((add, index) => {
     if (add.replaces) return;
     const at = timeOfAnchor(lines, { cueId: add.cueId, offsetMs: add.offsetMs });
-    if (at !== null) out.push({ ref: { kind: "add", index }, track: "sfx", startMs: at, durationMs: 1500, label: `+ ${add.name}` });
+    if (at !== null) out.push({ ref: { kind: "add", index }, track: add.ambience ? "ambience" : "sfx", startMs: at, durationMs: add.ambience ? (add.durationMs ?? 10_000) : 1500, label: `+ ${add.name}` });
   });
   return out;
 }
@@ -119,8 +123,8 @@ export function spansOf(videoId: string, timeline: Timeline, staged: Staged, wor
 /** How each clip shows a staged edit: changed, gone, new. */
 export function marksOf(timeline: Timeline, staged: Staged): Record<string, "edited" | "removed" | "added"> {
   const marks: Record<string, "edited" | "removed" | "added"> = {};
-  for (const [id, edit] of Object.entries(staged.sfx)) marks[`sfx:${id}`] = edit.remove && !staged.adds.some((a) => a.replaces === id) ? "removed" : "edited";
-  for (const [id, edit] of Object.entries(staged.text)) if (edit.text !== undefined) marks[timeline.subtitles.some((c) => c.id === id) ? `subtitle:${id}` : `text:${id}`] = "edited";
+  for (const [id, edit] of Object.entries(staged.sfx)) marks[`${id.startsWith("amb-") ? "ambience" : "sfx"}:${id}`] = edit.remove && !staged.adds.some((a) => a.replaces === id) ? "removed" : "edited";
+  for (const [id, edit] of Object.entries(staged.text)) if (edit.text !== undefined || edit.startDeltaMs || edit.durationDeltaMs) marks[timeline.subtitles.some((c) => c.id === id) ? `subtitle:${id}` : `text:${id}`] = "edited";
   for (const [key, edit] of Object.entries(staged.musicCues)) marks[`cue:${key}`] = edit.off ? "removed" : "edited";
   if (staged.music.off) marks.bed = "removed";
   else if (staged.music.systemId || (staged.music.scale ?? 1) !== 1) marks.bed = "edited";

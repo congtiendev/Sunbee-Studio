@@ -6,13 +6,13 @@
  */
 
 /**
- * "image": built from still images (drawn scenes, cutouts, sprites). "code": each place painted in code in a drawing style,
- * camera and acting animated in code on the narration's words (HyperFrames). "clip": built from short video clips.
+ * "image": built from still images (drawn scenes, cutouts, sprites). "code": drawn by code in a drawing style
+ * (`code-styles.ts`; the style "papercraft" is filmed as pop-up paper in Chrome). "clip": built from short video clips.
  */
 export type VideoFormat = "image" | "code" | "clip";
 
 export type VideoGenre =
-  "comedy" | "drama" | "storytelling" | "documentary" | "ad" | "vlog";
+  "comedy" | "drama" | "storytelling" | "documentary" | "ad" | "sales" | "vlog";
 
 /** A genre in words, as prompts name it ("Thể loại video: hài hước"). */
 export const VIDEO_GENRE_WORDS: Record<VideoGenre, string> = {
@@ -21,15 +21,15 @@ export const VIDEO_GENRE_WORDS: Record<VideoGenre, string> = {
   storytelling: "kể chuyện",
   documentary: "phim tài liệu",
   ad: "quảng cáo",
+  sales: "bán hàng",
   vlog: "vlog",
 };
 
 /** Order is the order the pickers show. */
 export const VIDEO_FORMATS: readonly VideoFormat[] = ["image", "code", "clip"];
 
-/** Formats a new video can be made in today ("clip" shows as coming soon; "code" needs its engine set up). */
-/** The code format was taken out of the app on 12/12/2026 (its files are kept): only the image format can be made. */
-export const ENABLED_VIDEO_FORMATS: readonly VideoFormat[] = ["image"];
+/** Formats a new video can be made in today ("clip" shows as coming soon; "code" needs Chrome on this machine). */
+export const ENABLED_VIDEO_FORMATS: readonly VideoFormat[] = ["image", "code"];
 
 export const VIDEO_GENRES: readonly VideoGenre[] = [
   "comedy",
@@ -37,6 +37,7 @@ export const VIDEO_GENRES: readonly VideoGenre[] = [
   "storytelling",
   "documentary",
   "ad",
+  "sales",
   "vlog",
 ];
 
@@ -76,13 +77,15 @@ export function isVideoGenre(value: unknown): value is VideoGenre {
 export type StudioStepKey = "script" | "assets" | "storyboard" | "world" | "film" | "editPlan" | "render";
 
 /**
- * Each format's steps, in order. A code video cuts its scenes into shots ("storyboard"), paints its places for those
- * shots ("world") and makes its film ("film") in place of the image video's pictures and edit. Clip will get its own footage step in place of the image assets step.
+ * Each format's steps, in order. A code video films its scenes ("world": storyboard, paper worlds, clips) in place of
+ * the image video's pictures and edit; "editPlan" then edits the film's sounds and subtitles. Clip will get its own
+ * footage step in place of the image assets step.
  */
 export const STUDIO_STEP_KEYS: Record<VideoFormat, readonly StudioStepKey[]> = {
   image: ["script", "assets", "editPlan", "render"],
-  // Taken out of the app 12/12/2026: its storyboard, world and film steps no longer show (the code stays on disk).
-  code: ["script"],
+  // "world" shows the drawings, or films the scenes when the style is pop-up paper; "editPlan" ("Dựng") edits the
+  // film's sounds and subtitles by hand and "film" shows the MP4.
+  code: ["script", "world", "editPlan", "film"],
   clip: ["script", "assets", "editPlan", "render"],
 };
 

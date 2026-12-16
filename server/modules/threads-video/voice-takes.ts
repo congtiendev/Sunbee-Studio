@@ -9,6 +9,7 @@ import {
   type ThreadsVoiceStatus,
 } from "../../../shared/threads-video.js";
 import { fitsComedy, isLivelyVoice } from "../../../shared/voice-groups.js";
+import { spelledOut } from "../../../shared/voice-tones.js";
 import { dataDir } from "../../env.js";
 import { registerBusyCounter } from "../../services/busy.js";
 import { probeMedia } from "../../services/capcut/probe.js";
@@ -157,7 +158,7 @@ const SPOKEN_VERSION = 2;
 /** The name of the take of `speech` read by the voice `key`. */
 export const takeHash = (key: string, speech: string) =>
   createHash("sha256")
-    .update(`${key}|${speech}|spoken${SPOKEN_VERSION}`)
+    .update(`${key}|${speech}|spoken${SPOKEN_VERSION}${spelledOut(speech) === speech ? "" : "|spelled"}`)
     .digest("hex")
     .slice(0, 32);
 

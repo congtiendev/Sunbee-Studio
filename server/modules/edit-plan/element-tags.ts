@@ -63,6 +63,8 @@ export function tagInputsOf(scene: Scene): { elements: ElementInput[]; shots: Sh
     }
   }
   for (const asset of scene.requiredAssets) {
+    // (A background's ambient sprite is part of its background: nothing to tag.)
+    if (asset.ambientOf || asset.faceOf) continue;
     elements.push({
       id: asset.id,
       shot: `${scene.index}/${asset.shot ?? 0}`,

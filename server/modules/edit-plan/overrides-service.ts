@@ -11,6 +11,7 @@ import { SYNC_FILE, parseSnapshot } from "../../services/capcut/sync.js";
 import { getFileForUser, saveFile } from "../../services/storage/files.js";
 import { findSystemSound, systemSoundPath } from "../assets/sound-effects/system-catalog.js";
 import { applyEdits } from "./apply-edits.js";
+import { filmSoundChecks } from "./code-film/checks.js";
 import { integratedLufs } from "./music-bed.js";
 import { buildEditPlan, recheckFormat } from "./build-plan.js";
 import { checkMix, type Diag } from "./finish-plan.js";
@@ -33,10 +34,13 @@ const RECHECKED = /^(?:AUD_MIX_|VIS_TOO_|GEO_(?:OFF_FRAME|LOW_BUST|HUGE_ITEM|SIZ
 export async function buildEditedPlan(caller: Caller, videoId: string, range: SceneRange = {}): Promise<EditPlanResponse> {
   const plan = await buildEditPlan(caller, videoId, range);
   const ops = listEditOps(videoId);
-  if (ops.length === 0) return plan;
+  // A film drawn outside the app is checked here, on the timeline as it is now (a sound moved by hand clears its fault).
+  const checked = (p: EditPlanResponse): EditPlanResponse => (p.codeFilm ? { ...p, diagnostics: [...p.diagnostics, ...filmSoundChecks(p.timeline)] } : p);
+  if (ops.length === 0) return checked(plan);
   const { timeline, report } = applyEdits(plan.timeline, ops);
   const edits = { ...report, total: ops.length };
-  if (report.applied === 0) return { ...plan, timeline, edits };
+  // A film drawn by code plays at the film's own levels: nothing is measured again or turned down after a hand edit.
+  if (report.applied === 0 || plan.codeFilm) return checked({ ...plan, timeline, edits });
   const closing = plan.diagnostics.filter((d) => d.ruleId === "QA_EXPORT_UNVERIFIED");
   const diagnostics = plan.diagnostics.filter((d) => !RECHECKED.test(d.ruleId) && d.ruleId !== "QA_EXPORT_UNVERIFIED");
   const diag: Diag = (d) => diagnostics.push({ autoFixed: false, ...d });
@@ -120,14 +124,22 @@ export function parseOps(value: unknown): EditOp[] {
       case "sfx.add": {
         const sound = op.sound as { path?: unknown; name?: unknown; durationMs?: unknown } | null;
         if (!sound || !str(sound.path) || !str(sound.name) || !num(sound.durationMs) || !isAnchor(op.anchor) || !num(op.volume)) throw bad();
-        return { kind: "sfx.add", sound: { path: sound.path, name: sound.name, durationMs: sound.durationMs }, anchor: op.anchor as SoundAnchor, volume: op.volume };
+        if (op.durationMs !== undefined && !(num(op.durationMs) && op.durationMs > 0)) throw bad();
+        return {
+          kind: "sfx.add",
+          sound: { path: sound.path, name: sound.name, durationMs: sound.durationMs },
+          anchor: op.anchor as SoundAnchor,
+          volume: op.volume,
+          ...(op.ambience === true ? { ambience: true } : {}),
+          ...(op.durationMs !== undefined ? { durationMs: op.durationMs as number } : {}),
+        };
       }
       case "sfx.remove":
         if (!isTarget(op.target)) throw bad();
         return { kind: "sfx.remove", target: op.target as never };
       case "sfx.move":
-        if (!isTarget(op.target) || !isAnchor(op.anchor)) throw bad();
-        return { kind: "sfx.move", target: op.target as never, anchor: op.anchor as SoundAnchor };
+        if (!isTarget(op.target) || !isAnchor(op.anchor) || (op.durationMs !== undefined && !(num(op.durationMs) && op.durationMs > 0))) throw bad();
+        return { kind: "sfx.move", target: op.target as never, anchor: op.anchor as SoundAnchor, ...(op.durationMs !== undefined ? { durationMs: op.durationMs as number } : {}) };
       case "sfx.volume":
         if (!isTarget(op.target) || !num(op.volume)) throw bad();
         return { kind: "sfx.volume", target: op.target as never, volume: op.volume };
@@ -182,6 +194,12 @@ export function parseOps(value: unknown): EditOp[] {
           ...(op.startDeltaMs !== undefined ? { startDeltaMs: op.startDeltaMs as number } : {}),
           ...(op.durationDeltaMs !== undefined ? { durationDeltaMs: op.durationDeltaMs as number } : {}),
         };
+      case "text.style": {
+        const font = op.font as { id?: unknown; name?: unknown } | undefined;
+        if (font !== undefined && (!font || !str(font.id) || !/^[\w-]+$/.test(font.id) || !str(font.name))) throw bad();
+        if (op.size !== undefined && !num(op.size)) throw bad();
+        return { kind: "text.style", ...(font ? { font: { id: font.id as string, name: font.name as string } } : {}), ...(op.size !== undefined ? { size: op.size as number } : {}) };
+      }
       case "gap.set":
         if (!str(op.afterVoiceClip) || !num(op.ms) || op.ms < 0) throw bad();
         return { kind: "gap.set", afterVoiceClip: op.afterVoiceClip, ms: op.ms };

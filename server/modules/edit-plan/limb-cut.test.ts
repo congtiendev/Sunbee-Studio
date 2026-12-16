@@ -43,6 +43,7 @@ void test("round fingertips and corners touching the edge are not cuts", () => {
 });
 
 void test("hands and arms are limbs; faces and surfaces are not", () => {
+  assert.equal(isLimbDescription("Bàn tay phải thò ra từ mép chăn, quờ trên mặt tủ, nhìn ngang sát mặt gỗ; khung 8 đầu ngón tay sắp chạm điện thoại"), true);
   assert.equal(isLimbDescription("Bàn tay phải Tùng (cổ tay áo sơ mi trắng cài cúc) đặt lên cạnh điện thoại"), true);
   assert.equal(isLimbDescription("Điện thoại cầm dựng đứng trong bàn tay trái đàn ông trung niên, chỉ thấy ngón cái"), true);
   assert.equal(isLimbDescription("Mặt lưng Điện thoại ốp lưng đen, bốn ngón tay trái đàn ông ôm cạnh máy"), true);

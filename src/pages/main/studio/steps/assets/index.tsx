@@ -36,9 +36,11 @@ import {
 } from "@shared/types";
 import type { StepComponentProps } from "../registry";
 import { useStepSave } from "../step-save";
+import AmbienceDialog from "./ambience-dialog";
 import BatchPromptDialog from "./batch-prompt-dialog";
 import PictureCheckDialog from "./picture-check-dialog";
 import RestorePicksDialog from "./restore-picks-dialog";
+import SpritePreviewDialog from "./sprite-preview-dialog";
 import { AssetsWorkspace } from "./assets-workspace";
 import { NO_GRAPHICS_SKILL } from "./graphics-skill-select";
 import RealBackgroundsDialog, {
@@ -108,6 +110,7 @@ export default function AssetsStep({
     );
   /** The dialog that puts pictures back from a backup. */
   const [restoreOpen, setRestoreOpen] = useState(false);
+  const [spriteAsset, setSpriteAsset] = useState<RequiredAsset | null>(null);
   /** The AI's check of the picked pictures against their words. */
   const [checkOpen, setCheckOpen] = useState(false);
   /** From the check: write the prompts of the pictures found wrong again (the prompt dialog does it on its own). */
@@ -155,6 +158,12 @@ export default function AssetsStep({
     String(DEFAULT_REAL_ITEM_PERCENT),
   );
   const [itemNote, setItemNote] = useState<string | null>(null);
+  /** "Cho nền chuyển động": running, and what it added. */
+  const [ambienceBusy, setAmbienceBusy] = useState(false);
+  const [ambienceOpen, setAmbienceOpen] = useState(false);
+  const [ambienceEnded, setAmbienceEnded] = useState(false);
+  const [ambienceAdded, setAmbienceAdded] = useState<number | null>(null);
+  const [ambienceError, setAmbienceError] = useState<string | null>(null);
   const [itemsDialogOpen, setItemsDialogOpen] = useState(false);
   const [confirmItemsOff, setConfirmItemsOff] = useState(false);
   const [swapAsk, setSwapAsk] = useState<{
@@ -622,6 +631,31 @@ export default function AssetsStep({
       setApplyingReal(false);
     }
   };
+  /** Gives every planned background its ambient sprites (the things that move in life), shots kept. */
+  const planAmbience = async () => {
+    if (!version || ambienceBusy) return;
+    const indices = version.scenes.filter((s) => (s.shots?.length ?? 0) > 0).map((s) => s.index);
+    if (indices.length === 0) return;
+    setAmbienceBusy(true);
+    setAmbienceAdded(null);
+    setAmbienceEnded(false);
+    setAmbienceError(null);
+    try {
+      const result = await apiClient.script.planAmbience({
+        videoId,
+        versionId: version.id,
+        fromScene: Math.min(...indices),
+        toScene: Math.max(...indices),
+      });
+      if (result.version) setVersion(result.version);
+      setAmbienceAdded(result.added);
+      setAmbienceEnded(true);
+    } catch (err) {
+      setAmbienceError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAmbienceBusy(false);
+    }
+  };
   const applyRealBackgrounds = (next: boolean, percent?: number) =>
     applyReal(
       {
@@ -925,6 +959,11 @@ export default function AssetsStep({
         onCheck={() => setCheckOpen(true)}
         check={autoCheck}
         realPanel={realPanel}
+        onAmbience={() => {
+          setAmbienceOpen(true);
+          if (ambienceAdded === null) void planAmbience();
+        }}
+        ambienceBusy={ambienceBusy}
         realBusy={applyingReal || autoPhotos !== null}
         realMissing={
           (realBackgrounds ? realMissing : 0) + (realItems ? itemsMissing : 0)
@@ -939,6 +978,28 @@ export default function AssetsStep({
         swapping={swapping}
         onClear={(assetId) => void clear(assetId)}
         clearing={clearing}
+        onSpritePreview={setSpriteAsset}
+      />
+      <AmbienceDialog
+        open={ambienceOpen}
+        onOpenChange={setAmbienceOpen}
+        scenes={version.scenes}
+        bySlot={bySlot}
+        running={ambienceBusy}
+        ended={ambienceEnded}
+        onFinished={() => setAmbienceEnded(false)}
+        added={ambienceAdded}
+        error={ambienceError}
+        onRun={() => void planAmbience()}
+      />
+      {/* Keyed by the pick: a new picture is cut again. */}
+      <SpritePreviewDialog
+        key={spriteAsset ? `${spriteAsset.id}|${bySlot.get(spriteAsset.id)?.candidate.url ?? ""}` : "none"}
+        open={spriteAsset !== null}
+        onOpenChange={(open) => !open && setSpriteAsset(null)}
+        videoId={videoId}
+        asset={spriteAsset}
+        frameRatio={frameRatio}
       />
 
       <ResearchSheet

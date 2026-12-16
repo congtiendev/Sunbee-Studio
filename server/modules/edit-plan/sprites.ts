@@ -6,6 +6,8 @@ import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { dataDir } from "../../env.js";
 import type { FrameDrawing } from "./shot-layout/drawing.js";
+import { canUpscale, upscaled2x } from "../../services/image/upscale.js";
+import { lockStillParts } from "./still-lock.js";
 
 /**
  * Sprite sheets: one image holding a subject's animation as a grid of frames
@@ -36,7 +38,7 @@ export function gridFromDescription(description: string): SpriteGrid | null {
 }
 
 /** RGBA pixels of an image via ffmpeg (no image library needed). */
-function readRgba(path: string, width: number, height: number): Promise<Buffer> {
+export function readRgba(path: string, width: number, height: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn("ffmpeg", ["-v", "error", "-i", path, "-f", "rawvideo", "-pix_fmt", "rgba", "-"]);
     const chunks: Buffer[] = [];
@@ -580,7 +582,7 @@ const MOTION_LUMA = 40;
 const MOTION_DISTINCT = 0.015;
 
 /** Bump when the crop rules change, so cached frames are cut again. */
-const CROP_VERSION = 19;
+const CROP_VERSION = 20;
 
 /**
  * Cutting a sheet is deterministic for the same picture, grid and hints, and the cut frames are cached on disk —
@@ -660,7 +662,27 @@ export function spriteFrames(
   grid: SpriteGrid,
   hints: FrameHints = {},
 ): Promise<{ paths: string[]; width: number; height: number; cut: CutSides; cutBottom: boolean; motion?: SpriteMotion; subjectShare?: number; drawings?: (FrameDrawing | null)[] }> {
-  return memoized(`frames|v3|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}|${JSON.stringify(hints)}`, source.path, () => cutSpriteFrames(source, grid, hints));
+  return memoized(`frames|v3|${source.path}|${grid.cols}x${grid.rows}x${grid.frames}|${JSON.stringify(hints)}`, source.path, async () =>
+    cutSpriteFrames(await sharpSource(source, grid), grid, hints),
+  );
+}
+
+/**
+ * A cell shorter than this is drawn again at twice the size before it is cut (13/12/2026, the user: "khung hình nhiều mà
+ * bé thì zoom lên sẽ vỡ"): an 8-frame 4×2 sheet gives cells ~512 px tall, laid up to ~1000 px on a 1080p frame — blown up
+ * that much it was softer than the backdrop. Every measure after this is in shares of the picture, so only sharpness
+ * changes. Without the upscaler set up (`canUpscale`) pictures are used as drawn.
+ */
+const UPSCALE_BELOW_CELL_PX = 900;
+
+async function sharpSource(
+  source: { path: string; width: number; height: number; cacheKey: string },
+  grid: SpriteGrid,
+): Promise<{ path: string; width: number; height: number; cacheKey: string }> {
+  if (source.height / grid.rows >= UPSCALE_BELOW_CELL_PX || !canUpscale()) return source;
+  const path = await upscaled2x(source.path).catch(() => null);
+  if (!path) return source;
+  return { path, width: source.width * 2, height: source.height * 2, cacheKey: `${source.cacheKey}_x2` };
 }
 
 async function cutSpriteFrames(
@@ -875,10 +897,7 @@ async function cutSpriteFrames(
     `${source.cacheKey}_${grid.cols}x${grid.rows}_v${CROP_VERSION}_${left}-${top}-${w}x${h}${tag ? `_${tag}` : ""}`,
   );
   await mkdir(dir, { recursive: true });
-  const paths: string[] = [];
-  for (let i = 0; i < grid.frames; i++) {
-    const out = join(dir, `${i + 1}.png`);
-    if (!existsSync(out)) {
+  const render = (i: number): Buffer => {
       const { ox, oy } = origin(i);
       const { clip } = frames[i]!;
       const t = shifts[i]!;
@@ -920,9 +939,20 @@ async function cutSpriteFrames(
           }
         }
       }
-      await writePng(out, pixels, w, h);
+      return pixels;
+  };
+  const paths = Array.from({ length: grid.frames }, (_, i) => join(dir, `${i + 1}.png`));
+  // RULE (13/12/2026, the user: "kích thước phải khớp nhau tuyệt đối tránh bị rung lắc"): a character acting in place
+  // shows frame 1's own pixels wherever a frame draws the same thing — only what really moves is that frame's
+  // (`still-lock.ts`), so the redrawn outline never boils.
+  const lockStill = hints.character && hints.inPlace && drawn.length > 1;
+  if (paths.some((out) => !existsSync(out))) {
+    if (lockStill) {
+      const locked = lockStillParts(Array.from({ length: grid.frames }, (_, i) => render(i)), w, h);
+      for (let i = 0; i < grid.frames; i++) await writePng(paths[i]!, locked.frames[i]!, w, h);
+    } else {
+      for (let i = 0; i < grid.frames; i++) if (!existsSync(paths[i]!)) await writePng(paths[i]!, render(i), w, h);
     }
-    paths.push(out);
   }
   // The typical drawing's height as a share of the picture's (a frame reaching out — sweat drops, a raised
   // arm — makes the shared box taller than the body): beats of one action are matched on it, not on the box.

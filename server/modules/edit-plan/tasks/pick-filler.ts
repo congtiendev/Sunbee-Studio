@@ -2,6 +2,7 @@ import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
 import { SHORT_PICK_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
 import type { ProviderKey } from "../../../services/ai/providers/index.js";
 import { defineTask, promptOf, providerFor } from "../../../services/ai/task.js";
+import { skillBlock } from "../../script/edit-skill-rules.js";
 
 /** One shot too bare to look at (a chapter card with one small picture, words on empty paper) and what it could take. */
 export interface FillerShot {
@@ -82,7 +83,8 @@ export const pickFillerTask = defineTask<PickFillerInput, PickFillerOutput>({
           ...s.candidates.map((c) => `   - ${c.id} | ${c.label}`),
         ].join("\n"),
       )
-      .join("\n\n");
+      .join("\n\n")
+      .concat(skillBlock("layout"));
     const result = await providerFor(ctx, input.provider).generateStructured<PickFillerOutput>({
       maxTokens: SHORT_PICK_OUTPUT_TOKENS,
       model: writingModelFor(input.provider),

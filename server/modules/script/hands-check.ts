@@ -72,7 +72,7 @@ export function limbBesideBodyFaults(
   names: readonly string[],
 ): { shot: number; name: string; limb: RequiredAsset }[] {
   const out: { shot: number; name: string; limb: RequiredAsset }[] = [];
-  const cutouts = scene.requiredAssets.filter((a) => a.layer === "cutout" && needsPicture(a) && a.shot !== undefined);
+  const cutouts = scene.requiredAssets.filter((a) => a.layer === "cutout" && !a.faceOf && needsPicture(a) && a.shot !== undefined);
   for (const name of names) {
     const limbOf = LIMB_OF(name);
     for (const limb of cutouts.filter((a) => limbOf.test(a.description))) {

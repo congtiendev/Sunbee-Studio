@@ -17,6 +17,8 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
   - quy mô lớn, cảnh toàn mở ra: braam;
   - áp lực thời gian, hạn chót: tích tắc.
 - Âm của hành động ghi đủ: chức năng, chất liệu, cỡ, chuyển động, cảm xúc; hành động không phát ra tiếng thì không có âm.
+- Đồ vật đang kêu trong lời hay hình (điện thoại rung, gà gáy, chuông) phải nghe đúng tiếng đó lúc được nhắc, không thay bằng ping, pop.
+- Điện thoại đã rung mà shot sau vẫn thấy nó nằm đó, chưa ai cầm, thì vẫn nghe nó rung.
 - Độ lớn âm theo độ lớn sự việc: việc nhỏ âm nhỏ, ngắn; icon nhỏ không bao giờ có tiếng nổ; impact, braam chỉ cho việc lớn.
 - Âm thật trước (tiếng của đúng hành động trong hình: chất liệu, cỡ, chuyển động), âm nhấn sau, im lặng khi không có cảm giác cần nhấn. Âm đi theo hành động trong hình, không theo nhịp cắt.
 - Một âm cho một nghĩa: không chồng nhiều âm cho một việc. Chuỗi mà mỗi tiếng một việc thì được: riser → im 1 nhịp → hit; whoosh + hit cho chữ chốt; suck-back → im 0,5–0,7 s → cú dọa. Riser kết thúc 120 ms trước khoảnh khắc (dài 0,6–3 s).
@@ -42,9 +44,9 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
 - Không lỗ im ≥ 1,5 s: shot câm có âm thật; âm nền nơi chốn chạy liền qua các cảnh cùng nơi để nối cú cắt.
 - Nền căng: drone cho cảnh căng (15 dB dưới giọng, fade vào/ra 1 s, lặp có crossfade); tích tắc cho hạn chót (to dần từ 30%, cắt hẳn ở cuối cảnh). Không drone/tích tắc dưới nhạc.
 - Cụm dày (≥ 3 SFX trong 1,5 s, hoặc một SFX ≥ 1,5 s): hạ nhạc thêm 3 dB.
-- Mix: đo LUFS và true peak trên bản trộn thật (ffmpeg), không đoán. Đỉnh vượt trần thì hạ các SFX đang kêu ở đó (tối đa 6 dB) rồi đo lại; không tự hạ âm người dùng đã chỉnh tay.
-- Từng câu đã đúng mức mà chỗ nghỉ kéo độ to tổng xuống dưới mục tiêu thì nâng đều cả bản trộn (mọi clip một mức, giữ tương quan) tới mục tiêu, đỉnh vẫn dưới trần.
-- Âm cảnh đã yêu cầu mà chưa ai chọn file thì không bỏ: thành âm dự kiến của shot đó, chọn từ thư viện theo nghĩa; thư viện thiếu thì báo.
+- Mix: đo LUFS, true peak trên bản trộn thật (ffmpeg). Đỉnh vượt trần thì hạ SFX đang kêu ở đó (≤ 6 dB) rồi đo lại; không hạ âm người dùng chỉnh tay.
+- Chỗ nghỉ kéo độ to tổng dưới mục tiêu thì nâng đều mọi clip một mức tới mục tiêu, đỉnh dưới trần.
+- Âm cảnh đã yêu cầu mà chưa chọn file: thành âm dự kiến của shot, chọn theo nghĩa; thư viện thiếu thì báo.
 - Đo lại đỉnh trên chính MP4 đã xuất: chỗ vượt −1 dBFS là lỗi, kèm tên âm đang phát. Xuất 1080p.
 - Fade 10–30 ms ở mọi mép âm để không click.
 
@@ -61,8 +63,13 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
 ## 10. Âm nền nơi chốn
 
 - Dựng cảnh ghi nơi chốn và nơi đó nghe ra sao ("trừu tượng" hoặc rỗng = không có âm nền).
-- Chọn bản theo nơi; một nơi giữ một bản. Các cảnh liền nhau cùng nơi nối liền một bản; cảnh ngắn (< 8 s) kẹp giữa hai cảnh cùng bản thì lấy bản đó, không đổi qua lại hay để hở.
+- Chọn bản theo TÌNH HUỐNG: nơi nào, giờ nào; bản thu chỉ được phát ở đúng tình huống của nó.
+  - Gà gáy, chim hót: buổi sáng ở nhà (tiếng ngoài cửa sổ), ngõ, sân vườn; ban ngày chỉ ở ngõ, sân vườn khi nơi chốn ghi có chim. Không phát ở phố đông, quán, văn phòng, buổi chiều, tối, đêm.
+  - Trong nhà: room tone đúng giờ (ban ngày, buổi tối, ban đêm).
+  - Phố, quán, văn phòng, mưa: chỉ bản thu đúng nơi đó.
+- Một nơi giữ một bản. Các cảnh liền nhau cùng nơi nối liền một bản; cảnh ngắn (< 8 s) kẹp giữa hai cảnh cùng bản thì lấy bản đó, không đổi qua lại hay để hở.
 - Rất nhỏ (20 dB dưới giọng): người xem không nhận ra, tắt đi mới thấy thiếu.
+- Video mở đầu bằng toàn cảnh buổi sáng: nghe tiếng nơi đó (gà gáy, chim) khoảng 2 s rồi giọng mới đọc.
 - Có thể đặt MỘT tiếng nhận ra ngay nơi chốn (tiếng rao, còi tàu) dưới tiêu đề mở cảnh, nếu kế hoạch ghi.
 - Video quay thật có sẵn tiếng hiện trường thì giữ và làm sạch, không chồng âm nền mới lên.
 - Thư viện không có bản khớp nơi chốn thì báo, không lấy bản gần giống; cảnh trong nhà tạm dùng room tone (bản đêm khi là đêm) cho khỏi hở, ngoài trời để trống.

@@ -34,6 +34,8 @@ export interface ReviewExportInput {
   };
   /** Problems the user marked done or skipped ("s17/3: …"): not raised again, in whatever words. */
   handled?: string[];
+  /** The skill's checks before handing over and the faults met (`editSkillRules("review")`, image videos). */
+  skillRules?: string;
   provider: ProviderKey;
 }
 
@@ -162,6 +164,7 @@ export const reviewExportTask = defineTask<
       input.handled?.length
         ? `\nNGƯỜI DÙNG ĐÃ XỬ LÝ HOẶC BỎ QUA — KHÔNG báo lại các lỗi này, dù bạn diễn đạt khác hay thấy ở khung khác của cùng shot:\n${input.handled.map((h) => `- ${h}`).join("\n")}`
         : "",
+      ...(input.skillRules ? ["", "LUẬT CỦA SKILL DỰNG (tự kiểm trước khi giao và lỗi đã gặp — soi các khung theo đúng luật này):", input.skillRules] : []),
     ].join("\n");
     const result = await providerFor(
       ctx,

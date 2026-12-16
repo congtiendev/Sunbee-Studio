@@ -123,6 +123,24 @@ export function againstBox(score: number, at: AssetBox, box: AssetBox): { shift:
   return { shift, sizeRatio, agreed };
 }
 
+/** A layer thinner or smaller than this (share of the frame, its shorter side) is found badly by its pixels. */
+const SMALL_SIDE = 0.1;
+/** Under this a small layer's match is only taken at about the size the AI read. */
+const SMALL_SURE_SCORE = 0.65;
+
+/**
+ * Whether the best pixel match is some other thing than the layer the AI read at `box`: far from it — and, for a small
+ * or thin layer, further than its own size or at another size. A few pixels of template match any dark blob: a phone
+ * the thumbnail drew on the bedside table was "found" on the pillow at half its size with a score of 0.75, within the
+ * 15% a whole figure may be off (14/12/2026); a phone lying flat came out a fifth smaller than drawn.
+ */
+export function anotherThing(score: number, at: AssetBox, box: AssetBox): boolean {
+  const { shift, sizeRatio } = againstBox(score, at, box);
+  if (shift > LOCATE_MAX_SHIFT) return true;
+  if (Math.min(box.width, box.height) >= SMALL_SIDE) return false;
+  return shift > Math.max(0.05, box.width, box.height) || sizeRatio > 1.6 || (score < SMALL_SURE_SCORE && sizeRatio > 1.2);
+}
+
 /**
  * The cache of `locate`'s answers (and each thumbnail's size), opened once per run: an answer kept for the same
  * thumbnail, picture, grid, search box and way is read back, never measured again. `failed` turns on when the tool can't

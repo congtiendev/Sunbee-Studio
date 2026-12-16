@@ -24,6 +24,7 @@ import {
   type VisualClip,
 } from "../../../shared/timeline.js";
 import {
+  isAmbient,
   isEditorText,
   isRealBackground,
   isRealPhoto,
@@ -59,6 +60,8 @@ import { decideFacing } from "./shot-layout/facing.js";
 import { decideBox } from "./shot-layout/decide.js";
 import { HOLD_REACTION_MS, isHoldReaction } from "../../../shared/hold-reaction.js";
 import { boxOfTransform, drawingBoxIn, boxWords as drawingBoxWords, DRAWING_TOLERANCE, offDrawing, pictureBoxFromDrawing, transformForBox, type FrameDrawing } from "./shot-layout/drawing.js";
+import { againstBox, coverOf, LOCATE_WAY_PLANNED, ThumbnailLocator } from "./thumbnail-locate.js";
+import { ambientBoxes } from "./ambient-boxes.js";
 import { coverage, type Relation } from "./shot-layout/relations.js";
 import { resolveShot } from "./shot-layout/resolve.js";
 import { layContentZone } from "./shot-layout/content-zone.js";
@@ -104,6 +107,16 @@ import {
   contactShadow,
   checkerboardBackground,
 } from "./sprites.js";
+import { puppetFrames } from "./puppet.js";
+import { CUT_IN_ZOOM, enlargedBy, cutInTransform, sameFraming } from "./cut-in.js";
+import {
+  isFaceSheet,
+  mouthAt,
+  puppetSlots,
+  syllablesOf,
+  type Mouth,
+  type PuppetFace,
+} from "../../../shared/puppet.js";
 import { readPixels } from "./head-clearance.js";
 import { shotsToKeep } from "./shot-trim.js";
 import { memeMeaningFor } from "./meme-sounds.js";
@@ -120,6 +133,7 @@ import {
 import { textFontsFor } from "./text-fonts.js";
 import { fileMemo } from "../../services/file-memo.js";
 import { comicPlanned, type SoundEvent } from "./audio-levels.js";
+import { isMorning } from "./ambience-situation.js";
 import { finishPlan, type Diag } from "./finish-plan.js";
 import type { PlanSetup } from "./plan-setup.js";
 import { layerBoxesFor } from "./layer-boxes.js";
@@ -168,6 +182,11 @@ interface LocalImage {
 }
 
 /** A picture as the timeline uses it: one still, or a sprite sheet's frames (all the same size). */
+export interface PuppetMedia extends PuppetFace {
+  /** `m<1–6>e<0|1>` → index in `Media.paths`. */
+  frames: Record<string, number>;
+}
+
 export interface Media {
   paths: string[];
   width: number;
@@ -180,6 +199,8 @@ export interface Media {
   photo?: boolean;
   /** How much a sprite sheet's frames move (read off the pixels). */
   motion?: SpriteMotion;
+  /** A puppet body (`shared/puppet.ts`): `paths` are its mouth/eye states, `paths[0]` the body as drawn. */
+  puppet?: PuppetMedia;
   /** A sprite sheet: its typical drawing's height as a share of the picture's (the shared box can be taller). */
   subjectShare?: number;
   /** Where each frame's own drawing lies in the picture (shares of it): a layer measured on its scene thumbnail is laid by it. */
@@ -368,7 +389,7 @@ const pausesCache = new Map<
   Promise<{ startMs: number; endMs: number }[]>
 >();
 /** Where a voice file pauses (the reader breathing at a comma or full stop). */
-function speechPauses(
+export function speechPauses(
   path: string,
 ): Promise<{ startMs: number; endMs: number }[]> {
   let cached = pausesCache.get(path);
@@ -412,6 +433,50 @@ function speechPauses(
     pausesCache.set(path, cached);
   }
   return cached;
+}
+
+/** A silence the builder put in at least this long parts a subtitle line in two, and so does a pause of the take this long. */
+const CUE_GAP_MS = 300;
+const CUE_PAUSE_MS = 600;
+/** How early a line may show before its first word is heard. */
+const CUE_LEAD_MS = 60;
+
+/**
+ * RULE (V2 s1, 14/12/2026, "lời chưa đọc đã hiện phụ đề", "thấy 1 thông báo, câu này ở shot sau mà sao lại hiện
+ * luôn"): a line shows when its words are heard. A line cut in the middle of a silence starts where the silence ends;
+ * a silence inside a line (put in at a cut, or a long one of the take) parts the line at the clause mark nearest it,
+ * and the second half waits for its own words. Times are the voice's own; `gaps` are the silences put into it.
+ */
+export function onVoiceCues(
+  cues: { from: number; to: number; text: string }[],
+  pauses: { startMs: number; endMs: number }[],
+  gaps: { at: number; ms: number }[],
+): { from: number; to: number; text: string; line: number; part: string }[] {
+  const onset = (from: number, to: number) => {
+    const pause = pauses.find((p) => from >= p.startMs - 150 && from < p.endMs);
+    let at = pause ? Math.max(from, pause.endMs - CUE_LEAD_MS) : from;
+    for (const g of gaps) if (g.at >= at - 250 && g.at <= at + 150) at = Math.max(at, g.at);
+    return Math.min(at, Math.max(from, to - 200));
+  };
+  const silences = [
+    ...gaps.filter((g) => g.ms >= CUE_GAP_MS).map((g) => ({ start: g.at, end: g.at })),
+    ...pauses.filter((p) => p.endMs - p.startMs >= CUE_PAUSE_MS).map((p) => ({ start: p.startMs + CUE_LEAD_MS, end: p.endMs - CUE_LEAD_MS })),
+  ].sort((a, b) => a.start - b.start);
+  return cues.flatMap(({ from, to, text }, line) => {
+    const parts: { from: number; to: number; text: string }[] = [];
+    let rest = { from: onset(from, to), to, text };
+    for (const silence of silences) {
+      if (silence.start <= rest.from + 200 || silence.end >= rest.to - 200) continue;
+      const share = (silence.start - rest.from) / (rest.to - rest.from);
+      const marks = [...rest.text.matchAll(/[,;:.!?…]["”’'»)]*(?=\s)/g)].map((m) => m.index + m[0].length);
+      const cut = marks.sort((a, b) => Math.abs(a / rest.text.length - share) - Math.abs(b / rest.text.length - share))[0];
+      if (cut === undefined) continue;
+      parts.push({ from: rest.from, to: silence.start, text: rest.text.slice(0, cut).trim() });
+      rest = { from: onset(silence.end, rest.to), to: rest.to, text: rest.text.slice(cut).trim() };
+    }
+    parts.push(rest);
+    return parts.map((part, n) => ({ ...part, line, part: n ? String.fromCharCode(97 + n) : "" }));
+  });
 }
 
 /**
@@ -539,7 +604,9 @@ export function speechClock(lines: string[], times: [number, number][]) {
       Math.min(2, words.length),
     ])) {
       const needle = words.slice(0, n).join(" ");
-      if (needle.length < 4) continue;
+      // A shout is short and still said ("WTF!!!!?", "Hả?!"): whole, it is found — or its big word came a second
+      // late, spread over the shot as if nobody said it (14/12/2026).
+      if (needle.length < 4 && !(n === words.length && isExclamation(phrase))) continue;
       for (
         let i = text.indexOf(needle);
         i >= 0;
@@ -644,6 +711,10 @@ const SINGULAR_PROPS: { name: string; re: RegExp; not?: RegExp }[] = [
 ];
 /** What counts as an illustration laid over a scene (not a person, not a thing set in the place). */
 const ILLUSTRATION_ROLES = new Set(["symbol", "expressive", "connector", "photo", "portrait", "unknownPortrait"]);
+/** Shot sizes from the widest in. */
+const SHOT_SIZES: string[] = ["wide", "medium", "closeUp", "extremeCloseUp"];
+/** A word or two shouted or asked ("WTF!!!!?", "Hả?!") is the reaction itself, not a heading over the face. */
+const isExclamation = (text: string) => /[?!]\s*$/.test(text.trim()) && text.trim().split(/\s+/).length <= 2;
 /** A mark drawn to lie ON another picture: a cross, a tick, a circle round a detail, an arrow at something. */
 export function isMarkDescription(description: string): boolean {
   return /^(?:item\s*:\s*)?(?:dấu\s+(?:x|gạch|tick|✓|✗|chéo)|dấu\s+x|vòng\s+(?:tròn\s+)?khoanh|khoanh\s+tròn|mũi\s+tên\s+(?:chỉ|trỏ))/iu.test(
@@ -665,7 +736,7 @@ const CUT_TO_PAUSE_MS = 2000;
 /** How far from the planned cut a sentence's end may be before a cut inside the sentence is taken (the shot is held). */
 const CUT_TO_CLAUSE_MS = 4500;
 /** A new scene in another place with no planned way in melts out of the one before over this long (`TRANS_SOFT_JOIN`). */
-const SOFT_JOIN_MS = 300;
+const SOFT_JOIN_MS = 170;
 /** In a shot with no person, a picture this big (share of the frame) is the shot's subject: there from the cut. */
 const SUBJECT_AREA = 0.1;
 /** A label beside or under a picture: at most this share of the picture's height (`TXT_LABEL_UNDER_ITEM`)… */
@@ -1425,7 +1496,7 @@ const FLOOR_MARGIN = 0.06;
 /** Several people in one picture (a crowd, a couple): not one person's height. */
 const PEOPLE_GROUP = /đám đông|đám |cặp đôi|bố mẹ|cả nhà|nhóm người|mọi người/i;
 /** A person who comes into the shot (rather than being there at the cut). */
-const ENTERS =
+export const ENTERS =
   /bước vào|đi vào|chạy vào|nhảy vào|lao vào|ló vào|thò vào|trượt vào|bay vào|xuất hiện từ/i;
 
 /** A layer as laid down in a shot: where, how it came on, and its clips (a sprite has one per frame). */
@@ -1820,7 +1891,7 @@ const PHOTO_TILT = [-3, 2.5, -2, 3];
 
 /** A character cut off at the waist/chest/shoulders (its cut edge belongs on the frame's bottom). */
 // ("cầm điện thoại ngang ngực" is where a hand is, not where the picture is cut.)
-const BUST_SHOT =
+export const BUST_SHOT =
   /cận|trung cảnh|bán thân|đầu (?:và )?vai|(?:cảnh|cắt|khung) ngang (?:ngực|hông|vai)|từ (?:hông|ngực|vai|eo) trở lên|cắt (?:ngang|ở) (?:ngực|hông|eo|vai)/i;
 /**
  * A hand or an arm coming in from the picture's edge (a hand holding a phone, a hand laid on a table): the words name
@@ -1833,7 +1904,9 @@ const LIMB_WORDS =
 /** A head, a face, or a whole body sitting/standing: a person, not a hand (V4 22/11: Mẹ Linh "ngồi… toàn thân, hai tay cầm điện thoại" was read as a hand). */
 const HEAD_WORDS =
   /(?<![\p{L}])(?:mặt|đầu|tóc|kính|khuôn|toàn thân|cả người|ngồi|đứng|nằm|bán thân)(?![\p{L}])/iu;
-const SURFACE_WORDS = /mặt (?:lưng|bàn|sau|trước|phẳng|sàn|kính|cắt)/giu;
+// ("Mặt tủ", "mặt gỗ" and "đầu ngón tay" are no face and no head: a hand reaching over a bedside table was read as a
+// person, so the phone it reached for came on after it — V2 s1/2, 14/12/2026.)
+const SURFACE_WORDS = /mặt (?:lưng|bàn|sau|trước|phẳng|sàn|kính|cắt|tủ|gỗ|kệ|đá|quầy|ghế|giường)|đầu (?:(?:các )?ngón|ống tay|tay áo)/giu;
 export function isLimbDescription(description: string): boolean {
   // Texts written by the AI may come decomposed (a letter + its accent mark): compared in one form.
   const text = description.normalize("NFC");
@@ -1885,6 +1958,22 @@ const HERO_MIN_GAP_MS = 30_000;
  * pause, just before the next phrase (as the channels we learn from).
  */
 const VOICE_LEAD_MS = 120;
+/** A planned sound that is a phone buzzing or ringing. */
+const PHONE_RINGS = /điện thoại[^.;,]{0,24}(?:rung|reo|đổ chuông)/iu;
+/**
+ * RULE (V2 s1/2, 14/12/2026, "cảnh này nên có tiếng rung điện thoại"): a phone that buzzed keeps buzzing in the next
+ * shots that show it lying, unanswered — until someone holds it. Read off the shot's own pictures.
+ */
+export function phoneLeftRinging(descriptions: string[]): boolean {
+  const phone = /điện thoại/iu;
+  const held = /(?<![\p{L}])(?:cầm|nắm|giơ|nhấc|áp tai)[^.;]{0,40}điện thoại/iu;
+  return descriptions.some((d) => phone.test(d)) && !descriptions.some((d) => held.test(d));
+}
+/**
+ * RULE (V2 s1, 14/12/2026, "đoạn mở đầu cần nghe tiếng chim hoặc gà gáy 1 lúc mới bắt đầu đọc"): a video that opens on
+ * a wide shot of a morning is heard for a moment before anyone reads.
+ */
+const OPENING_LEAD_MS = 2000;
 const VOICE_TAIL_MS = 500;
 /** Where the held reaction's sound lands in it (`shared/hold-reaction.ts`): a beat into the face, the hold split so no stretch
  *  of it is silent for 1.5 s (AUD_DEAD_AIR). */
@@ -1898,6 +1987,21 @@ const FEELING_TAIL_MS = 1000;
 const SENTENCE_PAUSE_WEIGHT = 4;
 /** A cut inside a scene: this long before the next phrase starts (the end of the pause). */
 const CUT_BEFORE_PHRASE_MS = 60;
+/** A shot's planned words start where the alignment says, give or take this much: a pause of the reader ending there is it. */
+const SHOT_WORDS_PAUSE_MS = 600;
+/** …and the voice waits up to this long at that cut for the shot's action to play out. */
+const SHOT_WORDS_WAIT_MS = 1400;
+
+/**
+ * Whether `phrase` opens a clause of the narration (it comes after a punctuation mark or a new line): only there may a
+ * cut be made just before it without breaking a sentence's phrase.
+ */
+export function opensClause(narration: string, phrase: string): boolean {
+  const flat = (t: string) => t.normalize("NFC").toLowerCase();
+  const text = flat(narration);
+  const at = text.indexOf(flat(phrase.trim()));
+  return at > 0 && /(?:[.!?…,;:]|\n)["”“'’«»()\s]*$/.test(text.slice(0, at));
+}
 /** A scene with no narration in a voiced video (a title card): kept short, it's dead air… */
 const SILENT_SCENE_MAX_MS = 1500;
 /** At most this much picture time past a scene's voice when its shots need more than the voice lasts. */
@@ -1917,8 +2021,16 @@ const SILENT_READ_MAX_MS = 6000;
 /** Top of the title-safe area (canvas units, y down): key words never sit above it. */
 export const TITLE_SAFE_TOP = -0.8;
 
+/** Backdrop blur (gaussian sigma as a share of the picture's width): asked for by the plan ("xoá phông"), close, medium. */
+const BLUR_ASKED = 0.006;
+const BLUR_CLOSE = 0.005;
+const BLUR_MEDIUM = 0.0025;
+
 /** Shots that would hold perfectly still at least this long get the recipe's slow drift. */
 const HOLD_DRIFT_FROM_MS = 2500;
+/** Every shot this long drifts in at least MIN_HOLD_DRIFT when nothing else moves the camera (`CAM_MIN_DRIFT`). */
+const MIN_DRIFT_FROM_MS = 2000;
+const MIN_HOLD_DRIFT = 0.025;
 /** Talking/idle animations loop for the whole shot; other sprite sheets are one-off actions. */
 const LOOPING_SPRITE =
   /khẩu hình|đang nói|nói chuyện|chớp mắt|lặp lại|vòng lặp|thở|nhún|gật gù|lắc lư|idle|loop/i;
@@ -2019,9 +2131,9 @@ const SETTLE_STEP_MS = 320;
 const PAUSE_REST_MS = 600;
 /** Slowest frame of a talking-while-acting sheet played once across its shot. */
 // (Slower reads as a slideshow of drawings, the "giật lag" the user saw; 4 drawings a second at the least.)
-const SPREAD_MAX_FRAME_MS = 250;
+export const SPREAD_MAX_FRAME_MS = 250;
 /** A frame whose outline differs from the first by more than this share is another pose: left out of a loop. */
-const LOOP_SHAPE_MAX = 0.04;
+export const LOOP_SHAPE_MAX = 0.04;
 /** A talking/idle sheet whose typical frame changes its outline more than this is drawn in different poses. */
 const POSE_JUMP_SHARE = 0.05;
 /** A plain-paper card with no person whose pictures cover less than this share of the frame grows them (area, 0–1). */
@@ -2052,6 +2164,12 @@ export function spriteSchedule(
    * không được đứng im"; 12/12/2026: "đoạn cuối thì dừng hình"). Empty: the last drawing is held (a thing, not a person).
    */
   tail: number[] = [],
+  /**
+   * A person talking while acting ("spread"): the sheet's frames grouped into poses (`poseGroups`). Each pose is held
+   * (its own frames while the voice sounds) and the next pose comes on at a break of the voice — never a slideshow of
+   * every drawing across the shot.
+   */
+  poses: number[][] = [],
 ): { frame: number; from: number; to: number }[] {
   const span = to - from;
   if (span <= 0) return [];
@@ -2089,6 +2207,36 @@ export function spriteSchedule(
       t = end;
     }
   };
+  if (!loop && poses.length >= 2 && speaking) {
+    // RULE (13/12/2026, the user's review of V2_code: "đổi nguyên sprite… đầu, vai, thân nhảy cùng lúc", "mỗi lần đổi pose
+    // phải có mục đích và xảy ra tại điểm ngắt lời"): a talking person's change of pose is one clean cut at a break of
+    // the voice; between breaks only the frames of the pose held go by (mouth, eyes) — AI drawings of two poses never
+    // flash one after the other.
+    const switches = poseSwitches(poses.length, from, to, speaking);
+    for (const [g, frames] of poses.entries()) {
+      const start = g === 0 ? from : switches[g - 1]!;
+      const end = g === poses.length - 1 ? to : switches[g]!;
+      if (frames.length < 2) push(frames[0]!, start, end);
+      else {
+        // In a pause the mouth rests (the pose's first drawing) only PAUSE_REST_MS, then the pose's drawings go by
+        // slowly — held on one drawing through a long pause it would stand like a statue (`MOT_HELD_STILL`).
+        const order = frames.length > 2 ? [...frames, ...frames.slice(1, -1).reverse()] : frames;
+        let quietFrom = -1;
+        for (let t = start, k = 0; t < end; ) {
+          const talking = speaking(t + frameMs / 2);
+          if (talking) quietFrom = -1;
+          else if (quietFrom < 0) quietFrom = t;
+          const resting = !talking && t - quietFrom < PAUSE_REST_MS;
+          const len = talking || resting ? frameMs : Math.max(frameMs, SETTLE_STEP_MS);
+          // (After a rest the next drawing is another one: the same would add to the rest — 600 + 320 ms = a statue.)
+          if (!resting && order[k % order.length] === slots.at(-1)?.frame) k++;
+          push(resting ? frames[0]! : order[k++ % order.length]!, t, Math.min(end, t + len));
+          t += len;
+        }
+      }
+    }
+    return slots;
+  }
   if (!loop) {
     // RULE (12/12/2026, the user: "chuyển động vô hồn, delay, cứng như robot"): an action plays at ONE steady pace (the
     // eased timing held the first and last drawings 2.2× longer and the ones between flashed by — read as a stall,
@@ -2121,11 +2269,59 @@ export function spriteSchedule(
   return slots;
 }
 
+/** A break of the voice at least this long can carry a change of pose. */
+const POSE_BREAK_MS = 150;
+/** A pose's change moves at most this far from its even share of the shot to land on a break. */
+const POSE_SNAP_MS = 1200;
+/** No pose shorter than this (it would flash). */
+export const POSE_MIN_MS = 500;
+
+/**
+ * A sheet's frames in poses: consecutive frames whose outline stays within LOOP_SHAPE_MAX of the pose's first frame
+ * (`frameShape`, against the sheet's first frame). Without shapes: one pose per frame.
+ */
+export function poseGroups(count: number, shapes?: number[]): number[][] {
+  if (!shapes || shapes.length !== count) return Array.from({ length: count }, (_, k) => [k]);
+  const groups: number[][] = [];
+  for (let k = 0; k < count; k++) {
+    const group = groups.at(-1);
+    if (group && Math.abs((shapes[k] ?? 1) - (shapes[group[0]!] ?? 1)) <= LOOP_SHAPE_MAX) group.push(k);
+    else groups.push([k]);
+  }
+  return groups;
+}
+
+/**
+ * When each next pose comes on, in [from, to): the even share of the shot moved onto the nearest break of the voice
+ * (middle of a silence ≥ POSE_BREAK_MS) within POSE_SNAP_MS, in order, each pose at least POSE_MIN_MS.
+ */
+export function poseSwitches(poses: number, from: number, to: number, speaking: (ms: number) => boolean): number[] {
+  const breaks: number[] = [];
+  let quiet = -1;
+  for (let t = from; t <= to; t += 25) {
+    if (t < to && !speaking(t)) {
+      if (quiet < 0) quiet = t;
+    } else if (quiet >= 0) {
+      if (t - quiet >= POSE_BREAK_MS) breaks.push(Math.round((quiet + t) / 2));
+      quiet = -1;
+    }
+  }
+  const out: number[] = [];
+  for (let i = 1; i < poses; i++) {
+    const even = from + ((to - from) * i) / poses;
+    const lo = (out.at(-1) ?? from) + POSE_MIN_MS;
+    const hi = to - POSE_MIN_MS * (poses - i);
+    const near = breaks.filter((b) => b >= lo && b <= hi && Math.abs(b - even) <= POSE_SNAP_MS).sort((a, b) => Math.abs(a - even) - Math.abs(b - even))[0];
+    out.push(Math.round(near ?? Math.min(hi, Math.max(lo, even))));
+  }
+  return out;
+}
+
 /**
  * The drawings a person's action keeps moving through once done: the last one and those before it that keep its
  * outline (`frameShape` against the first frame close to the last's), at most 3 — the same pose breathing/talking.
  */
-function tailFrames(count: number, shapes?: number[]): number[] {
+export function tailFrames(count: number, shapes?: number[]): number[] {
   if (count < 2) return [];
   const last = count - 1;
   const out = [last];
@@ -2253,7 +2449,9 @@ export function subtitleLines(narration: string): string[] {
       stripVoiceCues(paragraph)
         .replace(/\s+/g, " ")
         .trim()
-        .split(/(?<=[.!?…])\s+/),
+        // A sentence closing its quote ends too (`…gì cơ??" WTF!!!!?` is two lines) — but only before a capital:
+        // `hỏi "thật không?" rồi đi` is one sentence.
+        .split(/(?<=[.!?…])\s+|(?<=[.!?…]["”’'»)])\s+(?=["“‘«(]?\p{Lu})/u),
     )
     .filter(Boolean);
   const lines: string[] = [];
@@ -2400,6 +2598,8 @@ export async function buildImagePlan(
   let lastBackgroundAsset: string | undefined;
   /** The shot before had a person on screen (a melt from it into another shot with a person shows two faces at once). */
   let shotHadPeople = false;
+  /** The shot before had pictures laid over its background (a hand, a phone…): a melt would show them over the next. */
+  let shotHadOverlays = false;
   const subtitles: SubtitleCue[] = [];
   /** Every spoken line, shown or not (subtitles are the shown ones). */
   const speech: SubtitleCue[] = [];
@@ -2521,6 +2721,41 @@ export async function buildImagePlan(
     };
   };
 
+  /**
+   * A puppet body with its face sheet pasted on, every mouth and eye state its own frame. Without a sheet (not picked,
+   * or one that can't be laid over this body) the body stands as drawn, and the reason is said for step 2.
+   */
+  const withFace = async (asset: RequiredAsset, body: Media, sceneIndex: number, shotOrder: number): Promise<Media> => {
+    const fault = (why: string) => {
+      diag({
+        ruleId: "AST_FACE_SHEET",
+        severity: "warning",
+        sceneIndex,
+        shotOrder,
+        message: `${why} — nhân vật đứng yên, không nhép miệng: ${asset.description.slice(0, 80)}`,
+        owner: "asset",
+      });
+      return body;
+    };
+    const sheet = version.scenes.find((s) => s.index === sceneIndex)?.requiredAssets.find((a) => a.faceOf === asset.id);
+    const pick = sheet ? picks.get(sheet.id) : undefined;
+    const image = pick ? await localImageOf(pick, sceneIndex) : null;
+    if (!image || !body.paths[0]) return fault("Chưa có ảnh tấm mặt cho nhân vật này");
+    let drawn: Record<string, string>;
+    try {
+      drawn = (await puppetFrames(body.paths[0], { path: image.path, height: image.height })).frames;
+    } catch (err) {
+      return fault(`Không ghép được tấm mặt lên thân (${err instanceof Error ? err.message : String(err)}): tạo lại ảnh tấm mặt`);
+    }
+    // The body as drawn comes first: everything that measures the picture reads `paths[0]`.
+    const keys = Object.keys(drawn).sort((a, b) => Number(b === "m1e0") - Number(a === "m1e0") || a.localeCompare(b));
+    return {
+      ...body,
+      paths: keys.map((k) => drawn[k]!),
+      puppet: { ...asset.puppet!, frames: Object.fromEntries(keys.map((k, i) => [k, i])) },
+    };
+  };
+
   /** A pick as timeline media: its frames when it's a sprite sheet (grid from its description, else read off the image). */
   const mediaOf = async (
     asset: RequiredAsset,
@@ -2587,11 +2822,12 @@ export async function buildImagePlan(
           hintsOf(asset),
         );
       }
-      return spriteFrames(
+      const body = await spriteFrames(
         { ...image, cacheKey: image.fileId },
         { cols: 1, rows: 1, frames: 1 },
         hintsOf(asset),
       );
+      return asset.puppet ? withFace(asset, body, sceneIndex, shotOrder) : body;
     }
     return { paths: [image.path], width: image.width, height: image.height };
   };
@@ -2667,6 +2903,9 @@ export async function buildImagePlan(
     });
   const pinnedLayer = (sceneIndex: number, shotOrder: number, asset: RequiredAsset) =>
     decidedBox(sceneIndex, shotOrder, asset).locked;
+  /** Measures ambient sprites on their background pictures (opened on first use, answers kept on disk). */
+  let ambientLocator: Promise<ThumbnailLocator | null> | null = null;
+  const ambientLocatorOf = () => (ambientLocator ??= ThumbnailLocator.open().catch(() => null));
   /** Edits' boxes a layer measured on its scene thumbnail overruled (reported, not applied). */
   const overruledEdits = new Map<string, AssetBox>();
   /** Pictures mirrored by an edit, per shot (the newest edit of a picture wins). */
@@ -2703,6 +2942,10 @@ export async function buildImagePlan(
   const shotTagOf = (sceneIndex: number, order: number) =>
     tagging.shots.get(`${sceneIndex}/${order}`);
   const isCharacter = (asset: RequiredAsset) => {
+    // A living background's moving thing is never a person, though its description quotes the background's, which may
+    // name one ("Phòng quay của Người dẫn"): cut as a person's bust, a fan's frames were lined up on their bottom line
+    // and the cage jumped up and down.
+    if (asset.ambientOf) return false;
     const tag = tagOf(asset);
     if (tag)
       return (
@@ -2752,6 +2995,8 @@ export async function buildImagePlan(
       : BUST_SHOT.test(`${asset.description} ${asset.placement ?? ""}`);
   };
   const spriteModeOf = (asset: RequiredAsset): SpriteMode => {
+    // A puppet body's frames are faces, played by the words (`puppetSlots`): never held on its last one or "revealed".
+    if (asset.puppet) return "loop";
     const tag = tagOf(asset);
     if (!tag) return spriteMode(asset.description);
     return tag.motion === "still" ? "once" : tag.motion;
@@ -3029,7 +3274,7 @@ export async function buildImagePlan(
   for (const scene of inRange) {
     for (const asset of scene.requiredAssets) {
       const pick = picks.get(asset.id);
-      if (asset.layer !== "cutout" || !isCharacter(asset) || !pick) continue;
+      if (asset.layer !== "cutout" || isFaceSheet(asset) || !isCharacter(asset) || !pick) continue;
       // A picture of a shot with a scene thumbnail is laid exactly where the thumbnail draws it, measured by its own
       // pixels: no guess about its bottom.
       if (asset.shot !== undefined && shotThumbnails.has(thumbnailKey(scene.index, asset.shot))) continue;
@@ -3206,6 +3451,12 @@ export async function buildImagePlan(
       : null;
     if (narration && !voiceFile) unvoiced++;
     const firstScene = scene === inRange[0];
+    /** When the voice starts in the scene. */
+    const voiceLead =
+      VOICE_LEAD_MS +
+      (scene === version.scenes[0] && shotsOf(scene)[0]?.shotSize === "wide" && isMorning(scene.visualDescription ?? "")
+        ? OPENING_LEAD_MS
+        : 0);
     // A big chapter change: the scene opens a part of its own (a heading it's the home of, or
     // a transition beat). Only there a transition and a whoosh — between other scenes a clean cut.
     const chapter =
@@ -3261,7 +3512,7 @@ export async function buildImagePlan(
       voiceFile && voice
         ? (await speechPauses(voiceFile.absolutePath))
             .filter((p) => p.startMs > 300 && p.endMs < voice.durationMs - 300)
-            .map((p) => VOICE_LEAD_MS + p.endMs)
+            .map((p) => voiceLead + p.endMs)
         : undefined;
     /** The scene's held reaction kept after its words (`shared/hold-reaction.ts`), by order. */
     let heldOrder: number | undefined;
@@ -3290,6 +3541,7 @@ export async function buildImagePlan(
             (a) =>
               (a.type === "image" || a.type === "graphic") &&
               !isStickerSheet(a) &&
+              !isFaceSheet(a) &&
               a.shot === shot.order &&
               !isEditorText(a),
           )
@@ -3298,7 +3550,7 @@ export async function buildImagePlan(
           .join("|");
       const voiceSpan =
         voiceFile && voice
-          ? VOICE_LEAD_MS + voice.durationMs + tailMs
+          ? voiceLead + voice.durationMs + tailMs
           : null;
       const trimmed = shotsToKeep(
         offered.map((shot) => ({
@@ -3348,6 +3600,8 @@ export async function buildImagePlan(
     // A shot without its own background keeps the one before it — within the
     // scene only, so a scene still missing its pictures shows as missing.
     let lastBackground: Media | null = null;
+    /** The shot before's person, backdrop and size: a closer shot of them in the same framing is a cut-in (`cut-in.ts`). */
+    let lastFramed: { box: AssetBox; bg: { path: string; width: number; height: number }; rank: number } | null = null;
     let lastShot: { asset: RequiredAsset; media: Media }[] | null = null;
     /** Said once per scene: its layers are placed from words (a plan made before `box`), so positions are guesses. */
     let toldNoBox = false;
@@ -3382,6 +3636,8 @@ export async function buildImagePlan(
     }[] = [];
     /** Sounds the shot plan asked for with no file picked, by shot: planned sounds of that shot (sound step picks them). */
     const askedSounds = new Map<number, PlannedSound[]>();
+    /** The phone buzzing in an earlier shot of this scene, until a shot shows it picked up (or not at all). */
+    let ringing: PlannedSound | null = null;
     for (const asset of scene.requiredAssets) {
       if (asset.type === "audio") {
         const fileId = /\/api\/files\/([\w-]+)/.exec(
@@ -3437,8 +3693,11 @@ export async function buildImagePlan(
     }
     // (A sticker sheet isn't placed whole: its icons go where shots ask for them.)
     const imageAssets = [...scene.requiredAssets, ...(fillers.assets.get(scene.index) ?? [])].filter(
-      (a) => (a.type === "image" || a.type === "graphic") && !isStickerSheet(a),
+      // (Nor a face sheet: it is only cut into its body's mouth and eyes, `withFace`.)
+      (a) => (a.type === "image" || a.type === "graphic") && !isStickerSheet(a) && !isAmbient(a) && !isFaceSheet(a),
     );
+    /** The backgrounds' ambient sprites (laid with their background, outside every layout rule). */
+    const ambientAssets = scene.requiredAssets.filter(isAmbient);
     let placed = 0;
     const fallbackShotMs = Math.max(
       1000,
@@ -3455,7 +3714,7 @@ export async function buildImagePlan(
     );
     // In a voiced video a scene with nothing to say (a title card) is dead air: keep it short.
     // Where the voice starts in the scene (its lead-in), and everything said is timed from.
-    const voiceOffset = voiceFile && voice ? VOICE_LEAD_MS : 0;
+    const voiceOffset = voiceFile && voice ? voiceLead : 0;
     // RULE: a scene without narration that shows words is a card to READ, not dead air.
     const screenWords = scene.requiredAssets
       .filter((a) => a.type === "graphic" && a.text?.trim())
@@ -3524,11 +3783,20 @@ export async function buildImagePlan(
     // RULE (2/12/2026, "nhịp giữ phản ứng"): the scene's held reaction plays after the words — the voice is shared by the
     // shots before it, it holds HOLD_REACTION_MS of its own (the scene grows by that, the scenes after it move on), and the
     // feeling's longer tail is not added on top (the hold is that room).
+    // RULE (V2 s2, 14/12/2026: "Lịch...lịch sử gì cơ??" then "WTF!!!!?" in the next shot): a reaction shot whose own
+    // on-screen words the narration says is not a silent hold — it comes on at those words and holds after them.
+    const shownWords = (s: SceneShot): string | undefined =>
+      scene.requiredAssets
+        .filter((a) => a.shot === s.order && a.type === "graphic")
+        .map((a) => a.text?.trim() ?? "")
+        .find((t) => t !== "" && opensClause(narration, t));
+    const saidShot =
+      voiceFile && voice ? shots.find((s) => isHoldReaction(scene, shots, s) && shownWords(s) !== undefined) : undefined;
     const heldShot =
-      heldOrder !== undefined && voiceFile && voice ? shots.find((s) => s.order === heldOrder) : undefined;
+      heldOrder !== undefined && heldOrder !== saidShot?.order && voiceFile && voice ? shots.find((s) => s.order === heldOrder) : undefined;
     const voicedShots = heldShot ? shots.filter((s) => s !== heldShot) : shots;
     const lastVoiced = voicedShots[voicedShots.length - 1];
-    const sceneTailMs = heldShot ? VOICE_TAIL_MS : tailMs;
+    const sceneTailMs = saidShot ? HOLD_REACTION_MS : heldShot ? VOICE_TAIL_MS : tailMs;
     if (heldShot)
       diag({
         ruleId: "PACE_HOLD_REACTION",
@@ -3549,7 +3817,7 @@ export async function buildImagePlan(
         : SCENE_HOLD_MAX_MS;
     const voiceSpanMs =
       voiceFile && voice
-        ? VOICE_LEAD_MS + voice.durationMs + sceneTailMs
+        ? voiceLead + voice.durationMs + sceneTailMs
         : null;
     if (voiceSpanMs !== null && sceneTailMs !== VOICE_TAIL_MS) {
       diag({
@@ -3626,6 +3894,10 @@ export async function buildImagePlan(
         ? alignLines(speechLines, plannedTotal, [])
         : null);
     const wordsAt = cueTimes ? speechWords(speechLines, cueTimes) : null;
+    /** Each word with when it sounds (voice time): what a puppet person's mouth follows. */
+    const syllables = cueTimes ? syllablesOf(speechLines, cueTimes) : [];
+    /** Until when (timeline) each puppet body was last shown with its changed face. */
+    const faceHeldUntil = new Map<PuppetMedia, number>();
     /** Notes when a text's words are said, if the voice says it whole while it's on (offset: voice → timeline). */
     const noteWords = (clip: TextClip, phrase: string, offset: number) => {
       const at = wordsAt?.(
@@ -3705,6 +3977,20 @@ export async function buildImagePlan(
       return times;
     };
 
+    // RULE (V2 s1, 14/12/2026, "lời thoại lệch với cảnh, có thể ngắt nghỉ theo ngữ cảnh"): the scene step says which words
+    // each shot begins on (its first planned sound's cue). When those words open a clause, the shot comes on just before
+    // them, whatever a picture's tag says (the phone of shot 1 was tagged with shot 2's "với lấy điện thoại", so shot 1
+    // stayed through it and the voice ran a shot ahead of the picture).
+    const beginsAt = (s: SceneShot, after: number): number | null => {
+      if (!spokenAt) return null;
+      const cue =
+        (scene.shots ?? [])
+          .find((x) => x.order === s.order)
+          ?.sounds?.map((x) => x.cue.trim())
+          .find(Boolean) ?? (s === saidShot ? shownWords(s) : undefined);
+      return cue && opensClause(narration, cue) ? spokenAt(cue, after, Number.MAX_SAFE_INTEGER) : null;
+    };
+
     for (const shot of shots) {
       // A voiced scene shares what's left of the voice among the shots still to come
       // (a cut moved to a pause takes from or gives to them all — never just the last one).
@@ -3719,6 +4005,8 @@ export async function buildImagePlan(
                 Math.max(1, plannedLeft),
             )
           : Math.round(plannedMs(shot) * stretch)) + carryMs;
+      /** The cut after this shot falls just before the next shot's planned words. */
+      let onWords = false;
       // The held reaction: its own time after the words.
       if (shot === heldShot) durationMs = HOLD_REACTION_MS;
       // The last shot ends exactly where the voice (plus its breath) does.
@@ -3838,7 +4126,25 @@ export async function buildImagePlan(
         const fitsHard = (at: number) =>
           (loHard === undefined || at >= loHard - CUT_BEFORE_PHRASE_MS) && (hi === undefined || at <= hi);
         let cut = chosen;
-        if ((lo !== undefined || hi !== undefined) && (!cut || !fits(cut.at))) {
+        const begins = nextShot ? beginsAt(nextShot, shotStart + MIN_SHOT_MS) : null;
+        if (begins !== null && roomFor({ at: begins })) {
+          onWords = true;
+          const off = (p: { endMs: number }) => Math.abs(p.endMs - begins);
+          const pause = innerPauses.filter((p) => off(p) <= SHOT_WORDS_PAUSE_MS).sort((a, b) => off(a) - off(b))[0];
+          cut = pause
+            ? { at: Math.max(pause.startMs + CUT_BEFORE_PHRASE_MS, pause.endMs - CUT_BEFORE_PHRASE_MS), length: pause.endMs - pause.startMs, valley: false, clause: true }
+            : { at: valleyNear(begins), length: 0, valley: true, clause: true };
+          if (cut.at !== chosen?.at)
+            diag({
+              ruleId: "PACE_SHOT_WORDS",
+              severity: "info",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: "Cắt đúng chỗ lời đọc bắt đầu câu của shot sau (câu mốc ghi ở bước lên shot) — hình và lời đi cùng nhau.",
+              owner: "builder",
+              autoFixed: true,
+            });
+        } else if ((lo !== undefined || hi !== undefined) && (!cut || !fits(cut.at))) {
           // Between sentences above all: with both bounds, then this shot's line read, then the next shot's words not
           // yet said, then anywhere between sentences; only then inside one.
           cut =
@@ -3871,7 +4177,7 @@ export async function buildImagePlan(
         // Measured: a cut that still falls inside a sentence (no sentence/clause end anywhere it could go) — the scene has
         // more shots than its words have places to cut.
         const cutAtVoice = cut !== undefined && cut.at > shotStart ? cut.at : shotStart + durationMs;
-        if (lineTimes && !clauseCuts.some((c) => Math.abs(c.at - cutAtVoice) <= CUT_BEFORE_PHRASE_MS + 40))
+        if (!onWords && lineTimes && !clauseCuts.some((c) => Math.abs(c.at - cutAtVoice) <= CUT_BEFORE_PHRASE_MS + 40))
           diag({
             ruleId: "PACE_CUT_MID_SPEECH",
             severity: "warning",
@@ -3994,7 +4300,8 @@ export async function buildImagePlan(
       // RULE: the breath at a cut between phrases is a real one (a full stop's, a comma's), made longer when the reader's
       // is shorter — silence goes into the voice there, so a cut never lands on words running on.
       if (voicedMs && !last) {
-        const breathAt = toVoice(cursor) + durationMs;
+        // (Read off the timeline: silence already put into this shot is not voice time.)
+        const breathAt = toVoice(cursor + durationMs);
         const breathPause =
           innerPauses.find(
             (p) => breathAt >= p.startMs - 60 && breathAt <= p.endMs + 60,
@@ -4029,11 +4336,14 @@ export async function buildImagePlan(
         }
       }
       if (durationMs < holdMs && shot !== heldShot) {
-        const cutAt = toVoice(cursor) + durationMs;
+        // The same cut as the breath above: `toVoice(cursor) + durationMs` counted that breath as words read and put
+        // the hold's silence inside the next phrase ("…thấy ⏸ một thông báo", 14/12/2026).
+        const cutAt = toVoice(cursor + durationMs);
         const pauseHere = innerPauses.find(
           (p) => cutAt >= p.startMs - 60 && cutAt <= p.endMs + 60,
         );
-        const atPause = !voicedMs || last || pauseHere !== undefined;
+        // (Where the next shot's words begin, the voice may always wait: it is a break the scene step made.)
+        const atPause = !voicedMs || last || onWords || pauseHere !== undefined;
         if (atPause) {
           // Between sentences the reader may breathe longer; inside one (a comma) only a little.
           const sentenceEnd =
@@ -4042,7 +4352,9 @@ export async function buildImagePlan(
             (pauseHere !== undefined &&
               pauseHere.endMs - pauseHere.startMs >= SENTENCE_PAUSE_MS);
           const ms = Math.min(
-            (sentenceEnd ? MAX_SENTENCE_PAUSE_INSERT_MS : MAX_PAUSE_INSERT_MS) * (actionShot ? ACTION_PAUSE_GAIN : 1),
+            onWords && actionShot
+              ? SHOT_WORDS_WAIT_MS
+              : (sentenceEnd ? MAX_SENTENCE_PAUSE_INSERT_MS : MAX_PAUSE_INSERT_MS) * (actionShot ? ACTION_PAUSE_GAIN : 1),
             holdMs - durationMs,
           );
           if (voicedMs) gaps.push({ at: cutAt, ms, tl: cursor + durationMs });
@@ -4142,6 +4454,27 @@ export async function buildImagePlan(
                 : { cue: "", what: `âm nhỏ của việc đang thấy: ${(shot.subject ?? "").slice(0, 120)}`, fn: "phản ứng", material: "", size: "small", emotion: "trung tính" },
             ]
           : [...(shot.sounds ?? []), ...asked];
+      const rings = shotSounds.find((s) => PHONE_RINGS.test(s.what));
+      if (rings) ringing = rings;
+      else if (ringing && recipe.sfx.enabled) {
+        if (!phoneLeftRinging(scene.requiredAssets.filter((a) => a.shot === shot.order && !a.ambientOf).map((a) => a.description))) ringing = null;
+        else {
+          const rest = { untilMs: cursor + durationMs };
+          sfxEvents.push({
+            atMs: cursor,
+            kind: "planned",
+            meaning: "vibrate",
+            about: `${ringing.what} (vẫn rung: chưa ai cầm máy)`.slice(0, 200),
+            sceneIndex: scene.index,
+            priority: 0,
+            mustSound: true,
+            rings: rest,
+          });
+          // (Up to the next cut: the silences put in at cuts belong to this shot — it still rings through them.)
+          const end = toVoice(rest.untilMs);
+          settle.push(() => (rest.untilMs = toTimeline(end)));
+        }
+      }
       // The planned sounds of this shot: each on its words in the shot (a comic accent just after the words
       // it closes), else at the shot's start.
       if ((planned || shot === heldShot || asked.length > 0) && recipe.sfx.enabled && shotSounds.length) {
@@ -4154,10 +4487,12 @@ export async function buildImagePlan(
           // RULE (22/11/2026, "sound ghép bị lệch"): the cue's first word is estimated from the line's length, so it may
           // fall a little before the cut — looked for from CUE_EARLY_MS before the shot. A comic accent's words are looked
           // for in the whole scene (it lands after them, never before its shot); an action's sound stays in its shot.
+          // (The reaction said in its own shot: its sound answers those words.)
+          const cue = sound.cue.trim() || (shot === saidShot && sound === shotSounds[0] ? (shownWords(shot) ?? "") : "");
           const words =
-            sound.cue && wordsAt
+            cue && wordsAt
               ? wordsAt(
-                  sound.cue,
+                  cue,
                   comic ? 0 : from - CUE_EARLY_MS,
                   comic ? Infinity : from + durationMs,
                 )
@@ -4208,11 +4543,13 @@ export async function buildImagePlan(
           // reaction shot carries its sound whether or not it is held after the words — never thinned.
           if (sound === shotSounds[0] && isHoldReaction(scene, shots, shot)) event.mustSound = true;
           sfxEvents.push(event);
+          // (A sound held to its shot's start stays after the silence put there — else a "ting" rang while the voice
+          // still waited on the shot before, V2 s1/3, 14/12/2026.)
           if (at !== null)
             settle.push(
               () =>
                 (event.atMs =
-                  toTimeline(at, comic) + (comic ? PUNCHLINE_AFTER_MS : 0)),
+                  toTimeline(at, comic && at > from) + (comic ? PUNCHLINE_AFTER_MS : 0)),
             );
         }
       }
@@ -4286,17 +4623,37 @@ export async function buildImagePlan(
         : moving.length === 0 &&
             !peopleDrawnIn &&
             !holdForReading &&
-            recipe.camera.holdDrift > 0 &&
-            durationMs >= HOLD_DRIFT_FROM_MS
-          ? driftKnots(
+            durationMs >= (recipe.camera.holdDrift > 0 ? HOLD_DRIFT_FROM_MS : MIN_DRIFT_FROM_MS)
+          ? // RULE (13/12/2026, the user's review of V2_code: "background gần như đứng yên tuyệt đối… như sticker đặt lên ảnh"):
+            // no shot of 2 s or more stands frozen — at least a slow drift in (MIN_HOLD_DRIFT over the shot), whatever the recipe.
+            driftKnots(
               durationMs,
-              recipe.camera.holdDrift * cameraGainFor(shot.shotSize),
+              Math.max(recipe.camera.holdDrift, MIN_HOLD_DRIFT) * cameraGainFor(shot.shotSize),
             )
           : moving;
+      if (moving.length === 0 && !pushIn && knots.length > 0)
+        diag({
+          ruleId: "CAM_MIN_DRIFT",
+          severity: "info",
+          sceneIndex: scene.index,
+          shotOrder: shot.order,
+          message: `Shot ${(durationMs / 1000).toFixed(1)} s không có chuyển động máy theo kế hoạch: máy trôi vào chậm ${(Math.max(recipe.camera.holdDrift, MIN_HOLD_DRIFT) * 100).toFixed(1)}% cho khỏi đứng hình.`,
+          owner: "builder",
+          autoFixed: true,
+        });
       let backdropKnots = pushIn
         ? pushInKnots(durationMs, target, pushGain / 2, pushMs)
         : knots;
 
+      /** How much a background of this shot is blurred when a person is laid over it (0 = sharp), as a share of its width. */
+      const backdropBlurOf = (asset: RequiredAsset): number =>
+        ASKS_BLUR.test(asset.description.normalize("NFC"))
+          ? BLUR_ASKED
+          : shot.shotSize === "closeUp" || shot.shotSize === "extremeCloseUp"
+            ? BLUR_CLOSE
+            : shot.shotSize === "medium"
+              ? BLUR_MEDIUM
+              : 0;
       const resolved: { asset: RequiredAsset; media: Media }[] = [];
       /** Layers kept from the shot before (a shot continuing its frame): they stay where they were. */
       const continuedIds = new Set<string>();
@@ -4387,13 +4744,17 @@ export async function buildImagePlan(
         // …but ONLY when a person is laid over it: a backdrop with the people drawn into it (an over-the-shoulder picture,
         // V4 s25/2, 27/11/2026) is already as soft as it was meant to be, and blurring it again took the face of the man
         // across the table.
+        // RULE (13/12/2026, the reference film the user set — youtube Amiwz8EdTqQ): a medium or close shot of a person
+        // has the room behind them out of focus even when the plan didn't ask (lighter for a medium shot): the person
+        // reads as standing in the room, not pasted on a sharp picture.
+        const blurBy = backdropBlurOf(asset);
         if (
           asset.layer !== "cutout" &&
-          ASKS_BLUR.test(asset.description.normalize("NFC")) &&
+          blurBy > 0 &&
           media.paths[0] &&
-          own.some((a) => a.layer === "cutout" && isCharacter(a))
+          own.some((a) => a.layer === "cutout" && isCharacter(a) && !isAmbient(a))
         ) {
-          const paths = await blurredFrames(media.paths, media.width).catch(() => null);
+          const paths = await blurredFrames(media.paths, media.width, blurBy).catch(() => null);
           if (paths) {
             media = { ...media, paths };
             diag({
@@ -4401,19 +4762,17 @@ export async function buildImagePlan(
               severity: "info",
               sceneIndex: scene.index,
               shotOrder: shot.order,
-              message: `Nền xoá phông — làm mờ khi dựng: ${asset.description.slice(0, 60)}`,
+              message: `${ASKS_BLUR.test(asset.description.normalize("NFC")) ? "Nền xoá phông" : shot.shotSize === "medium" ? "Trung cảnh có người" : "Cận cảnh có người"} — làm mờ nền khi dựng: ${asset.description.slice(0, 60)}`,
               owner: "builder",
               autoFixed: true,
             });
           }
         }
         // Asset QA: a character that only blinks and talks — head, shoulders and hands never move — plays like a GIF.
-        const still = stillCharacter(
-          asset,
-          isCharacter(asset),
-          media,
-          shot.shotSize,
-        );
+        // (A puppet body is one drawing on purpose; what keeps it alive is its face sheet, checked in `withFace`.)
+        const still = asset.puppet
+          ? null
+          : stillCharacter(asset, isCharacter(asset), media, shot.shotSize);
         if (still) {
           diag({
             ruleId: "AST_LOW_MOTION",
@@ -4512,8 +4871,10 @@ export async function buildImagePlan(
         }
       }
       const prevHadPeople = shotHadPeople;
+      const prevHadOverlays = shotHadOverlays;
       const hasPeople = resolved.some(({ asset }) => asset.layer === "cutout" && isCharacter(asset));
       if (resolved.length > 0) shotHadPeople = hasPeople;
+      shotHadOverlays = resolved.some(({ asset }) => asset.layer === "cutout");
       if (resolved.length > 0) {
         lastShot = resolved.filter(({ asset }) => {
           const beat = beatOf(asset);
@@ -4557,6 +4918,24 @@ export async function buildImagePlan(
           voiceEnvelope[at]! > SPEAKING_DB
         );
       };
+      /** A puppet person's clips: the mouth on the words (when they say them), a blink or the change of face. */
+      const puppetSchedule = (puppet: PuppetMedia, from: number, to: number, seed: string) => {
+        const said =
+          puppet.face === "talk"
+            ? (shotMs: number): Mouth => (speakingAt(shotMs) ? mouthAt(syllables, toVoice(cursor + shotMs)) : 1)
+            : undefined;
+        // (The sixth cell may have changed nothing: then there are no eye states to play.)
+        const eyes = "m1e1" in puppet.frames ? puppet.eyes : undefined;
+        // The same body carried on from the clip before keeps the face it changed to (no second "change").
+        const held = Math.abs((faceHeldUntil.get(puppet) ?? -Infinity) - (cursor + from)) < 100;
+        const slots = puppetSlots({ from, to, seed, held, ...(said ? { mouth: said } : {}), ...(eyes ? { eyes } : {}) });
+        if (slots.at(-1)?.eyes && eyes !== "blink") faceHeldUntil.set(puppet, cursor + to);
+        return slots.map((slot) => {
+          const on = slot.eyes ? 1 : 0;
+          const frame = puppet.frames[`m${slot.mouth}e${on}`] ?? puppet.frames[`m1e${on}`] ?? 0;
+          return { from: slot.from, to: slot.to, frame };
+        });
+      };
       const pushLayer = (
         id: string,
         sheet: Media,
@@ -4571,6 +4950,8 @@ export async function buildImagePlan(
         to = durationMs,
         /** Another picture takes over in the same spot at `to` (the next beat of the action): a cut, no fade. */
         handOff = false,
+        /** Part of the background (an ambient sprite): moves with the backdrop's camera, not the layers'. */
+        glued = false,
       ) => {
         // RULE: a loop (talking, breathing) cycles only the frames that keep the silhouette — mouth and eyes
         // change, the head and body don't. An AI sheet often draws a few cells in another pose (head tilted the
@@ -4585,7 +4966,8 @@ export async function buildImagePlan(
             )
           : -1;
         const shapes = sheet.motion?.frameShape;
-        if (loop === "loop" && shapes && shapes.length === sheet.paths.length) {
+        // (Not an ambient sprite: a fan turning or ripples changing are its whole point — every frame loops.)
+        if (loop === "loop" && !glued && shapes && shapes.length === sheet.paths.length) {
           const steady = sheet.paths.filter(
             (_, k) => (shapes[k] ?? 1) <= LOOP_SHAPE_MAX,
           );
@@ -4619,7 +5001,7 @@ export async function buildImagePlan(
         shotLayers.set(id, laid);
         const layerKnots = person
           ? personKnots(base, media, id)
-          : role === "background"
+          : role === "background" || glued
             ? backdropKnots
             : knots;
         // Talking while acting: the sheet once, slowly across the shot (not the action on a loop).
@@ -4635,14 +5017,50 @@ export async function buildImagePlan(
                 ),
               )
             : recipe.sprite.frameMs;
-        spriteSchedule(
-          media.paths.length,
-          from,
-          to,
-          frameMs,
-          loop === "loop",
-          person ? speakingAt : undefined,
-          person && loop !== "loop" ? tailFrames(media.paths.length, media.motion?.frameShape) : [],
+        // A person talking while acting: its poses held, changing at the voice's breaks (`poseSwitches`).
+        // (Only when some frames share a pose — a sheet of all-different drawings is one action, played as before — and
+        // every pose can stay POSE_MIN_MS.)
+        // (A pose of one drawing is the in-between of two poses: left out — held alone it is a statue, `MOT_HELD_STILL`.)
+        const grouped =
+          person && loop !== "loop" ? poseGroups(media.paths.length, media.motion?.frameShape).filter((g) => g.length >= 2) : [];
+        const personPoses = grouped.length >= 2 && grouped.length * POSE_MIN_MS <= to - from ? grouped : [];
+        if (personPoses.length >= 2)
+          diag({
+            ruleId: "MOT_POSE_ON_BREAK",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Người đổi ${personPoses.length} tư thế ở chỗ ngắt lời, giữa hai chỗ ngắt chỉ chạy khung cùng tư thế (không lướt cả tấm sprite): ${id}`,
+            owner: "builder",
+            autoFixed: true,
+          });
+        // A switch that found no break within POSE_SNAP_MS lands inside a word: the body jumps mid-phrase. The words
+        // run on too long for this many poses — fewer poses on the sheet (step 2), or the shot cut at a break.
+        const midWord = personPoses.length >= 2 ? poseSwitches(personPoses.length, from, to, speakingAt).filter((t) => speakingAt(t)) : [];
+        if (midWord.length)
+          diag({
+            ruleId: "MOT_POSE_MID_WORD",
+            severity: "warning",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            layerIds: [id],
+            message: `Người đổi tư thế giữa lời ở ${midWord.map((t) => `${(t / 1000).toFixed(1)} s`).join(", ")} (không có chỗ ngắt gần): vẽ lại sprite ít tư thế hơn — giữ đầu–vai–hông, chỉ đổi mắt, miệng, một tay.`,
+            owner: "asset",
+            autoFixed: false,
+          });
+        const puppet = media.puppet;
+        (puppet
+          ? puppetSchedule(puppet, from, to, id)
+          : spriteSchedule(
+              media.paths.length,
+              from,
+              to,
+              frameMs,
+              loop === "loop",
+              person ? speakingAt : undefined,
+              person && loop !== "loop" ? tailFrames(media.paths.length, media.motion?.frameShape) : [],
+              personPoses,
+            )
         ).forEach((slot, k) => {
           // A frame with no time on screen (a sprite cut off by a shorter shot): CapCut would still show it, past the cut.
           if (slot.to - slot.from < MIN_CLIP_MS) return;
@@ -4672,8 +5090,8 @@ export async function buildImagePlan(
               shotOrder: shot.order,
               ...(assetIndex >= 0 ? { assetIndex } : {}),
             },
-            // A person (it breathes): the held-still check judges these only.
-            ...(person ? { person: true } : {}),
+            // A person (it breathes): the held-still check judges these only. A puppet's body is still on purpose.
+            ...(person && !puppet ? { person: true } : {}),
           });
           laid.clips.push({
             clip: visual.at(-1)!,
@@ -4729,6 +5147,122 @@ export async function buildImagePlan(
       // A frame far from the canvas' shape (a 3:1 strip) would be cut apart by
       // cropping to cover: it goes on top of the background on screen instead,
       // whole — or, with nothing under it, fitted inside the frame.
+      /**
+       * Lays the ambient sprites of the shot's background (`RequiredAsset.ambientOf`) right above it: each where the AI
+       * read its thing on the background as picked (`ambient-boxes.ts`), set exactly by its pixels when the two agree —
+       * never by the scene plan's box, a guess made before the picture existed. One that can't be placed is left out (a
+       * still fan beats two fans). Blurred with a blurred backdrop, moved by its camera, looped over the whole shot. No
+       * layout rule sees them. Answers how many.
+       */
+      /** This shot's backdrop enlarged behind a cut-in, else null (drawn as it is). */
+      let cutIn: ClipTransform | null = null;
+      const layAmbient = async (bg: RequiredAsset): Promise<number> => {
+        const mine = ambientAssets.filter((a) => a.ambientOf === bg.id);
+        if (mine.length === 0) return 0;
+        const bgPick = picks.get(bg.id);
+        const bgImage = bgPick ? await localImageOf(bgPick, scene.index) : null;
+        if (!bgImage) return 0;
+        const blurBy = own.some((a) => a.layer === "cutout" && isCharacter(a) && !isAmbient(a)) ? backdropBlurOf(bg) : 0;
+        const cover = coverOf(canvas, [bgImage.width, bgImage.height]);
+        const pictured: { asset: RequiredAsset; picture: LocalImage }[] = [];
+        for (const asset of mine) {
+          const pick = picks.get(asset.id);
+          const image = pick ? await localImageOf(pick, scene.index) : null;
+          if (image) pictured.push({ asset, picture: image });
+          else
+            diag({
+              ruleId: "VIS_AMBIENT_SPRITE",
+              severity: "info",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message: `Nền chưa có sprite vật chuyển động (chưa có ảnh): ${asset.description.slice(0, 90)}`,
+              owner: "asset",
+            });
+        }
+        const places = pictured.length ? await ambientBoxes(caller, bgImage, pictured) : new Map<string, AssetBox | null>();
+        let laid = 0;
+        for (const { asset, picture: image } of pictured) {
+          const place = places.get(asset.id);
+          if (!place) {
+            diag({
+              ruleId: "VIS_AMBIENT_SPRITE",
+              severity: "warning",
+              sceneIndex: scene.index,
+              shotOrder: shot.order,
+              message:
+                place === null
+                  ? `Không xác định được chỗ của vật chuyển động trên ảnh nền — để nền đứng yên; vẽ lại sprite cho đúng như trong nền (bước 2): ${asset.description.slice(0, 80)}`
+                  : `Chưa hỏi được AI chỗ đặt vật chuyển động của nền — để nền đứng yên, dựng lại để hỏi: ${asset.description.slice(0, 80)}`,
+              owner: place === null ? "asset" : "builder",
+            });
+            continue;
+          }
+          let media = await mediaOf(asset, image, scene.index, shot.order);
+          const locator = await ambientLocatorOf();
+          const found = locator
+            ? await locator.locate(
+                { fileId: bgImage.fileId, path: bgImage.path },
+                { fileId: image.fileId, path: image.path },
+                gridFromDescription(asset.description),
+                place,
+                LOCATE_WAY_PLANNED,
+              )
+            : null;
+          if (locator) await locator.save().catch(() => undefined);
+          const read = cover.toFrame(place);
+          const pixels =
+            found?.found && found.box
+              ? cover.toFrame({ left: found.box[0], top: found.box[1], width: found.box[2], height: found.box[3] })
+              : null;
+          const measured = pixels && againstBox(found!.score ?? 0, pixels, read).agreed ? pixels : null;
+          const drawn = measured ?? read;
+          const asDrawn = pictureBoxFromDrawing(drawn, media.drawings?.[measured ? (found?.frame ?? 0) : 0], false);
+          const pictureBox = cutIn ? enlargedBy(asDrawn, cutIn) : asDrawn;
+          // A cut-in can push the moving thing out of the picture with the edge of its background: nothing to lay.
+          if (
+            pictureBox.left + pictureBox.width <= 0 ||
+            pictureBox.left >= 1 ||
+            pictureBox.top + pictureBox.height <= 0 ||
+            pictureBox.top >= 1
+          )
+            continue;
+          if (blurBy > 0) {
+            // As blurred as its background: the strength is a share of the FRAME's width, so it is counted on the
+            // frame's width in the sprite's own pixels (a sprite shown small needs many of them).
+            const frameInSpritePixels = media.width / Math.max(0.01, pictureBox.width);
+            const paths = await blurredFrames(media.paths, frameInSpritePixels, blurBy).catch(() => null);
+            if (paths) media = { ...media, paths };
+          }
+          pushLayer(
+            `s${scene.index}-${shot.order}-a${laid + 1}`,
+            media,
+            1 + laid,
+            "cutout",
+            "contain",
+            transformForBox(pictureBox, media, canvas),
+            0,
+            "loop",
+            undefined,
+            null,
+            durationMs,
+            false,
+            true,
+          );
+          laid++;
+          diag({
+            ruleId: "VIS_AMBIENT_SPRITE",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: measured
+              ? `Vật chuyển động của nền chạy lặp, đặt đúng chỗ đo trên ảnh nền (khớp ${(found!.score ?? 0).toFixed(2)}): ${asset.description.slice(0, 80)}`
+              : `Vật chuyển động của nền chạy lặp, đặt theo chỗ AI đọc trên ảnh nền: ${asset.description.slice(0, 80)}`,
+            owner: "builder",
+            autoFixed: Boolean(measured),
+          });
+        }
+        return laid;
+      };
       const frame = resolved.find((r) => r.asset.layer !== "cutout") ?? null;
       const misshapen = frame !== null && badCoverFit(frame.media, canvas);
       const insert = misshapen && lastBackground ? frame : null;
@@ -4753,6 +5287,8 @@ export async function buildImagePlan(
       }
       /** A planned fade-in of this shot's pictures and words over the backdrop it shares with the shot before (see `wholeFrameLook`). */
       let wholeFrameIntro: LayerIntro | undefined;
+      /** Ambient sprites laid over this shot's background (the layers above start after them). */
+      let ambientLayers = 0;
       if (background) {
         const loop: SpriteMode =
           frame !== null && frame.media === background
@@ -4863,8 +5399,11 @@ export async function buildImagePlan(
           lastBackgroundClipId &&
           background.paths[0] !== lastBackgroundPath &&
           !samePlace(prevBackground, curBackground) &&
-          // (Not out of a shot with a person: they would fade see-through over the new place — 28/11 audit.)
+          // (Not out of a shot with a person: they would fade see-through over the new place — 28/11 audit. Nor out of one
+          // with any picture laid over its background — a hand, a phone: V1 12/12/2026, the phone in the hand faded over the
+          // next scene's phone, two phones at once. Only a bare background melts; anything else is a clean cut.)
           !prevHadPeople &&
+          !prevHadOverlays &&
           durationMs >= SOFT_JOIN_MS * 3 &&
           !transitions.some((t) => t.afterClipId === lastBackgroundClipId)
         ) {
@@ -4883,13 +5422,32 @@ export async function buildImagePlan(
           });
         }
         pendingTransition = null;
+        // RULE (14/12/2026, user: "2 đoạn này chuyển cảnh như giật cục"): cut from a medium to a close shot of the same
+        // person with the backdrop drawn at the same size, only the person grew and seemed to lunge at the camera.
+        const presenter = resolved.find((r) => r.asset.layer === "cutout" && !isAmbient(r.asset) && isCharacter(r.asset));
+        const personBox = presenter ? decidedBox(scene.index, shot.order, presenter.asset).box : undefined;
+        const rank = SHOT_SIZES.indexOf(shot.shotSize ?? "medium");
+        const backdrop = { path: background.paths[0]!, width: background.width, height: background.height };
+        if (lastFramed && personBox && !misshapen && rank >= 2 && rank > lastFramed.rank && (await sameFraming(lastFramed.bg, backdrop))) {
+          cutIn = cutInTransform(lastFramed.box, personBox);
+          diag({
+            ruleId: "CAM_CUT_IN_BACKDROP",
+            severity: "info",
+            sceneIndex: scene.index,
+            shotOrder: shot.order,
+            message: `Cắt vào cận cùng người, nền cận vẽ cùng cỡ: phóng nền ${CUT_IN_ZOOM}× để máy tiến vào cả khung, không để người nhảy bổ tới.`,
+            owner: "builder",
+            autoFixed: true,
+          });
+        }
+        lastFramed = personBox ? { box: personBox, bg: backdrop, rank } : null;
         pushLayer(
           `s${scene.index}-${shot.order}-bg`,
           background,
           0,
           "background",
           fit,
-          IDENTITY_TRANSFORM,
+          cutIn ?? IDENTITY_TRANSFORM,
           0,
           loop,
         );
@@ -4900,6 +5458,10 @@ export async function buildImagePlan(
         lastBackgroundPath = background.paths.at(-1)!;
         if (frame !== null && frame.media === background)
           lastBackgroundReal = isRealBackground(frame.asset);
+        // RULE (13/12/2026, the user: "bg tạo ra các thành phần trong đó vẫn đứng đơ", "ví dụ sông thì cần có gợn sóng"):
+        // the things of the background that move in life play as looping sprites over their own spots.
+        if (frame !== null && frame.media === background && !misshapen)
+          ambientLayers = await layAmbient(frame.asset);
         darkBackdrop =
           (await imageLuminance(lastBackgroundPath)) < DARK_BACKDROP;
         // What stays on screen for the next shot: a sprite's last frame.
@@ -4922,7 +5484,7 @@ export async function buildImagePlan(
         pushLayer(
           `s${scene.index}-${shot.order}-insert`,
           insert.media,
-          1,
+          1 + ambientLayers,
           "cutout",
           "contain",
           base,
@@ -6118,7 +6680,7 @@ export async function buildImagePlan(
           autoFixed: true,
         });
       }
-      const layerOf = (i: number) => stacking.indexOf(i) + 1 + (insert ? 1 : 0);
+      const layerOf = (i: number) => stacking.indexOf(i) + 1 + (insert ? 1 : 0) + ambientLayers;
       // Text never sits on the subtitles' band: lifted just above it.
       if (recipe.subtitles.enabled) {
         cutouts.forEach(({ asset, media }, i) => {
@@ -6353,6 +6915,28 @@ export async function buildImagePlan(
       };
       const subjects = cutouts.map((_, i) => i).filter(subjectOfShot);
       if (subjects.includes(main)) anchor = main;
+      // RULE (14/12/2026, user: the phone "cần để sát tay và xuất hiện cùng lúc với tay" — it came on a quarter second
+      // after the hand reaching for it, at the word "điện thoại"): a thing in the shot of a hand reaching or holding is
+      // there when the hand is, named by the voice or not. An illustration (icon, card, mark) still waits for its words.
+      const limbAt = cutouts.findIndex((c) => c.asset.type !== "graphic" && isLimbDescription(c.asset.description));
+      const reached = cutouts.map(({ asset, media }, i) => {
+        const tag = tagOf(asset);
+        return (
+          limbAt >= 0 &&
+          i !== limbAt &&
+          !media.text &&
+          asset.type !== "graphic" &&
+          !isCharacter(asset) &&
+          !tag?.enters &&
+          !tag?.emerges &&
+          !ILLUSTRATION_ROLES.has(tag?.role ?? "")
+        );
+      });
+      if (reached.some(Boolean))
+        fixedHere(
+          "MOT_REACHED_ON_CUT",
+          `Vật tay đang với/cầm có mặt cùng lúc với tay, không chờ lời — ${cutouts.filter((_, i) => reached[i]).map((c) => c.asset.description.slice(0, 30)).join("; ")}`,
+        );
       if (subjects.length > 0)
         fixedHere(
           "MOT_SUBJECT_ON_CUT",
@@ -6375,7 +6959,8 @@ export async function buildImagePlan(
           !tag.emerges
         );
       };
-      const firstAppear = (i: number) =>
+      const firstAppear = (i: number): number =>
+        reached[i] ? firstAppear(limbAt) :
         carried || i === anchor || held[i] || setPiece(i)
           ? 0
           : recipe.reveal.mode !== "sequential"
@@ -6528,8 +7113,9 @@ export async function buildImagePlan(
         if (walkIn) walkers.add(i);
         const intro = walkIn
           ? walkIn
-          : carried || i === anchor || held[i] || setPiece(i)
-            ? undefined
+          : carried || i === anchor || held[i] || reached[i] || setPiece(i)
+            ? // (A thing the hand reaches for is solid from the first frame, as the hand is: no pop, no fade.)
+              undefined
             : wholeFrameIntro
               ? wholeFrameIntro
               : asset.type === "graphic"
@@ -8034,7 +8620,7 @@ export async function buildImagePlan(
       // A reaction is the face alone: no heading, no item beside it.
       if (
         reactionShot(scene.index, shot) &&
-        [...shotTexts.values()].some(({ clip }) => isHeadingText(clip.text))
+        [...shotTexts.values()].some(({ clip }) => isHeadingText(clip.text) && !isExclamation(clip.text))
       ) {
         diag({
           ruleId: "LAY_REACTION_CLEAR",
@@ -8414,7 +9000,11 @@ export async function buildImagePlan(
       );
     };
     let bubbleSkipped = 0;
-    cues.forEach(({ from, to, text }, i) => {
+    const shown =
+      voiceFile && voice
+        ? onVoiceCues(cues, pauses, gaps)
+        : cues.map((c, line) => ({ ...c, line, part: "" }));
+    shown.forEach(({ from, to, text, part, line }) => {
       if (to > from) {
         const start =
           voiceFile && voice
@@ -8425,7 +9015,7 @@ export async function buildImagePlan(
             ? toTimeline(to, true)
             : sceneStart + voiceOffset + to;
         const cue: SubtitleCue = {
-          id: `t${scene.index}-${i + 1}`,
+          id: `t${scene.index}-${line + 1}${part}`,
           startMs: start,
           durationMs: Math.max(1, stop - start),
           text,

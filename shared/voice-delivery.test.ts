@@ -7,6 +7,7 @@ import {
   voiceText,
   type SceneVoice,
 } from "./voice-delivery.js";
+import { spokenText } from "./voice-tones.js";
 
 void test("notes that aren't cues are dropped, typed laughs and sighs become the sound", () => {
   assert.equal(voiceText("Mệt ghê [NHẠC NỀN VÀO] hết."), "Mệt ghê hết.");
@@ -107,4 +108,17 @@ void test("subtitles lose the cues; a plain plan keeps the old line hash", () =>
     voicePlanKey({ mood: "excited", pace: "normal", cues: [] }),
     "",
   );
+});
+
+void test("the marks that show a feeling are not given to the engine to read", () => {
+  assert.equal(spokenText('"Lịch...lịch sử gì cơ??" WTF!!!!?'), "Lịch... lịch sử gì cơ? what the fuck?");
+  assert.equal(spokenText("Thôi!!! Được rồi…"), "Thôi! Được rồi...");
+  // An apostrophe inside a word and a number's comma stay.
+  assert.equal(spokenText("Don't, 1,5 triệu"), "Don't... 1,5 triệu");
+});
+
+void test("internet shorthand is said as its words, whole words only (14/12/2026)", () => {
+  assert.equal(spokenText("\"Lịch sử gì cơ??\" WTF!!!!?"), "Lịch sử gì cơ? what the fuck?");
+  assert.equal(spokenText("Omg, wth."), "oh my god... what the hell.");
+  assert.equal(spokenText("Mã WTF2 và swtf"), "Mã WTF2 và swtf");
 });

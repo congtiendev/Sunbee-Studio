@@ -162,7 +162,10 @@ export interface ImageToolsEraseRequest extends ImageToolsTarget {
 }
 
 /** POST /api/image-tools/background — makes the plain background transparent. */
-export type ImageToolsBackgroundRequest = ImageToolsTarget;
+export type ImageToolsBackgroundRequest = ImageToolsTarget & {
+  /** A photo of a product (a lit, graded backdrop), not a drawing on a flat colour: the subject is cut out by SAM. */
+  photo?: boolean;
+};
 
 /** A step's result: a new file (the original is never changed). */
 export interface ImageToolsResult {

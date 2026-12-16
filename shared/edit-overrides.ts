@@ -37,12 +37,28 @@ export interface SoundRef {
 export interface SoundTarget {
   path: string;
   anchor: SoundAnchor;
+  /** A film's sounds keep their ids from build to build: of two clips of one file at one moment, this one is meant. */
+  clipId?: string;
 }
 
 export type EditOp =
-  | { kind: "sfx.add"; sound: SoundRef; anchor: SoundAnchor; volume: number }
+  /** `ambience`: a place's background sound of `durationMs`, looped when its file is shorter. */
+  | {
+      kind: "sfx.add";
+      sound: SoundRef;
+      anchor: SoundAnchor;
+      volume: number;
+      ambience?: boolean;
+      durationMs?: number;
+    }
   | { kind: "sfx.remove"; target: SoundTarget }
-  | { kind: "sfx.move"; target: SoundTarget; anchor: SoundAnchor }
+  /** Moved to start at `anchor`; `durationMs`: also made this long. */
+  | {
+      kind: "sfx.move";
+      target: SoundTarget;
+      anchor: SoundAnchor;
+      durationMs?: number;
+    }
   | { kind: "sfx.volume"; target: SoundTarget; volume: number }
   /** The music bed: off, replaced by another track, and/or its level scaled (1 = as built). */
   | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef }
@@ -78,6 +94,12 @@ export type EditOp =
       text?: string;
       startDeltaMs?: number;
       durationDeltaMs?: number;
+    }
+  /** The font and size (share of the frame's height) of all the subtitles of a film drawn by code. */
+  | {
+      kind: "text.style";
+      font?: { id: string; name: string };
+      size?: number;
     }
   /** The silence between voice clip `afterVoiceClip` and the next is `ms` (everything after it moves). */
   | { kind: "gap.set"; afterVoiceClip: string; ms: number }
@@ -140,6 +162,8 @@ export type EditOpInput =
       sound: SoundRef | SystemSoundRef;
       anchor: SoundAnchor;
       volume: number;
+      ambience?: boolean;
+      durationMs?: number;
     }
   | {
       kind: "music.set";

@@ -66,7 +66,7 @@ import {
 import { loadSavedPlan, savePlan } from "./saved-plans.js";
 import { captureGolden, readGolden, removeGolden } from "./golden-frames.js";
 import { listScores } from "./quality-score.js";
-import { setApprovedScenes } from "../../services/db/videos-repo.js";
+import { getVideo, setApprovedScenes } from "../../services/db/videos-repo.js";
 import { loadPlanSetup } from "./plan-setup.js";
 import { requireVideoAccess } from "../../middleware/require-access.js";
 import { requireAuth } from "../../middleware/require-auth.js";
@@ -76,8 +76,9 @@ import { dataDir, isInsideDir } from "../../env.js";
 import { capcutChoices } from "../../services/capcut/lookup.js";
 import { countAssetsBySourcePack } from "../assets/repo.js";
 import { isSpriteSheetText } from "../../../shared/prompt-lock.js";
-import type { BuildPreviewResponse, CodeMp4ExportRequest, CodeMp4ExportResponse, SpriteRef } from "../../../shared/edit-plan.js";
+import type { BuildPreviewResponse, CodeMp4ExportRequest, CodeMp4ExportResponse, SpritePreviewResponse, SpriteRef } from "../../../shared/edit-plan.js";
 import { gridFromDescription } from "./sprites.js";
+import { spritePreview } from "./sprite-preview.js";
 import { priorEvents } from "./build-events.js";
 import { listSfxKitCategories } from "../assets/sound-effects/sfx-kit-catalog.js";
 import { learnEditingStyle } from "./learn/service.js";
@@ -85,6 +86,7 @@ import { addEditOps, deleteEditOp, listEditOps } from "./overrides-repo.js";
 import {
   applyPulledChanges,
   assertDataPaths,
+  buildEditedPlan,
   listCapcutDrafts,
   prepareOps,
   pullFromCapcut,
@@ -426,6 +428,16 @@ router.post(
 );
 
 /**
+ * The name exports of this video carry: the saved plan's, or, for a film exported before any plan was saved (code
+ * videos are exported by the film's own builder), the video's own name, which `buildEditedPlan` falls back to too.
+ */
+async function exportSlugOf(user: User, videoId: string): Promise<string | null> {
+  const saved = await loadSavedPlan(videoId);
+  const name = saved?.plan.timeline.name ?? getVideo(user.id, user.role === "admin", videoId)?.name;
+  return name ? exportSlug(name) : null;
+}
+
+/**
  * GET /api/edit-plan/review/exports?videoId= — the videos exported from CapCut for this video (named like its
  * projects, "V<n>_…mp4", in the project's videos/ folder or CapCut's own), newest first.
  */
@@ -441,9 +453,8 @@ router.get(
     }
     try {
       const saved = await loadSavedPlan(videoId);
-      const found = saved
-        ? await listExports(exportSlug(saved.plan.timeline.name))
-        : [];
+      const slug = await exportSlugOf(req.user! as User, videoId);
+      const found = slug ? await listExports(slug) : [];
       res.json({
         exports: found.map(({ path: _path, ...file }) => file),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
@@ -470,7 +481,7 @@ router.delete(
     }
     try {
       const saved = await loadSavedPlan(videoId);
-      const slug = saved ? exportSlug(saved.plan.timeline.name) : null;
+      const slug = await exportSlugOf(req.user! as User, videoId);
       if (!slug || !(await findExport(slug, name))) {
         res.status(404).json({ error: "Không tìm thấy video đã xuất." });
         return;
@@ -525,10 +536,8 @@ router.get(
       return;
     }
     try {
-      const saved = await loadSavedPlan(videoId);
-      const file = saved
-        ? await findExport(exportSlug(saved.plan.timeline.name), name)
-        : null;
+      const slug = await exportSlugOf(req.user! as User, videoId);
+      const file = slug ? await findExport(slug, name) : null;
       if (!file) {
         res.status(404).json({ error: "Không tìm thấy video đã xuất." });
         return;
@@ -836,6 +845,7 @@ router.post("/code-mp4", requireAuth, requireVideoAccess, async (req, res) => {
       toScene: sceneNumber(request.toScene),
       ...(request.mp4Resolution && MP4_RESOLUTIONS.includes(request.mp4Resolution) ? { mp4Resolution: request.mp4Resolution } : {}),
       force: request.force === true,
+      burnSubtitles: request.burnSubtitles === true,
     });
     res.json(response);
   } catch (err) {
@@ -844,6 +854,27 @@ router.post("/code-mp4", requireAuth, requireVideoAccess, async (req, res) => {
       return;
     }
     res.status(err instanceof PicturesNotReadyError ? 409 : 400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * GET /api/edit-plan/code-film?videoId= — a code video's plan for its "Dựng" step: the film as drawn, with the saved
+ * hand edits on top. Nothing is saved (the saved plan stays as "Hình vẽ" and "Phim" read it).
+ */
+router.get("/code-film", requireAuth, requireVideoAccess, async (req, res) => {
+  const videoId = req.query.videoId;
+  if (typeof videoId !== "string" || !videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  try {
+    if (getVideo(req.user!.id, req.user!.role === "admin", videoId)?.videoFormat !== "code") {
+      res.status(400).json({ error: "Video này không phải video vẽ bằng code." });
+      return;
+    }
+    res.json(await buildEditedPlan(req.user!, videoId));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
   }
 });
 
@@ -1010,6 +1041,49 @@ router.post("/learn-style", requireAuth, async (req, res) => {
     );
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** The sprite preview's options from the query: `person=1|0` (else the words decide), `talk=pattern|always|never`. */
+function spritePreviewQuery(query: Record<string, unknown>) {
+  const person = query.person === "1" ? true : query.person === "0" ? false : undefined;
+  const talk = query.talk === "always" || query.talk === "never" ? query.talk : "pattern";
+  return { person, talk } as const;
+}
+
+/** GET /api/edit-plan/sprite-preview?videoId=&assetId=&person=&talk= — step 2's sprite preview (`SpritePreviewResponse`). */
+router.get("/sprite-preview", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, assetId } = req.query;
+  if (typeof videoId !== "string" || typeof assetId !== "string" || !videoId || !assetId) {
+    res.status(400).json({ error: "Thiếu video hoặc ảnh." });
+    return;
+  }
+  try {
+    const { paths: _paths, ...preview } = await spritePreview(req.user!, videoId, assetId, spritePreviewQuery(req.query));
+    res.json(preview satisfies SpritePreviewResponse);
+  } catch (err) {
+    res.status(404).json({ error: errorMessage(err) });
+  }
+});
+
+/** GET /api/edit-plan/sprite-preview/frame?videoId=&assetId=&person=&i= — one cut frame of the preview (PNG). */
+router.get("/sprite-preview/frame", requireAuth, requireVideoAccess, async (req, res) => {
+  const { videoId, assetId, i } = req.query;
+  if (typeof videoId !== "string" || typeof assetId !== "string" || typeof i !== "string" || !/^\d+$/.test(i)) {
+    res.status(400).json({ error: "Thiếu video, ảnh hoặc khung." });
+    return;
+  }
+  try {
+    const { paths } = await spritePreview(req.user!, videoId, assetId, spritePreviewQuery(req.query));
+    const file = paths[Number(i)];
+    if (!file || !isInsideDir(resolve(file), resolve(dataDir()))) {
+      res.status(404).json({ error: "Không có khung này." });
+      return;
+    }
+    res.setHeader("Cache-Control", "private, max-age=600");
+    res.sendFile(resolve(file));
+  } catch (err) {
+    res.status(404).json({ error: errorMessage(err) });
   }
 });
 

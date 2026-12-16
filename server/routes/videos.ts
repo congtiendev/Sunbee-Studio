@@ -5,6 +5,7 @@ import { getCategory } from "../services/db/categories-repo.js";
 import {
   cleanScriptChoices,
   createVideo,
+  duplicateVideo,
   getVideo,
   listProjectVideos,
   listRecentVideos,
@@ -216,6 +217,10 @@ function pipelinePatch(
     if (typeof body.reviewAutoFix !== "boolean") return { error: "Giá trị tự sửa không hợp lệ." };
     patch.reviewAutoFix = body.reviewAutoFix;
   }
+  if (body.subtitlesOff !== undefined) {
+    if (typeof body.subtitlesOff !== "boolean") return { error: "Giá trị phụ đề không hợp lệ." };
+    patch.subtitlesOff = body.subtitlesOff;
+  }
   if (body.scriptChoices !== undefined) {
     if (typeof body.scriptChoices !== "object" || body.scriptChoices === null || Array.isArray(body.scriptChoices)) {
       return { error: "Lựa chọn kịch bản không hợp lệ." };
@@ -287,6 +292,23 @@ router.patch("/:id", requireAuth, (req, res) => {
   if (pipeline.patch.settingDocumentId !== undefined && video.projectId) {
     setProjectSetting(video.projectId, pipeline.patch.settingDocumentId);
   }
+  res.json(getVideo(req.user!.id, isAdmin, id));
+});
+
+/**
+ * POST /api/videos/:id/duplicate { name? } — a new video in the same category with this one's script, scenes and shots
+ * (and voice reads), without its pictures, prompts or builds (`duplicateVideo`). Answers the new video.
+ */
+router.post("/:id/duplicate", requireAuth, (req, res) => {
+  const isAdmin = req.user!.role === "admin";
+  const source = getVideo(req.user!.id, isAdmin, req.params.id as string);
+  if (!source) {
+    res.status(404).json({ error: "Không tìm thấy video." });
+    return;
+  }
+  const typed = typeof (req.body as { name?: unknown })?.name === "string" ? (req.body as { name: string }).name.trim() : "";
+  const name = (typed || `${source.name} (bản sao)`).slice(0, 200);
+  const id = duplicateVideo(req.user!.id, source.id, name);
   res.json(getVideo(req.user!.id, isAdmin, id));
 });
 

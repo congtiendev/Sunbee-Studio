@@ -8,11 +8,14 @@ import {
   type Mp4Resolution,
 } from "../../../shared/edit-plan.js";
 import type { Timeline } from "../../../shared/timeline.js";
+import { shownTimeline } from "../../../shared/timeline.js";
 import { dataDir } from "../../env.js";
+import { getVideo } from "../../services/db/videos-repo.js";
 import { versionedDraftName } from "../../services/capcut/paths.js";
 import { videosFolder } from "../../services/capcut/video-sync.js";
 import { planInputsKey } from "./build-inputs.js";
 import { ExportRefusedError } from "./capcut-export.js";
+import { exportCodeFilm } from "./code-film/export.js";
 import { renderTimeline } from "./code-render/render.js";
 import { nextDraftVersion } from "./draft-versions.js";
 import { readyNote, readyRange, skippedScenes } from "./export-gate.js";
@@ -89,6 +92,8 @@ export function exportCodeMp4(caller: Caller, videoId: string, request: Omit<Cod
 
 async function exportNow(caller: Caller, videoId: string, request: Omit<CodeMp4ExportRequest, "videoId">): Promise<CodeMp4ExportResponse> {
   const { fromScene, toScene, mp4Resolution, force } = request;
+  // A code video's film is drawn already: only its sound is mixed again (and its words drawn in, when asked).
+  if (getVideo(caller.id, caller.role === "admin", videoId)?.videoFormat === "code") return exportCodeFilm(caller, videoId, request.burnSubtitles === true);
   // The same handover gate as a CapCut export.
   if (!force) {
     const [current, previous] = listScores(videoId, 2);
@@ -102,7 +107,8 @@ async function exportNow(caller: Caller, videoId: string, request: Omit<CodeMp4E
   if (!range) throw new ExportRefusedError("Chưa có cảnh nào sẵn sàng để xuất: cần hình cho mọi shot (bước Tài nguyên).");
   const note = readyNote(asked, range);
   const plan = skippedScenes(asked, range).length > 0 ? await buildEditedPlan(caller, videoId, range) : asked;
-  const { timeline } = plan;
+  // The video's subtitle switch: what's drawn and compared leaves them out, the saved plan keeps them.
+  const timeline = shownTimeline(plan.timeline, getVideo(caller.id, caller.role === "admin", videoId)?.subtitlesOff);
 
   // Named like the CapCut export this build would be ("V7_canh1-5_<video>"), with "_code": listed beside them.
   const version = await nextDraftVersion(videoId);
@@ -117,7 +123,7 @@ async function exportNow(caller: Caller, videoId: string, request: Omit<CodeMp4E
     cacheDir: join(dataDir(), "cache", "code-render", videoId.replace(/[^\w-]/g, "")),
     scale,
   });
-  measureRenderDriftLater(videoId, plan, result.file);
+  measureRenderDriftLater(videoId, { ...plan, timeline }, result.file);
 
   const leftOut = capcutOnlyFeatures(timeline);
   const hand = await capcutHandEdits(videoId);

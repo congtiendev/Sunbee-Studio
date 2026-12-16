@@ -49,6 +49,8 @@ export interface PackGroup {
   thumbnail?: boolean;
   /** A picture of a shot that has a thumbnail: its code — the picture is drawn to match it. */
   thumbnailKey?: string;
+  /** A FACE SHEET (puppet style, `shared/puppet.ts`): the code of the body picture it is drawn from. */
+  faceOfKey?: string;
   /**
    * What that thumbnail, once picked, shows of this picture, measured ("Đo từ ảnh cảnh mẫu: cắt ngang hông; đầu cao ~22%
    * khung; …" — `asset.readThumbnail`): a mandatory line of its entry.
@@ -73,6 +75,8 @@ export interface PackInput {
   setImages?: { name: string; dataUrl: string }[];
   /** Thumbnails made before this pack (their shot's pictures are in it, they are not): attached as `anh-mau-<code>`. */
   thumbnailImages?: { key: string; dataUrl: string }[];
+  /** Body pictures made before this pack (their face sheet is in it, they are not): attached as `anh-than-<code>`. */
+  bodyImages?: { key: string; dataUrl: string }[];
   /** Hand-edited replacement for the generated `huong-dan.md` text, if the user customized it. */
   instructionsOverride?: string;
   /** The skill's style paragraph the prompts open with (`styleAnchorOf`): lets a saved prompt's head be made again. */
@@ -172,7 +176,12 @@ function plan(input: PackInput) {
     file: `anh-mau-${slug(key)}.${extensionOf(mimeOf(dataUrl))}`,
     dataUrl,
   }));
-  return { styleFiles, characterFiles, setFiles, thumbnailFiles };
+  const bodyFiles = (input.bodyImages ?? []).map(({ key, dataUrl }) => ({
+    key,
+    file: `anh-than-${slug(key)}.${extensionOf(mimeOf(dataUrl))}`,
+    dataUrl,
+  }));
+  return { styleFiles, characterFiles, setFiles, thumbnailFiles, bodyFiles };
 }
 
 /**
@@ -283,7 +292,8 @@ export function instructionsMarkdown(input: PackInput): string {
 
 /** The computed instructions text, ignoring any hand-edited override — what "reset to default" restores. */
 export function generatedInstructionsMarkdown(input: PackInput): string {
-  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles, bodyFiles } = plan(input);
+  const hasFaces = input.groups.some((g) => g.faceOfKey);
   const promptsFile = promptsFileName(input.range);
   const hasThumbnails = input.groups.some((g) => g.thumbnail || g.thumbnailKey);
   const attachments = [
@@ -299,6 +309,8 @@ export function generatedInstructionsMarkdown(input: PackInput): string {
       "- `bo-*` — ảnh gốc của một nơi chốn/bộ đồ vật đã vẽ ở cảnh trước: ảnh nào ghi “Tham chiếu bắt buộc” tới file này thì vẽ đúng bộ trong đó.",
     thumbnailFiles.length > 0 &&
       "- `anh-mau-*` — ẢNH CẢNH MẪU đã vẽ từ trước của một shot: ảnh nào ghi “Vẽ theo ảnh cảnh mẫu” tới file này thì vẽ đúng như trong đó.",
+    bodyFiles.length > 0 &&
+      "- `anh-than-*` — ẢNH THÂN đã vẽ từ trước của một nhân vật: tấm mặt rời ghi “Vẽ theo ảnh thân” tới file này thì lấy đúng đầu và mặt trong đó.",
   ];
   return `# Hướng dẫn tạo ảnh — ${rangeTitle(input)}
 
@@ -319,7 +331,8 @@ ${attachments.filter(Boolean).join("\n")}
    - **PNG nền trong suốt, mô tả có chữ “sprite sheet”** — MỘT ảnh lưới các khung tư thế liên tiếp của cùng chủ thể theo quy tắc SPRITE SHEET trong skill, theo ĐÚNG số khung và lưới ghi trong mô tả của ảnh đó (vd. “8 khung (4×2)”, “12 khung (4×3)”; không ghi thì theo sprite sheet mẫu nếu có, mặc định 12 khung 4×3), nền trong suốt thật, các ô đều nhau.
      Mỗi sprite sheet chỉ chứa CHỦ THỂ chuyển động (nhân vật/đồ vật), KHÔNG vẽ bối cảnh trong từng khung; khung cuối của nhịp trước và khung đầu của nhịp sau (“Nhịp 1/2”, “Nhịp 2/2”) phải cùng tư thế, cùng cỡ.
    - **LƯỚI ICON** — MỘT ảnh PNG nền trong suốt gồm nhiều icon và vật nhỏ (mô tả bắt đầu bằng “Icon” hay “Item:”, của nhiều cảnh), đúng số cột × hàng ghi trong danh sách, ô BẰNG NHAU, mỗi icon đứng giữa ô của nó và cách mép ô rõ ràng (không chạm, không tràn sang ô khác), các icon theo ĐÚNG thứ tự ô đã liệt kê, cùng cỡ và cùng phong cách. Các lưới nằm ở CUỐI danh sách và làm thành một lượt riêng sau khi xong các cảnh; mỗi lưới là MỘT ảnh — TUYỆT ĐỐI không vẽ icon nào thành ảnh riêng, kể cả khi đang làm cảnh có icon đó.
-   - **PNG nền trong suốt** — CHỈ vẽ riêng chủ thể (vật phẩm/nhân vật), không bối cảnh, nền TRONG SUỐT THẬT (PNG có kênh alpha, không vẽ giả ô bàn cờ, không nền trắng), chủ thể chiếm gần trọn ảnh, chỉ chừa viền rất mỏng quanh chủ thể (không cắt mất phần nào của chủ thể, không để khoảng trống thừa) — để ghép vào khung hình và làm chuyển động khi dựng.
+${hasFaces ? `   - **TẤM MẶT RỜI** — MỘT ảnh lưới 3 cột × 2 hàng (6 ô bằng nhau, không đánh số, không kẻ viền), nền TRẮNG phẳng, vẽ SAU ảnh thân của nó và nhìn đúng ảnh thân đó: cả 6 ô là CÙNG một đầu và vai, cùng góc, cùng cỡ, cùng chỗ trong ô, chép y hệt tóc, kính, tai, mũi, khuôn mặt, áo, nét; CHỈ miệng (và mắt ở ô 6) khác. Đây KHÔNG phải sprite sheet: đầu không nghiêng, không nhích giữa các ô. Ô nói (2–5) miệng nhỏ, mềm, KHÔNG hở răng.
+` : ""}   - **PNG nền trong suốt** — CHỈ vẽ riêng chủ thể (vật phẩm/nhân vật), không bối cảnh, nền TRONG SUỐT THẬT (PNG có kênh alpha, không vẽ giả ô bàn cờ, không nền trắng), chủ thể chiếm gần trọn ảnh, chỉ chừa viền rất mỏng quanh chủ thể (không cắt mất phần nào của chủ thể, không để khoảng trống thừa) — để ghép vào khung hình và làm chuyển động khi dựng.
 5. Mỗi ảnh vẽ đúng CỠ CẢNH và GÓC MÁY của shot chứa nó (ghi ở tiêu đề shot): shot cận thì vẽ cận, shot từ trên xuống thì vẽ từ trên xuống, shot qua vai thì vẽ qua vai nhân vật… Các ảnh trong cùng một shot phải KHỚP nhau để ghép được: cùng góc máy, cùng ánh sáng, cùng tỉ lệ kích thước giữa chủ thể và nền. Làm ĐÚNG mục “Vị trí & góc trong cảnh” của từng ảnh: PNG chủ thể vẽ theo đúng phối cảnh của chỗ nó được đặt (vd. điện thoại nằm trên chăn nhìn chéo từ trên xuống thì vẽ nghiêng, thu ngắn theo phối cảnh — không vẽ thẳng mặt dẹt), nhân vật đúng tư thế với chỗ đứng/ngồi, đúng hướng quay, kèm bóng đổ mềm ngay chỗ tiếp xúc; ảnh nền chừa trống đúng những chỗ sẽ ghép.
 6. Hành động phải HỢP LÝ như người thật: tư thế, hướng nhìn, cách cầm/dùng đồ vật đúng đời thực — vd. đang xem điện thoại thì màn hình quay về phía nhân vật (người xem thấy mặt lưng máy), nhìn camera nói chuyện thì điện thoại hạ xuống/cầm hờ, không chĩa màn hình vào ống kính, trừ khi yêu cầu ghi rõ là chìa màn hình cho người xem. Mọi khung của một sprite sheet giữ cùng cách cầm và cùng tay cầm. Nếu yêu cầu có chỗ vô lý thì vẽ theo cách hợp lý.
 7. Mọi ảnh phải ĐÚNG LOGIC ĐỜI THẬT — trước khi vẽ, tự hỏi với từng thứ trong ảnh: “ngoài đời nó có trông, nằm, hoạt động như thế này không?”:
@@ -458,6 +471,12 @@ export function promptsMarkdown(input: PackInput): string {
       : thumbnailFiles.some((f) => f.key === key)
         ? `ảnh \`${thumbnailFiles.find((f) => f.key === key)!.file}\``
         : null;
+  // A face sheet's body picture: named by its code when this pack makes it, else by its attached file.
+  const { bodyFiles } = plan(input);
+  const bodyRef = (key: string) => {
+    const file = bodyFiles.find((f) => f.key === key)?.file;
+    return file ? `ảnh \`${file}\`` : `**${key}**`;
+  };
   const describe = (group: PackGroup) => {
     const characters = group.characters
       .map((name) =>
@@ -468,6 +487,8 @@ export function promptsMarkdown(input: PackInput): string {
     const bullets = [
       group.thumbnail
         ? `- Loại ảnh: ẢNH CẢNH MẪU — khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)} của cả shot, vẽ TRƯỚC mọi ảnh khác của shot; chỉ để tham chiếu (mỗi sprite sheet chỉ một tư thế, chừa 1/3 dưới cho phụ đề: màn hình, thẻ, giấy, chữ cần đọc nằm TRỌN phía trên dải đó; mọi bàn tay/cánh tay đi vào từ mép khung, cổ tay/ống tay cắt ĐÚNG mép khung, không lơ lửng)`
+        : group.faceOfKey
+        ? "- Loại ảnh: TẤM MẶT RỜI — MỘT ảnh lưới 3×2 (6 ô bằng nhau), nền trắng phẳng; không phải sprite sheet"
         : group.layer === "cutout"
         ? isSpriteSheet(group)
           ? "- Loại ảnh: SPRITE SHEET — PNG nền trong suốt, lưới nhiều khung liên tiếp"
@@ -475,7 +496,9 @@ export function promptsMarkdown(input: PackInput): string {
         : `- Loại ảnh: Khung hình hoàn chỉnh ${frameRatioForAi(input.frameRatio)}`,
       characters && `- Nhân vật/vật phẩm: ${characters}`,
       `- Mô tả: ${group.description}`,
-      group.placement && `- Vị trí & góc trong cảnh: ${group.placement}`,
+      group.placement && !group.faceOfKey && `- Vị trí & góc trong cảnh: ${group.placement}`,
+      group.faceOfKey &&
+        `- Vẽ theo ảnh thân ${bodyRef(group.faceOfKey)} — mở lại và đính kèm ảnh đó vào lượt này: đúng đầu, tóc, kính, áo và góc mặt của nó; 6 ô chỉ khác miệng (ô 6 khác mắt).`,
       group.thumbnailKey && thumbnailRef(group.thumbnailKey) &&
         `- Vẽ theo ảnh cảnh mẫu ${thumbnailRef(group.thumbnailKey)} — mở lại ảnh đó: ${
           group.layer === "cutout"
@@ -589,7 +612,7 @@ export function promptsMarkdown(input: PackInput): string {
 
 /** The files a pack holds, in the order they're listed to the user. */
 export function packFileList(input: PackInput): string[] {
-  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles, bodyFiles } = plan(input);
   return [
     INSTRUCTIONS_FILE,
     promptsFileName(input.range),
@@ -598,6 +621,7 @@ export function packFileList(input: PackInput): string[] {
     ...characterFiles.map((f) => f.file),
     ...setFiles.map((f) => f.file),
     ...thumbnailFiles.map((f) => f.file),
+    ...bodyFiles.map((f) => f.file),
   ];
 }
 
@@ -618,7 +642,7 @@ export function packAsText(input: PackInput): string {
 }
 
 export async function buildPackZip(input: PackInput): Promise<Blob> {
-  const { styleFiles, characterFiles, setFiles, thumbnailFiles } = plan(input);
+  const { styleFiles, characterFiles, setFiles, thumbnailFiles, bodyFiles } = plan(input);
   const zip = new JSZip();
   zip.file(INSTRUCTIONS_FILE, instructionsMarkdown(input));
   zip.file(promptsFileName(input.range), promptsMarkdown(input));
@@ -629,6 +653,7 @@ export async function buildPackZip(input: PackInput): Promise<Blob> {
     ...characterFiles,
     ...setFiles,
     ...thumbnailFiles,
+    ...bodyFiles,
   ]) {
     zip.file(file, await (await fetch(dataUrl)).blob());
   }

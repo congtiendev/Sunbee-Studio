@@ -39,6 +39,8 @@ export interface TimelineMedia {
   durationMs?: number;
   /** Image has transparency (a cutout PNG): composited over what's under it. */
   hasAlpha?: boolean;
+  /** Video media: a still of it, for the editor's lists and timeline (a video file is not a picture). */
+  poster?: string;
 }
 
 /** The transform of a visual clip at one moment. Omitted fields keep the clip's base value. */
@@ -225,6 +227,8 @@ export interface AudioClip {
   volumeKeyframes?: { atMs: number; volume: number }[];
   /** CapCut voice effects (one per kind: voice filter, voice character, speech-to-song). */
   voiceEffects?: CapcutRef[];
+  /** The file starts again when it ends (an ambience longer than its recording). */
+  loop?: boolean;
   origin?: ClipOrigin;
 }
 
@@ -364,6 +368,14 @@ export interface StickerClip {
   keyframes?: TimelineKeyframe[];
   flip?: { horizontal?: boolean; vertical?: boolean };
   origin?: ClipOrigin;
+}
+
+/**
+ * A timeline as it's shown and exported: with the video's subtitle switch off, the narration's subtitle lines are left
+ * out (on-screen words stay, and `speech` keeps the times everything else follows). Never save the result.
+ */
+export function shownTimeline<T extends Timeline>(timeline: T, subtitlesOff: boolean | undefined): T {
+  return subtitlesOff ? { ...timeline, subtitles: [], speech: timeline.speech ?? timeline.subtitles } : timeline;
 }
 
 export interface Timeline {
@@ -641,6 +653,7 @@ export function validateTimeline(timeline: Timeline): string[] {
       errors.push(`${label}: media ${clip.mediaId} is not audio`);
     else if (
       source.durationMs &&
+      !clip.loop &&
       clip.sourceStartMs + clip.durationMs * (clip.speed ?? 1) >
         source.durationMs + 1
     ) {

@@ -54,6 +54,7 @@ function opCover(op: StoredEditOp): {
     case "visual.remove":
       return { gradient: "from-amber-300 to-orange-400", Icon: CameraIcon };
     case "text.edit":
+    case "text.style":
       return { gradient: "from-pink-400 to-rose-500", Icon: TextIcon };
     case "gap.set":
       return { gradient: "from-slate-400 to-slate-600", Icon: HourglassIcon };
@@ -87,6 +88,8 @@ function describe(op: StoredEditOp): string {
       return `✂ ${op.clipId} (${op.startDeltaMs >= 0 ? "+" : ""}${op.startDeltaMs} / ${op.durationDeltaMs >= 0 ? "+" : ""}${op.durationDeltaMs} ms)`;
     case "visual.remove":
       return `− ${op.clipId}`;
+    case "text.style":
+      return `Aa ${[op.font?.name, op.size === undefined ? "" : `×${op.size.toFixed(3)}`].filter(Boolean).join(" ")}`;
     case "text.edit":
       return `T ${op.clipId}${op.text ? `: ${op.text.slice(0, 40)}` : ""}`;
     case "gap.set":

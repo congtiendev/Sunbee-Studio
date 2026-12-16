@@ -11,8 +11,10 @@ import { BEFORE_SPLIT_FILE, CODE_ONLY_KINDS, editSkillRules, linesBySection, rea
  */
 
 const frozen = JSON.parse(readFileSync(BEFORE_SPLIT_FILE, "utf8")) as Record<RulesKind, { text: string; sections: Section[] }>;
+/** Steps that came after the split: nothing to compare them with. */
+const ADDED_SINCE = new Set<RulesKind>(["faces"]);
 /** An image video's steps (the code video's own steps came after the split). */
-const KINDS = (Object.keys(WANTED) as RulesKind[]).filter((k) => !CODE_ONLY_KINDS.has(k));
+const KINDS = (Object.keys(WANTED) as RulesKind[]).filter((k) => !CODE_ONLY_KINDS.has(k) && !ADDED_SINCE.has(k));
 
 void test("every step of an image video reads the same rule lines, word for word, after the split", () => {
   for (const kind of KINDS) assert.deepEqual(linesBySection(readSections(kind, "image")), linesBySection(frozen[kind].sections), kind);

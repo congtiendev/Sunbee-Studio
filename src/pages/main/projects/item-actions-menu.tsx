@@ -5,25 +5,29 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import { useTranslations } from "@/i18n";
-import { PencilIcon, TrashBinIcon, VerticalDotsIcon } from "@/icons";
+import { CopyIcon, PencilIcon, TrashBinIcon, VerticalDotsIcon } from "@/icons";
 import { cn } from "@/utils";
 
 interface ItemActionsMenuProps {
   /** Accessible name of the trigger, e.g. the item's name. */
   label: string;
   onRename: () => void;
+  /** Only a video can be copied: without it the menu has no "Copy" item. */
+  onDuplicate?: () => void;
   onDelete: () => void;
   className?: string;
 }
 
-/** The "⋮" menu on a project, category or video: rename and delete. */
+/** The "⋮" menu on a project, category or video: rename, copy (videos) and delete. */
 export default function ItemActionsMenu({
   label,
   onRename,
+  onDuplicate,
   onDelete,
   className,
 }: ItemActionsMenuProps) {
   const tCommon = useTranslations("common");
+  const tVideo = useTranslations("projects.video");
 
   return (
     <DropdownMenu>
@@ -48,6 +52,12 @@ export default function ItemActionsMenu({
           <PencilIcon className="size-4" />
           {tCommon("rename")}
         </DropdownMenuItem>
+        {onDuplicate && (
+          <DropdownMenuItem onClick={onDuplicate}>
+            <CopyIcon className="size-4" />
+            {tVideo("duplicate")}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem variant="destructive" onClick={onDelete}>
           <TrashBinIcon className="size-4" />
           {tCommon("delete")}

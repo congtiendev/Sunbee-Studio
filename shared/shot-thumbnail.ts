@@ -4,7 +4,7 @@ import type {
   SceneShot,
   ScriptScene,
 } from "./types.js";
-import { isEditorText, needsImage } from "./types.js";
+import { isAmbient, isEditorText, needsImage } from "./types.js";
 
 /**
  * The SCENE THUMBNAIL of a shot (28/11/2026, user: "trước khi dựng cảnh ảnh là tạo ảnh của cảnh đó trước, sau đó mới bóc
@@ -25,7 +25,9 @@ export function shotPictures(
   shot: Pick<SceneShot, "order">,
 ): RequiredAsset[] {
   return scene.requiredAssets.filter(
-    (a) => a.shot === shot.order && needsImage(a) && !isEditorText(a),
+    // (Not a background's ambient sprite: it is part of its background, drawn over its own spot.)
+    // (Nor a puppet body's face sheet: the body is what the frame shows.)
+    (a) => a.shot === shot.order && needsImage(a) && !isEditorText(a) && !isAmbient(a) && !a.faceOf,
   );
 }
 

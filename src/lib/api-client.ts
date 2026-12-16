@@ -164,9 +164,14 @@ import type {
   VoiceProfile,
   VoiceoverLine,
   ScriptPlanSharedRequest,
+  ScriptPlanAmbienceRequest,
+  ScriptPlanAmbienceResponse,
   ScriptPlanShotsRequest,
   ScriptPlanShotsResponse,
 } from "@shared/types";
+import type { ProductPhotosState, VideoProductImage } from "@shared/product-images";
+import type { PaperBuildRequest, PaperFilmState } from "@shared/paper-film";
+import type { CartoonBuildRequest, CartoonFilmState } from "@shared/cartoon-film";
 import type { VoiceMood } from "@shared/voice-delivery";
 import type {
   CapcutDraftInfo,
@@ -183,6 +188,8 @@ import type {
   SavedEditPlanResponse,
   EditBuildProgress,
   BuildPreviewResponse,
+  SpritePreviewResponse,
+  SpritePreviewTalk,
   EditPlanBuildRequest,
   EditApproveRequest,
   EditReviewApplyRequest,
@@ -202,6 +209,16 @@ import type {
   EditStyleLearnRequest,
   EditStyleLearnResponse,
 } from "@shared/edit-plan";
+
+/** The sprite preview's query: which picture, and whether it is cut as a person / the voice it plays against. */
+function spritePreviewQuery(videoId: string, assetId: string, opts: { person?: boolean; talk?: SpritePreviewTalk }) {
+  return new URLSearchParams({
+    videoId,
+    assetId,
+    ...(opts.person === undefined ? {} : { person: opts.person ? "1" : "0" }),
+    ...(opts.talk ? { talk: opts.talk } : {}),
+  });
+}
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -534,6 +551,14 @@ export const apiClient = {
       req: ScriptPlanShotsRequest,
     ): Promise<ScriptPlanShotsResponse> =>
       request("/api/script/plan-shots", {
+        method: "POST",
+        body: JSON.stringify(req),
+      }),
+    /** Ambient sprites (the things that move in life) for the backgrounds of a range of scenes; shots kept. */
+    planAmbience: (
+      req: ScriptPlanAmbienceRequest,
+    ): Promise<ScriptPlanAmbienceResponse> =>
+      request("/api/script/plan-ambience", {
         method: "POST",
         body: JSON.stringify(req),
       }),
@@ -877,6 +902,12 @@ export const apiClient = {
           ...(range?.toScene ? { toScene: String(range.toScene) } : {}),
         }).toString()}`,
       ),
+    /** Step 2's sprite preview: a picked sheet cut by the builder and the order it plays its frames. */
+    spritePreview: (videoId: string, assetId: string, opts: { person?: boolean; talk?: SpritePreviewTalk } = {}): Promise<SpritePreviewResponse> =>
+      request(`/api/edit-plan/sprite-preview?${spritePreviewQuery(videoId, assetId, opts).toString()}`),
+    /** URL of one cut frame of a sprite preview (same options as `spritePreview`). */
+    spritePreviewFrameUrl: (videoId: string, assetId: string, index: number, opts: { person?: boolean } = {}): string =>
+      `/api/edit-plan/sprite-preview/frame?${spritePreviewQuery(videoId, assetId, opts).toString()}&i=${index}`,
     /** Builds the video's timeline (optionally only scenes fromScene..toScene), with what's missing. */
     timeline: (
       videoId: string,
@@ -893,6 +924,9 @@ export const apiClient = {
         method: "POST",
         body: JSON.stringify(req),
       }),
+    /** A code video's film as an editable plan, the saved hand edits on it (nothing is built or saved). */
+    codeFilm: (videoId: string): Promise<EditPlanResponse> =>
+      request(`/api/edit-plan/code-film?videoId=${encodeURIComponent(videoId)}`),
     /** The plan drawn into an MP4 by Sunbee's own renderer (no CapCut). */
     exportCodeMp4: (req: CodeMp4ExportRequest): Promise<CodeMp4ExportResponse> =>
       request("/api/edit-plan/code-mp4", {
@@ -1744,6 +1778,18 @@ export const apiClient = {
   /** Code videos (drawn in code): whether this machine has the engine, and the style picker's previews. */
   codeVideo: {
     status: (): Promise<CodeVideoEngineStatus> => request("/api/code-video/status"),
+    /** The paper film: each scene's storyboard and clip, and the running job. */
+    paper: (videoId: string): Promise<PaperFilmState> => request(`/api/code-video/paper?videoId=${encodeURIComponent(videoId)}`),
+    paperBuild: (req: PaperBuildRequest): Promise<PaperFilmState> => request("/api/code-video/paper/build", { method: "POST", body: JSON.stringify(req) }),
+    /** A scene's clip (`clip`), contact sheet (`sheet`) or a shot's still (its number); `version` changes when refilmed. */
+    paperMediaUrl: (videoId: string, scene: number, file: string | number, version: string): string =>
+      `/api/code-video/paper/media?videoId=${encodeURIComponent(videoId)}&scene=${scene}&file=${file}&v=${encodeURIComponent(version)}`,
+    /** The cartoon film ("Hoạt hình"): each scene's drawing and clip, and the running job. */
+    cartoon: (videoId: string): Promise<CartoonFilmState> => request(`/api/code-video/cartoon?videoId=${encodeURIComponent(videoId)}`),
+    cartoonBuild: (req: CartoonBuildRequest): Promise<CartoonFilmState> => request("/api/code-video/cartoon/build", { method: "POST", body: JSON.stringify(req) }),
+    /** A drawn scene's clip; `version` changes when it is drawn again. */
+    cartoonMediaUrl: (videoId: string, scene: number, version: string): string =>
+      `/api/code-video/cartoon/media?videoId=${encodeURIComponent(videoId)}&scene=${scene}&v=${encodeURIComponent(version)}`,
     /** A style's still (`<preview>.webp`) or drawing clip (`<preview>.mp4`). */
     previewUrl: (name: string): string => `/api/code-video/style-previews/${encodeURIComponent(name)}`,
   },
@@ -2059,5 +2105,33 @@ export const apiClient = {
       }),
     delete: (id: string): Promise<void> =>
       request(`/api/videos/${id}`, { method: "DELETE" }),
+    /** A copy in the same category with the script, scenes and shots (not the pictures or builds); answers the new video. */
+    duplicate: (id: string, name?: string): Promise<VideoSummary> =>
+      request(`/api/videos/${id}/duplicate`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      }),
+    /** A sales video's product photos (step 2): `required` = the genre needs at least one before step 2 makes anything. */
+    productImages: {
+      list: (videoId: string): Promise<ProductPhotosState> => request(`/api/videos/${videoId}/product-images`),
+      /** Reads the analyzed script and decides how many photos its scenes ask for. */
+      plan: (videoId: string): Promise<ProductPhotosState> =>
+        request(`/api/videos/${videoId}/product-images/plan`, { method: "POST" }),
+      /** `slot`: the place of the plan the photo is for. `reference`: the user's own photo of the product, attached to the ChatGPT prompts (fills no place). */
+      add: (videoId: string, file: File, slot?: number, reference?: boolean): Promise<VideoProductImage> => {
+        const formData = new FormData();
+        formData.set("file", file);
+        if (slot !== undefined) formData.set("slot", String(slot));
+        if (reference) formData.set("reference", "1");
+        return requestUpload(`/api/videos/${videoId}/product-images`, formData);
+      },
+      removeBackground: (videoId: string, imageId: string): Promise<VideoProductImage> =>
+        request(`/api/videos/${videoId}/product-images/${imageId}/background`, { method: "POST" }),
+      restoreBackground: (videoId: string, imageId: string): Promise<VideoProductImage> =>
+        request(`/api/videos/${videoId}/product-images/${imageId}/restore`, { method: "POST" }),
+      remove: (videoId: string, imageId: string): Promise<void> =>
+        request(`/api/videos/${videoId}/product-images/${imageId}`, { method: "DELETE" }),
+      fileUrl: (fileId: string): string => `/api/files/${fileId}`,
+    },
   },
 };

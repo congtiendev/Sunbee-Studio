@@ -10,18 +10,20 @@ import { Link } from "react-router";
 
 /**
  * One video in a library-style list: its cover (the colour of its category), name, where it
- * lives and when it changed; the row opens it in the studio, the menu renames or deletes it.
+ * lives and when it changed; the row opens it in the studio, the menu renames, copies or deletes it.
  */
 export default function VideoRow({
   video,
   showProject,
   onRename,
+  onDuplicate,
   onDelete,
 }: {
   video: VideoSummary;
   /** Say which project it's in (a list across projects). */
   showProject?: boolean;
   onRename?: () => void;
+  onDuplicate?: () => void;
   onDelete?: () => void;
 }) {
   const t = useTranslations("projects");
@@ -65,6 +67,7 @@ export default function VideoRow({
         <ItemActionsMenu
           label={video.name}
           onRename={onRename}
+          onDuplicate={onDuplicate}
           onDelete={onDelete}
           className="size-10 rounded-full text-gray-400 hover:bg-gray-100 dark:text-gray-500 dark:hover:bg-white/[0.06]"
         />

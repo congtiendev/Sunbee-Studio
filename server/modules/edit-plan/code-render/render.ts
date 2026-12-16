@@ -22,7 +22,7 @@ import { wordItems, type FontFiles } from "./text.js";
 const RENDER_VERSION = 1;
 
 const RASTER = () => resolve(process.cwd(), "server", "modules", "edit-plan", "code-render", "raster.py");
-const PYTHON = () => {
+export const python = () => {
   if (process.env.SUNBEE_PYTHON) return process.env.SUNBEE_PYTHON;
   const own = resolve(process.cwd(), "data", "python", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
   return existsSync(own) ? own : process.platform === "win32" ? "python" : "python3";
@@ -110,7 +110,7 @@ async function drawPart(lines: string[], file: string, size: { width: number; he
   const tmp = `${file}.tmp.mp4`;
   await rm(tmp, { force: true });
   const ffmpeg = spawn("ffmpeg", ["-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", `${size.width}x${size.height}`, "-r", String(fps), "-i", "-", ...ENCODER_ARGS[encoder], "-pix_fmt", "yuv420p", "-g", String(fps * 2), tmp], { stdio: ["pipe", "ignore", "pipe"] });
-  const raster = spawn(PYTHON(), ["-I", RASTER(), String(size.width), String(size.height)], { stdio: ["pipe", ffmpeg.stdin, "pipe"] });
+  const raster = spawn(python(), ["-I", RASTER(), String(size.width), String(size.height)], { stdio: ["pipe", ffmpeg.stdin, "pipe"] });
   // The rasteriser holds the encoder's input now; this process's own end must close or ffmpeg never sees the last frame.
   ffmpeg.stdin.end();
   const kill = () => {

@@ -25,6 +25,7 @@ type DialogState =
   | { kind: "rename"; project: Project }
   | { kind: "delete"; project: Project }
   | { kind: "renameVideo"; video: VideoSummary }
+  | { kind: "duplicateVideo"; video: VideoSummary }
   | { kind: "deleteVideo"; video: VideoSummary }
   | { kind: "newVideo" }
   | null;
@@ -205,6 +206,7 @@ export default function ProjectsPage() {
                         video={video}
                         showProject
                         onRename={() => setDialog({ kind: "renameVideo", video })}
+                        onDuplicate={() => setDialog({ kind: "duplicateVideo", video })}
                         onDelete={() => setDialog({ kind: "deleteVideo", video })}
                       />
                     ))}
@@ -229,12 +231,26 @@ export default function ProjectsPage() {
       />
 
       <NameDialog
-        open={dialog?.kind === "rename" || dialog?.kind === "renameVideo"}
+        open={dialog?.kind === "rename" || dialog?.kind === "renameVideo" || dialog?.kind === "duplicateVideo"}
         onOpenChange={closeDialog}
-        title={dialog?.kind === "renameVideo" ? t("video.renameTitle") : t("renameTitle")}
-        placeholder={dialog?.kind === "renameVideo" ? t("video.namePlaceholder") : t("namePlaceholder")}
-        initialValue={dialog?.kind === "rename" ? dialog.project.name : dialog?.kind === "renameVideo" ? dialog.video.name : ""}
-        submitLabel={tCommon("rename")}
+        title={
+          dialog?.kind === "duplicateVideo"
+            ? t("video.duplicateTitle")
+            : dialog?.kind === "renameVideo"
+              ? t("video.renameTitle")
+              : t("renameTitle")
+        }
+        placeholder={dialog?.kind === "renameVideo" || dialog?.kind === "duplicateVideo" ? t("video.namePlaceholder") : t("namePlaceholder")}
+        initialValue={
+          dialog?.kind === "rename"
+            ? dialog.project.name
+            : dialog?.kind === "renameVideo"
+              ? dialog.video.name
+              : dialog?.kind === "duplicateVideo"
+                ? `${dialog.video.name} (${t("video.copySuffix")})`
+                : ""
+        }
+        submitLabel={dialog?.kind === "duplicateVideo" ? t("video.duplicate") : tCommon("rename")}
         onSubmit={async (name) => {
           if (dialog?.kind === "rename") {
             const { id } = dialog.project;
@@ -245,6 +261,10 @@ export default function ProjectsPage() {
             const { id } = dialog.video;
             await apiClient.videos.rename(id, name);
             setRecent((prev) => prev?.map((v) => (v.id === id ? { ...v, name } : v)) ?? prev);
+          } else if (dialog?.kind === "duplicateVideo") {
+            const copy = await apiClient.videos.duplicate(dialog.video.id, name);
+            setRecent((prev) => [copy, ...(prev ?? [])]);
+            setProjects((prev) => prev?.map((p) => (p.id === copy.projectId ? { ...p, videoCount: (p.videoCount ?? 0) + 1 } : p)) ?? prev);
           }
         }}
       />

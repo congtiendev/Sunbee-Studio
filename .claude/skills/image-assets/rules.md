@@ -1,6 +1,6 @@
 # Tài nguyên hình — luật
 
-Luật bước tạo prompt ảnh. App đọc §8 khi viết prompt ảnh cảnh mẫu. Lý do, lịch sử: `notes.md`.
+Luật bước tạo ảnh. App đọc: §5 khi lập bảng dùng chung, §7 khi viết prompt ảnh, §3 §7 §8 khi kiểm ảnh, §8 khi viết prompt ảnh cảnh mẫu. §0–§2, §4, §6 do mã ghép prompt và bộ dựng thi hành (`script/schema.ts`): sửa luật ở đó thì sửa cả hai nơi. Lý do, lịch sử: `notes.md`.
 
 ## 0. Nhân vật: không có bảng nhân vật
 
@@ -50,17 +50,18 @@ Luật ở `DIRECTOR_RULE` + `ASSET_LAYER_RULE` (`script/schema.ts`). Câu đún
 
 - Luôn cutout: chỉ chủ thể trên nền trong suốt, KHÔNG BAO GIỜ vẽ bối cảnh trong khung.
 - Một tấm = một nhịp liền; nhiều nhịp ghi `Nhịp k/n`, khung đầu nhịp sau = khung cuối nhịp trước.
-- Ghi lưới trong mô tả ("Sprite sheet 12 khung (4×3)"): mặc định 12 = 4×3; 8 = 4×2 cử động nhỏ; 16 = 4×4 động tác phức tạp.
+- MỘT hành động = MỘT ảnh, tối thiểu 8 khung; hai hành động trong shot = hai ảnh (16 khung), không gộp hai hành động vào một tấm, không vẽ dưới 8 khung (không còn sprite 2×2 hay 4 khung). Ghi lưới trong mô tả ("Sprite sheet 8 khung (4×2)"): 8 = 4×2 trên tấm NGANG ~1536×1024 (ô ~384×512); 12 = 4×3 và 16 = 4×4 chỉ cho vật nhỏ hay động tác dài.
+- Điểm ảnh: không lớp nào hiện to hơn 1,2 lần điểm ảnh của nó (`AST_UPSCALED`). Người cỡ trung/cận cao hơn ô: chỉ vẽ phần cử động (đầu, cánh tay) thành sprite riêng trên một thân ảnh đơn, hoặc cho người chiếm trọn chiều cao ô.
 - Mỗi 8 khung ≥ ~1,5 s; shot 1–2 s chỉ một cử động nhỏ; dày hơn → gọi lại cảnh.
-- Nhân vật diễn/nói không là ảnh tĩnh; sprite nói đổi đầu–vai–tay, không chỉ mắt/miệng.
+- Kích thước khớp TUYỆT ĐỐI giữa các khung (ghép không rung): khung 1 = đúng tư thế, cỡ, hướng của nhân vật trong ảnh cảnh mẫu; mọi khung khác là khung 1 chỉ đổi phần cử động — cùng cỡ đầu, cỡ người, đường chân/đường cắt, chỗ thân, nét viền, áo, tóc. Không vẽ lại phần đứng yên khác đi ở từng ô.
+- Nhân vật diễn/nói không là ảnh tĩnh, kiểu truyện tranh động: mọi khung giữ Y NGUYÊN vị trí đầu, vai, hông, chỉ đổi mắt, miệng, một cánh tay/bàn tay (đầu nghiêng vài độ được). Đổi hẳn dáng = một ảnh mới, cắt sang ở chỗ ngắt lời.
 - Đổi DẦN: hai khung liền lệch rất ít (đầu vài độ, tay nhích ít), khung cuối nối về khung đầu, không mỗi ô một tư thế; tóc, kính, áo, cỡ y hệt. Trung vị đổi viền > 5% → `AST_POSE_JUMPS`.
 - Lặp chỉ các khung giữ dáng (đổi viền ≤ 4% so với khung đầu); không đủ thì phát một lượt chậm.
 - Phong cách ảnh thật/3D: mỗi tư thế một ảnh tĩnh + chuyển động máy.
 - Prompt có bảng khung "Frame 1: …; Frame 2: …": 8 khung ghi từng khung; 12–16 ghi khung mốc + "in between move evenly"; kết "Do not invent poses outside this table."
-- Ảnh ~1536×1024 chia 4×3 → khung ~384×341 px, người trung cảnh dễ mờ. Đề xuất chưa áp: người to ≤ 8 khung 4×2.
 - Bộ dựng căn khung theo thân rồi căn tinh theo nét (dưới 1 px, phần đứng yên khớp nhau); < 4 hình khác nhau → cảnh báo. Người nhiều khung không "thở giả" (không phóng/lắc cả hình).
 - Phát nhịp ĐỀU 125 ms/khung: lặp (nói, thở, chớp) đi tới rồi lùi, không nhảy từ khung cuối về khung đầu; miệng chỉ động khi có giọng, im thì về khung đầu. Một lần (hành động, ≤ 70% shot) rồi người tiếp tục sống trên 2–3 khung cuối cùng dáng, chậm hơn khi im — không đứng hình. Vật lặp (quạt, màn hình) quay tới đều.
-- Nền có cảnh vật mà ngoài đời có chuyển động (quạt, màn hình, đồng hồ, cây lá, nước, rèm, khói, đám đông xa, xe chạy) thì cảnh không được tĩnh: vật đó là một sprite lặp riêng (8 khung 4×2, chỉ vật, nằm đúng chỗ của nó trên nền; nền vẽ chỗ đó trống hoặc y như khung 1), hay tay nhân vật làm việc đang làm (lăn chuột, cuộn màn hình, gõ phím). Shot dài > 2,5 s không có lớp nào chuyển động → bộ dựng báo.
+- Nền có cảnh vật mà ngoài đời có chuyển động (quạt, màn hình, đồng hồ, cây lá, nước — sông hồ biển có gợn sóng —, rèm, khói, đám đông xa, xe chạy) thì cảnh không được tĩnh: vật đó là một sprite nền lặp riêng (8 khung 4×2, chỉ vật, vẽ y như trong ảnh nền — cùng hình, màu, nét, góc, cỡ —, khung 8 nối về khung 1), đặt đè đúng chỗ đo trên ảnh nền, dưới mọi lớp khác (`VIS_AMBIENT_SPRITE`). App tự thêm chúng sau khi lên shot, tối đa 2 vật mỗi nền, một lần cho mỗi ảnh nền; người lên shot không tự thêm. Tay nhân vật làm việc đang làm (lăn chuột, cuộn màn hình, gõ phím) vẫn do người lên shot. Vật nhỏ tự động là lớp riêng, không vẽ chết vào nền: điện thoại rung (2–4 khung lệch vài px), con trỏ chuột, ô bình luận/thông báo hiện lần lượt (mỗi ô một item), quạt quay, đèn nháy. Shot dài > 2,5 s không có lớp nào chuyển động → bộ dựng báo.
 
 ## 4. Gom item lẻ vào một ảnh
 

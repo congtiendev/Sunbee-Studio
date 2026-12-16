@@ -10,6 +10,7 @@ import {
   promptOf,
   providerFor,
 } from "../../../services/ai/task.js";
+import { faceSheetPrompt, isFaceSheetText } from "../../../../shared/puppet.js";
 import { currentPromptLessons } from "../../training/prompt-lessons-repo.js";
 import { assemblePrompt, spriteHeaderOf, type LockedLook } from "../../../../shared/prompt-lock.js";
 import { editSkillRules } from "../../script/edit-skill-rules.js";
@@ -154,6 +155,18 @@ export const imagePromptTask = defineTask<ImagePromptInput, ImagePromptOutput>({
   ],
 
   async run(input, ctx) {
+    // A puppet body's face sheet is written by code, the same every time: the AI's rewording is what made each cell differ.
+    if (isFaceSheetText(input.description)) {
+      return {
+        prompt: assemblePrompt({
+          ...(input.styleAnchor ? { anchor: input.styleAnchor } : {}),
+          ...(input.lockedCharacters?.length ? { characters: input.lockedCharacters } : {}),
+          body: faceSheetPrompt(input.description),
+        }),
+        count: 1,
+        layer: "cutout",
+      };
+    }
     const styleImages = input.referenceImages ?? [];
     const characterImages = input.characterReferenceImages ?? [];
     const images = [...styleImages, ...characterImages.map((c) => c.image)];

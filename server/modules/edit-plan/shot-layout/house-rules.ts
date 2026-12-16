@@ -226,7 +226,12 @@ export async function applyHouseRules(ctx: HouseRulesContext): Promise<void> {
         : heroes.length === 0) &&
       limbLayers.length === 0 &&
       !carried &&
-      !continuedIds.has(presenter.asset.id)
+      !continuedIds.has(presenter.asset.id) &&
+      // A presenter laid from the scene thumbnail or an edit stays exactly there, and so do the words and the one
+      // illustration placed around them (V1 13/12/2026: a pinned presenter was centred and grown 1.4× — the head
+      // cut by the top edge in s3/3, s4/4, s5/4, sitting above the stool in s5/1). Words on the face are then
+      // reported (TXT_ON_FACE) for the thumbnail's owner, never fixed by moving the person.
+      !pinnedLayer(scene.index, shot.order, presenter.asset)
     ) {
       const b = boxOfAsset(presenter.asset);
       // (Also when they already stand in the middle: the words beside the head and the one illustration still go

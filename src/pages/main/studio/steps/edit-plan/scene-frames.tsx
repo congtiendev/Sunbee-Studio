@@ -97,7 +97,9 @@ function ShotFrame({
     >
       {shot.pictures.map(({ clip, at }) => {
         const m = media.get(clip.mediaId);
-        if (!m || m.kind !== "image" || !m.width || !m.height) return null;
+        // A film's shot is a video: its still stands for it.
+        const picture = m?.kind === "video" ? m.poster : m?.kind === "image" ? m.path : undefined;
+        if (!m || !picture || !m.width || !m.height) return null;
         // The size the writers give it: fitted inside the canvas, covering it, or its own pixels — times the clip's scale.
         const fit =
           clip.fit === "cover"
@@ -111,7 +113,7 @@ function ShotFrame({
         return (
           <img
             key={clip.id}
-            src={mediaUrl(videoId, m.path)}
+            src={mediaUrl(videoId, picture)}
             alt=""
             loading="lazy"
             decoding="async"

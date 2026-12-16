@@ -1,3 +1,4 @@
+import { CHARACTER_STYLES } from "../../../shared/puppet.js";
 import { Router } from "express";
 import multer from "multer";
 import { requireVideoAccess } from "../../middleware/require-access.js";
@@ -17,6 +18,7 @@ import type {
   ScriptSaveTextRequest,
   ScriptPlanSharedRequest,
   ScriptPlanShotsRequest,
+  ScriptPlanAmbienceRequest,
   ScriptPackageRequest,
 } from "../../../shared/types.js";
 import {
@@ -34,6 +36,7 @@ import { planEditForVideo } from "./plan-edit-service.js";
 import { getPackaging, packageVideo } from "./packaging-service.js";
 import { applyRealBackgroundsForVideo, swapAssetSourceForVideo } from "./real-backgrounds-service.js";
 import { planSharedForVersion, planShotsForRange } from "./shot-plan-service.js";
+import { planAmbienceForScenes } from "./ambience-service.js";
 import { writeScriptFromDocuments } from "./sources/document.js";
 import { writeScriptFromIdea } from "./sources/idea.js";
 import { fetchScriptFromLink } from "./sources/link.js";
@@ -360,8 +363,31 @@ router.post("/plan-shots", requireAuth, requireVideoAccess, async (req, res) => 
         ...(body.fresh === true ? { fresh: true } : {}),
         ...(body.rebuildShared === true ? { rebuildShared: true } : {}),
         ...(body.lightModel === true ? { lightModel: true } : {}),
+        ...(body.characterStyle && CHARACTER_STYLES.includes(body.characterStyle) ? { characterStyle: body.characterStyle } : {}),
       }),
     );
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/**
+ * Gives the backgrounds of a range of scenes their ambient sprites (the things in them that move in life), without
+ * planning the shots again. Answers `{ version, added }`.
+ */
+router.post("/plan-ambience", requireAuth, requireVideoAccess, async (req, res) => {
+  const body = req.body as Partial<ScriptPlanAmbienceRequest>;
+  if (!body.videoId || !body.versionId || typeof body.fromScene !== "number" || typeof body.toScene !== "number") {
+    res.status(400).json({ error: "Thiếu video, phiên bản hoặc khoảng cảnh." });
+    return;
+  }
+  try {
+    const from = body.fromScene;
+    const to = body.toScene;
+    const version = getScriptAnalysisById(req.user!.id, req.user!.role === "admin", body.versionId);
+    const indices = (version?.scenes ?? []).map((s) => s.index).filter((i) => i >= from && i <= to);
+    const out = await planAmbienceForScenes(req.user!, body.videoId, body.versionId, indices);
+    res.json({ version: out.version, added: out.added });
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }

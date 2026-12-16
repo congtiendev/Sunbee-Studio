@@ -119,9 +119,35 @@ export const VOICE_TONE_SPECS: Record<VoiceTone, VoiceToneSpec> = {
  * with no space after it is not a pause ("1,5 triệu", "10:30") and stays.
  */
 export function spokenText(text: string, pauses = true): string {
-  const tidy = text.replace(/[ \t]+([.,!?…;:])/g, "$1");
+  const tidy = spelledOut(unmarked(text)).replace(/[ \t]+([.,!?…;:])/g, "$1");
   // A mark with a space and more words after it on the same line (one ending a line pauses there anyway).
   return pauses ? tidy.replace(/[,;:](?=[ \t]+[^\s])/g, "...") : tidy;
+}
+
+/** Internet shorthand said as the words it stands for: the engine spelled it out letter by letter. */
+const SAID_AS: Record<string, string> = { wtf: "what the fuck", wth: "what the hell", omg: "oh my god" };
+const SHORTHAND = new RegExp(`(?<![\\p{L}\\p{N}])(${Object.keys(SAID_AS).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+
+/**
+ * The words the voice says for what's written (14/12/2026, the user: "từ WTF nên đọc đúng, nó là viết tắt của What
+ * the fuck"): only what is read changes — subtitles and on-screen words keep the shorthand.
+ */
+export function spelledOut(text: string): string {
+  return text.replace(SHORTHAND, (word) => SAID_AS[word.toLowerCase()]!);
+}
+
+/**
+ * The marks that say how a line is felt are not words to read (14/12/2026, the user: "đừng đọc cả dấu câu"): read by a
+ * local speech-to-text, "WTF!!!!?" came out with an added "hả hả?". Quote marks go, a run of ?/! is one mark, and a
+ * "..." stuck between two words gets its space (a hesitation the engine pauses at).
+ */
+export function unmarked(text: string): string {
+  return text
+    .replace(/["“”«»„‟‹›]/g, "")
+    .replace(/(?<![\p{L}\p{N}])['‘’]|['‘’](?![\p{L}\p{N}])/gu, "")
+    .replace(/[!?]{2,}/g, (run) => (run.includes("?") ? "?" : "!"))
+    .replace(/…|\.{4,}/g, "...")
+    .replace(/(\p{L})\.\.\.(?=\p{L})/gu, "$1... ");
 }
 
 /** A tone as sent by the page (`natural` when absent or unknown). */

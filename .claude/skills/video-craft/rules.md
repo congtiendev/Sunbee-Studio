@@ -44,7 +44,7 @@ Khung 30 fps (1 frame ≈ 33 ms).
 
 ## 4. Chữ trên hình
 
-- Phông AI chọn cho cả video (tiêu đề, thân, nhấn): phông CapCut miễn phí, đủ dấu tiếng Việt. Tranh giấy → sans đậm/slab; phông tròn kiểu game chỉ cho phong cách hoạt hình/game.
+- Phông AI chọn cho cả video: phông CapCut miễn phí, đủ dấu tiếng Việt. Hình vẽ tay: tiêu đề, từ nhấn viết tay; ảnh thật/3D, tài liệu: sans/serif sạch; chữ thân, phụ đề không viết tay; phông tròn chỉ cho hoạt hình/game.
 - Màu lấy từ tranh; viền tương phản ≥ 2,2 với chữ; viền ≤ 6,5% cỡ chữ (dày), 4% (mảnh, mặc định); không ép đậm phông vốn đậm. Màu nhấn khác hẳn màu chữ; chữ sáng trên nền tối nhấn vàng.
 - Phụ đề: trắng đậm viền đen, 1–2 dòng, cỡ ~5% chiều cao, dải đáy cố định, căn giữa khung, vào 3–5 frame, không gõ máy; tô tối đa 1 từ mỗi dòng, không tô dòng nhắc lại tiêu đề.
 - Chữ nhấn 3–6 từ, chỉ khi bổ sung ý; mỗi lúc một khối chữ chính, chữ cũ sót lại bị bỏ. [TXT_ONE_BLOCK]
@@ -52,7 +52,7 @@ Khung 30 fps (1 frame ≈ 33 ms).
 - Không hai lớp cùng nội dung: tiêu đề đang hiện thì ẩn dòng phụ đề nói đúng chữ đó; chữ trên hình chép lại câu phụ đề thì bỏ (trừ danh sách). [TXT_REPEATS_SUBTITLE]
 - Lời trùng chữ trong bong bóng thoại: không hiện phụ đề dòng đó. [TXT_NO_SUBTITLE_UNDER_BUBBLE]
 - Tiêu đề đã hiện ở cảnh trước không hiện lại (trừ khi shot chỉ còn một hình nhỏ). [TXT_HEADING_ONCE] Tiêu đề mang sang shot sau thành nhãn nghiêng 8° cạnh đầu, đủ cỡ. [TXT_HEADING_BADGE]
-- Tiêu đề trên, giữa; tiêu đề thẻ chương ≤ 60% bề ngang và luôn giữ. Shot phản ứng/câu chốt không có tiêu đề lớn. Chữ trong thẻ nằm trong thẻ.
+- Tiêu đề trên, giữa; tiêu đề thẻ chương ≤ 60% bề ngang và luôn giữ. Shot phản ứng/câu chốt không có tiêu đề lớn; cảm thán ngắn (WTF!?) thì được. Chữ trong thẻ nằm trong thẻ.
 - Chữ nằm trong khung ở mọi keyframe, kể cả khi máy đẩy vào và lúc nảy, dư 6%. [TXT_INSIDE_FRAME]
 - Thẻ giấy không người: chữ không nằm đè hình; đặt ngay dưới (không chỗ thì trên) cụm hình. [TXT_OFF_PICTURE]
 - Nhãn của hình: hẹp hơn hình, cao ≤ 32% hình, căn giữa ngay dưới, mỗi hình một nhãn cùng kiểu, không đè gì. [TXT_LABEL_UNDER_ITEM]
@@ -66,21 +66,21 @@ Khung 30 fps (1 frame ≈ 33 ms).
 
 - Một trọng tâm chuyển động mỗi lúc; hero vào thì thứ khác đứng yên. Nhiều phần tử so le theo từ được nói (~4–6 frame).
 - Vào nhanh rồi chậm dần (cubic out), không bao giờ tuyến tính; ra bằng mờ hoặc biến thành vật kế tiếp; không để vật treo khi lời đã sang ý khác.
-- Cùng loại vào cùng kiểu; khác nghĩa (hồ sơ, cảnh báo, câu đùa, kết luận) khác kiểu. Hình minh hoạ vào bằng pop rõ của §2 (đó là đúng, không phải lỗi); chữ không nảy. Không xoay, không bay vào từ nhiều hướng.
+- Cùng loại vào cùng kiểu; khác nghĩa (hồ sơ, cảnh báo, câu đùa, kết luận) khác kiểu. Hình minh hoạ vào bằng pop rõ của §2 (đúng, không phải lỗi); chữ không nảy. Không xoay, không bay vào từ nhiều hướng.
 - Hình minh hoạ luôn có hiệu ứng vào, đúng từ gọi nó (2–3 frame trước), không đứng sẵn từ cú cắt. [MOT_ITEM_ON_CUE]
-- Người, nền, đồ đặt sẵn trong cảnh (trên bàn, trong tay) mà lời không nhắc: có mặt từ cú cắt, không hiệu ứng.
+- Người, nền, đồ đặt sẵn trong cảnh (trên bàn, trong tay) mà lời không nhắc: có mặt từ cú cắt, không hiệu ứng. Vật tay đang với/cầm vào cùng tay. [MOT_REACHED_ON_CUT]
 - Shot không người: vật chính (≥ 10% khung, đặt sẵn) có từ cú cắt [MOT_SUBJECT_ON_CUT]; hình/chữ được gọi đầu tiên vào trong 0,15 s sau cú cắt. [MOT_FIRST_ON_CUT]
 - Dấu X vào ≥ 300 ms sau hình nó gạch. Thay đổi từng khung ("14 → 13 → 12") giữ khung đầu tới khi lời nói giá trị mới. [TIM_REVEAL_ANCHORED]
 - Hai nhịp của một động tác: đổi khung tức thì, cùng đáy, không mờ. Sprite đổi trạng thái (liếc, giơ tay) phát một lần, không lặp; mỗi khung ≤ 250 ms.
-- Vòng lặp nói/thở chỉ dùng khung giữ nguyên dáng; không đủ thì phát một lần, chậm. [MOT_LOOP_STEADY] Người không bao giờ đứng đơ: người vẽ nhiều khung sống bằng khung của nó (không phóng/lắc cả hình, nó trôi so với nền); ảnh một khung thì thở ~2,2%, lắc ngang ~0,5%.
+- Vòng lặp nói/thở chỉ dùng khung giữ nguyên dáng; không đủ thì phát một lần, chậm. [MOT_LOOP_STEADY] Vừa nói vừa làm: đổi dáng ở chỗ ngắt lời. [MOT_POSE_ON_BREAK] Người không bao giờ đứng đơ: người vẽ nhiều khung sống bằng khung của nó (không phóng/lắc cả hình, nó trôi so với nền); ảnh một khung thì thở ~2,2%, lắc ngang ~0,5%.
 - Người được ghi "bước vào" ở shot toàn/trung đi từ ngoài mép vào ~0,9 s, chậm dần [MOT_WALK_IN]; "rời khung" đi ra mép ~0,9 s cuối shot, nhanh dần. [MOT_WALK_OUT]
 - Vật mang nghĩa đang quay (vòng loading, quạt) xoay đều suốt lúc hiện. [MOT_SPIN] Rung lắc nhỏ, nhanh chỉ khi lời nói hỗn loạn ("reo liên tục"). [MOT_JITTER]
-- Máy: đẩy vào trôi chậm cả shot hoặc nhấn 20 frame, không hai shot kề nhau cùng đẩy; không cận đặc cắt nửa mặt. Shot có chữ/màn hình cần đọc: máy đứng yên. [CAM_STILL_FOR_READING] Shot qua vai không tách lớp người: máy đứng yên.
+- Máy: đẩy vào trôi chậm cả shot hoặc nhấn 20 frame, không hai shot kề nhau cùng đẩy; không cận đặc cắt nửa mặt. Shot có chữ/màn hình cần đọc: máy đứng yên. [CAM_STILL_FOR_READING] Shot qua vai không tách lớp người: máy đứng yên. Shot ≥ 2 s máy đứng: trôi vào ≥ 2,5%. [CAM_MIN_DRIFT]
 - Máy kể chuyện: chủ thể nhỏ trong toàn cảnh → to dần → đẩy vào mảnh văng ra từ nó (tới 1,6×, giữ ≥ 2,8 s); không dùng cho shot có ảnh cảnh mẫu. [CAM_STORY]
 - Nền phủ kín khung mọi lúc: máy lia/đẩy tới đâu cũng không lộ mép nền; lệch thì kéo cả shot lại. [CAM_BACKDROP_COVERS]
-- Hình minh hoạ của lời hiện trên cảnh có người: nền tối dần, sáng lại ở cú cắt. Không tối nền cho biểu cảm, bong bóng, dấu X/khoanh, ký hiệu nhỏ; cảnh diễn chỉ tối khi hiện ảnh thật/chân dung làm bằng chứng. [VIS_DIM_BEHIND_ITEMS]
+- Hình minh hoạ của lời hiện trên cảnh có người: nền tối dần, sáng lại ở cú cắt. Không tối nền cho biểu cảm, bong bóng, dấu X/khoanh, ký hiệu nhỏ; cảnh diễn chỉ tối khi hiện ảnh thật làm bằng chứng. [VIS_DIM_BEHIND_ITEMS]
 - Bầy con trỏ trang trí chỉ có khi người dùng bật: không tự thêm, không có âm, không xét bố cục.
-- Làm mờ nền chỉ khi có người ghép lên trên. [VIS_BLUR_BACKDROP] Vật đặt lên nền tối nhận ánh sáng tối của nền (trừ người, màn hình, giấy cần đọc). [VIS_TAKES_LIGHT] Người đứng thấy cả chân có bóng mềm dưới chân, đi cùng máy, không thì như dán lên nền. [VIS_CONTACT_SHADOW]
+- Làm mờ nền chỉ khi có người ghép lên trên. [VIS_BLUR_BACKDROP] Vật đặt lên nền tối nhận ánh sáng tối của nền (trừ người, màn hình, giấy cần đọc). [VIS_TAKES_LIGHT] Người đứng thấy cả chân có bóng mềm dưới chân, đi cùng máy. [VIS_CONTACT_SHADOW]
 
 ## 6. Chuyển cảnh
 
@@ -90,7 +90,7 @@ Khung 30 fps (1 frame ≈ 33 ms).
 - Đổi cỡ cảnh tiến dần một hướng; giữ phía đứng và hướng nhìn qua cú cắt.
 - Chọn theo ý:
   - tiếp tục, đổi bằng chứng, sang phản ứng → cắt thẳng (0 frame);
-  - cùng thứ gần hơn → đẩy máy ≤ 8–12% hoặc cắt sang cỡ kế;
+  - cùng thứ gần hơn → đẩy máy ≤ 8–12% hoặc cắt sang cỡ kế (nền to theo) [CAM_CUT_IN_BACKDROP];
   - câu đùa, tương phản → smash cut ngay sau từ chốt;
   - sốc, phát hiện → crash zoom 4–8 frame, không liên tục;
   - đổi nơi nhanh, năng lượng → whip pan 6–10 frame, cùng hướng lia;
@@ -100,21 +100,21 @@ Khung 30 fps (1 frame ≈ 33 ms).
   - đổi chương lớn → paper wipe 6–8 frame hoặc mask wipe 10–20 frame;
   - xoay 10–20 frame chỉ cho video vui; glitch, flash, mẫu mạng xã hội không cho video kể chuyện/giải thích.
 - Cùng nơi hoặc cùng cuộc nói chuyện (không đổi thời gian, không hồi tưởng): cắt thẳng, không hoà hình. [TRANS_CUT_SAME_PLACE]
-- Sang cảnh ở nơi khác mà kế hoạch không ghi gì: hoà 300 ms, không tính vào giới hạn chương. [TRANS_SOFT_JOIN]
+- Sang nơi khác, kế hoạch không ghi gì: hoà 5 frame nếu shot trước chỉ có nền, còn lại cắt gọn; không tính vào giới hạn chương. [TRANS_SOFT_JOIN]
 - Không hoà hình hai shot có người ở cùng vị trí (bóng ma). Câu chốt → phản ứng: cắt thẳng sau nhịp nghỉ, không hoà hai khuôn mặt.
 - Chuyển cảnh toàn khung (wipe, mờ đen, hoà) áp lên mọi lớp: nền, người, chữ.
 - Âm: chuyển cảnh có chuyển động nhìn thấy → một âm cùng tính chất, sớm 2–3 frame (lia/zoom → whoosh, giấy → tiếng giấy, mờ đen → không hoặc trầm). Cắt thẳng không có âm.
-- Chỗ cắt: chỉ ở chỗ hết câu hoặc dấu phẩy của lời; ngắt dòng phụ đề không phải chỗ cắt. Ưu tiên chỗ nghỉ thật của giọng, kể cả xa hơn chút; không bao giờ chèn nghỉ giữa một cụm từ hay cắt ngang từ; nghỉ ở cú cắt theo §2. [PACE_BREATH]
+- Chỗ cắt: chỉ ở hết câu, dấu phẩy (không ở chỗ ngắt dòng phụ đề), ưu tiên chỗ nghỉ thật; không nghỉ giữa cụm, không cắt ngang từ; nghỉ theo §2. Shot vào ở câu mốc của nó, giọng chờ ≤ 1,4 s. [PACE_BREATH] [PACE_SHOT_WORDS]
 - Chỗ nghỉ ngay trước từ gọi hình minh hoạ được kéo dài để hình vào và đứng yên rồi mới tới từ. [PACE_ITEM_BREATH]
-- Cú cắt không muộn hơn từ khoá đầu của shot sau; từ khoá đó nằm giữa câu thì cắt ở đầu câu, hoặc chờ hết câu và cho hình vào ngay cú cắt. Không có chỗ cắt hợp lệ → báo bước lên shot gộp shot.
+- Cú cắt không muộn hơn từ khoá đầu của shot sau; từ khoá giữa câu thì cắt ở đầu câu, hoặc chờ hết câu, hình vào ngay cú cắt. Không có chỗ cắt hợp lệ → báo bước lên shot gộp shot.
 
 ## 12. Tự kiểm trước khi giao
 
 - Mọi chẩn đoán của bộ dựng sạch hoặc có lý do; mỗi lỗi ghi chủ (kịch bản / shot / ảnh / edit), lỗi không phải edit thành ghi chú cho bước đó, không thành khung hay lệnh lật.
 - Lỗi mới mà bộ tự kiểm không báo → thêm phép kiểm trước, rồi mới sửa.
-- Mọi cú cắt nằm ở chỗ nghỉ thật, lệch lời ≤ 0,15 s; không cắt giữa câu.
+- Cú cắt đúng §2, §6.
 - Mỗi shot giữ đủ lâu; không hình tĩnh im lặng sau lời.
-- Chuyển cảnh: mỗi cái có lý do, ≤ 1 nhìn thấy được mỗi chương, cùng nơi thì cắt thẳng, áp mọi lớp.
+- Chuyển cảnh đúng §6.
 - Chữ: không tràn khung, không đè phụ đề, mặt hay chữ khác; chữ đè mặt người thì cả cụm sang phía trống, thu nhỏ nếu cần (chữ đã ghim: báo vẽ lại) [TXT_OFF_FACE]; không hai lớp cùng nội dung; một từ khoá sáng đúng lúc.
 - Hình: mỗi hình vào đúng từ, có hiệu ứng; một trọng tâm chuyển động; không vật treo sau khi lời sang ý.
 - Âm: mỗi âm trả lời được "cảm giác gì" và "thật hay nhấn"; giới hạn khoảng cách đạt; không lỗ im ≥ 1,5 s; âm phát hết.

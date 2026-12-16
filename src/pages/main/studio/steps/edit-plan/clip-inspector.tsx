@@ -5,9 +5,11 @@ import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
 import type { EditPlanScene } from "@shared/edit-plan";
 import type { Timeline } from "@shared/timeline";
 import { useEffect, useState, type ReactNode } from "react";
-import { cueKey } from "./edit-staging";
+import { cueKey, spokenLines } from "./edit-staging";
 import { mediaUrl } from "./editor-audio";
+import { musicBase } from "./editor-playback";
 import { refOf } from "./editor-timeline";
+import { SecondsField, SubtitleStyleFields } from "./film-fields";
 import { clock, listenTo, stopListening } from "./listen";
 import type { SoundEdits } from "./use-sound-edits";
 
@@ -41,14 +43,20 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+/** The level of music, as a share of its file (see `musicBase`); `scale` is what is staged on top of the built level, `swapBase` the player's level for another track in its place. */
+export function MusicLevel({ timeline, scale, swapBase, disabled, onChange }: { timeline: Timeline; scale: number; swapBase?: number; disabled?: boolean; onChange: (scale: number) => void }) {
+  const base = Math.max(0.001, swapBase ?? musicBase(timeline));
+  return <Level value={scale * base} max={2} disabled={disabled} onChange={(v) => onChange(v / base)} />;
+}
+
 /** A level in per cent (0–300). */
-export function Level({ value, onChange, disabled }: { value: number; onChange: (v: number) => void; disabled?: boolean }) {
+export function Level({ value, onChange, disabled, max = 2 }: { value: number; onChange: (v: number) => void; disabled?: boolean; max?: number }) {
   return (
     <span className="flex flex-1 items-center gap-1.5">
       <input
         type="range"
         min={0}
-        max={200}
+        max={Math.max(max, Math.ceil(value * 20) / 20) * 100}
         step={5}
         disabled={disabled}
         value={Math.round(value * 100)}
@@ -74,6 +82,8 @@ export function ClipInspector({
   edits,
   onSeek,
   onSelect,
+  film = false,
+  subtitlesOff = false,
 }: {
   clipId: string | null;
   videoId: string;
@@ -82,7 +92,12 @@ export function ClipInspector({
   edits: SoundEdits;
   onSeek: (ms: number) => void;
   onSelect: (clipId: string) => void;
+  /** A code video's film: sounds and words are placed in time, ambience is edited like a sound, the subtitles have a font. */
+  film?: boolean;
+  /** The video's subtitle switch is off: a subtitle edited here isn't seen until it is on. */
+  subtitlesOff?: boolean;
 }) {
+  const tf = useTranslations("agentEditor.film");
   const t = useTranslations("agentEditor.edit");
   const tp = useTranslations("videoStudio.editPlan.picks");
   const [heard, setHeard] = useState("");
@@ -90,6 +105,8 @@ export function ClipInspector({
   const { staged } = edits;
   const media = new Map(timeline.media.map((m) => [m.id, m.path]));
   const lines = timeline.subtitles;
+  const spoken = spokenLines(timeline);
+  const levelMax = film ? 3 : 2;
   const sceneOf = (ms: number) => scenes.find((s) => ms >= s.startMs && ms < s.startMs + s.durationMs)?.sceneIndex;
 
   /** Listens to one sound alone (toggle). */
@@ -126,17 +143,15 @@ export function ClipInspector({
   if (!ref) {
     // Nothing picked: what is staged.
     const list: { id: string; label: string }[] = [
-      ...Object.entries(staged.sfx).map(([id, e]) => ({ id: `sfx:${id}`, label: `${e.remove ? "✕" : "≈"} ${baseName(media.get(timeline.audio.find((c) => c.id === id)?.mediaId ?? "") ?? id)}` })),
+      ...Object.entries(staged.sfx).map(([id, e]) => ({ id: `${id.startsWith("amb-") ? "ambience" : "sfx"}:${id}`, label: `${e.remove ? "✕" : "≈"} ${baseName(media.get(timeline.audio.find((c) => c.id === id)?.mediaId ?? "") ?? id)}` })),
       ...staged.adds.flatMap((a, i) => (a.replaces ? [] : [{ id: `add:${i}`, label: `+ ${a.name}` }])),
       ...Object.entries(staged.musicCues).map(([key, e]) => ({ id: `cue:${key}`, label: `♪ ${e.off ? "✕" : "≈"} ${e.name ?? ""}`.trim() })),
       ...staged.musicAdds.map((m, i) => ({ id: `musicAdd:${i}`, label: `♪ + ${m.name}` })),
-      ...Object.entries(staged.text)
-        .filter(([, e]) => e.text !== undefined)
-        .map(([id, e]) => ({ id: lines.some((c) => c.id === id) ? `subtitle:${id}` : `text:${id}`, label: `Aa ${e.text}` })),
+      ...Object.entries(staged.text).map(([id, e]) => ({ id: lines.some((c) => c.id === id) ? `subtitle:${id}` : `text:${id}`, label: `Aa ${e.text ?? oneLine(lines.find((c) => c.id === id)?.text ?? id)}` })),
     ];
     body = (
       <div className="space-y-2">
-        <p className="text-[10px] leading-relaxed text-[#8A8A8A]">{t("pickHint")}</p>
+        <p className="text-[10px] leading-relaxed text-[#8A8A8A]">{film ? tf("intro") : t("pickHint")}</p>
         <p className="text-[9px] font-semibold tracking-wide text-[#8A8A8A] uppercase">{t("unsaved", { count: list.length })}</p>
         {list.length === 0 ? (
           <p className="text-[10px] text-[#6A6A6A]">{t("noEdits")}</p>
@@ -151,9 +166,10 @@ export function ClipInspector({
             ))}
           </ul>
         )}
+        {film && <SubtitleStyleFields timeline={timeline} edits={edits} />}
       </div>
     );
-  } else if (ref.kind === "sfx") {
+  } else if (ref.kind === "sfx" || (film && ref.kind === "ambience")) {
     const clip = timeline.audio.find((c) => c.id === ref.id);
     if (!clip) return null;
     const edit = staged.sfx[clip.id];
@@ -162,7 +178,7 @@ export function ClipInspector({
     const name = baseName(media.get(clip.mediaId) ?? clip.id);
     body = (
       <div className="space-y-2.5">
-        {head(t("kind.sfx"), swapped ? `${name} → ${swapped.name}` : name, clip.startMs, clip.startMs + clip.durationMs)}
+        {head(t(`kind.${ref.kind}`), swapped ? `${name} → ${swapped.name}` : name, clip.startMs + (edit?.shiftMs ?? 0), clip.startMs + (edit?.shiftMs ?? 0) + (edit?.durationMs ?? clip.durationMs))}
         <div className="flex flex-wrap gap-1.5">
           {listenButton(`sfx:${clip.id}`, () =>
             swapped
@@ -183,16 +199,23 @@ export function ClipInspector({
           )}
         </div>
         <Row label={t("level")}>
-          <Level value={level} disabled={edit?.remove && !swapped} onChange={(v) => edits.setSfx(clip.id, { volume: v })} />
+          <Level value={level} max={levelMax} disabled={edit?.remove && !swapped} onChange={(v) => (swapped ? edits.setAdd(staged.adds.indexOf(swapped), { volume: v }) : edits.setSfx(clip.id, { volume: v }))} />
         </Row>
+        {film && !swapped && !edit?.remove && (
+          <>
+            <SecondsField label={tf("start")} ms={clip.startMs + (edit?.shiftMs ?? 0)} changed={!!edit?.shiftMs} onChange={(ms) => edits.placeSfx(clip.id, { startMs: ms })} />
+            <SecondsField label={tf("length")} ms={edit?.durationMs ?? clip.durationMs} changed={edit?.durationMs !== undefined} onChange={(ms) => edits.placeSfx(clip.id, { durationMs: ms })} />
+            <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("dragHint")}</p>
+          </>
+        )}
       </div>
     );
   } else if (ref.kind === "cue") {
     const cue = (timeline.musicCues ?? []).find((c) => {
-      const a = anchorAt(lines, c.startMs);
+      const a = anchorAt(spoken, c.startMs);
       return a && cueKey(a) === ref.key;
     });
-    const anchor = cue ? anchorAt(lines, cue.startMs) : null;
+    const anchor = cue ? anchorAt(spoken, cue.startMs) : null;
     if (!cue || !anchor) return null;
     const edit = staged.musicCues[ref.key];
     body = (
@@ -213,7 +236,7 @@ export function ClipInspector({
           </PanelButton>
         </div>
         <Row label={t("level")}>
-          <Level value={edit?.scale ?? 1} disabled={edit?.off} onChange={(v) => edits.setCue(anchor, { scale: v })} />
+          <MusicLevel timeline={timeline} scale={edit?.scale ?? 1} {...(edit?.systemId ? { swapBase: 0.45 } : {})} disabled={edit?.off} onChange={(v) => edits.setCue(anchor, { scale: v })} />
         </Row>
         <p className="text-[9.5px] text-[#6A6A6A]">{tp("levelHint")}</p>
       </div>
@@ -235,7 +258,7 @@ export function ClipInspector({
           </PanelButton>
         </div>
         <Row label={t("level")}>
-          <Level value={staged.music.scale ?? 1} disabled={staged.music.off} onChange={(v) => edits.setBed({ scale: v })} />
+          <MusicLevel timeline={timeline} scale={staged.music.scale ?? 1} {...(swap ? { swapBase: 0.35 } : {})} disabled={staged.music.off} onChange={(v) => edits.setBed({ scale: v })} />
         </Row>
       </div>
     );
@@ -255,21 +278,40 @@ export function ClipInspector({
           className={cn("w-full resize-none rounded-[3px] border bg-[#151515] px-2 py-1.5 text-[11px] text-[#F2F2F2] outline-none focus:border-[#4BA3FF]", value !== original ? "border-[#F5B83D]" : "border-[#3A3A3A]")}
         />
         {value !== original && <PanelButton onClick={() => edits.setWords(item.id, original, original)}>{tp("undoRemove")}</PanelButton>}
+        {film && subtitlesOff && ref.kind === "subtitle" && <p className="rounded-[3px] bg-[#3A311F] px-2 py-1 text-[10px] leading-snug text-[#F5D58A]">{tf("subtitlesOff")}</p>}
+        {film && (
+          <>
+            <SecondsField label={tf("start")} ms={item.startMs + (staged.text[item.id]?.startDeltaMs ?? 0)} changed={!!staged.text[item.id]?.startDeltaMs} onChange={(ms) => edits.placeWords(item.id, { startMs: ms })} />
+            <SecondsField label={tf("length")} ms={item.durationMs + (staged.text[item.id]?.durationDeltaMs ?? 0)} changed={!!staged.text[item.id]?.durationDeltaMs} onChange={(ms) => edits.placeWords(item.id, { durationMs: ms })} />
+            <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("dragHint")}</p>
+            <SubtitleStyleFields timeline={timeline} edits={edits} />
+          </>
+        )}
       </div>
     );
   } else if (ref.kind === "add" || ref.kind === "musicAdd") {
     const add = ref.kind === "add" ? staged.adds[ref.index] : staged.musicAdds[ref.index];
     if (!add) return null;
-    const at = ref.kind === "add" ? timeOfAnchor(lines, { cueId: staged.adds[ref.index]!.cueId, offsetMs: staged.adds[ref.index]!.offsetMs }) : timeOfAnchor(lines, staged.musicAdds[ref.index]!.from);
+    const at = ref.kind === "add" ? timeOfAnchor(spoken, { cueId: staged.adds[ref.index]!.cueId, offsetMs: staged.adds[ref.index]!.offsetMs }) : timeOfAnchor(spoken, staged.musicAdds[ref.index]!.from);
+    const sound = ref.kind === "add" ? staged.adds[ref.index] : undefined;
     body = (
       <div className="space-y-2.5">
-        {head(t(`kind.${ref.kind}`), add.name, at ?? 0, (at ?? 0) + 1500)}
+        {head(sound?.ambience ? t("kind.ambience") : t(`kind.${ref.kind}`), add.name, at ?? 0, (at ?? 0) + (sound?.durationMs ?? 1500))}
         <div className="flex flex-wrap gap-1.5">
           {listenButton(`${ref.kind}:${ref.index}`, () => listen(`${ref.kind}:${ref.index}`, apiClient.assets.systemSounds.audioUrl(add.systemId), 0, 7000, add.volume))}
           <PanelButton tone="danger" onClick={() => (ref.kind === "add" ? edits.removeAdd(ref.index) : edits.removeMusicAdd(ref.index))}>
             {tp("remove")}
           </PanelButton>
         </div>
+        {film && sound && (
+          <>
+            <Row label={t("level")}>
+              <Level value={sound.volume} max={levelMax} onChange={(v) => edits.setAdd(ref.index, { volume: v })} />
+            </Row>
+            <SecondsField label={tf("start")} ms={at ?? 0} onChange={(ms) => edits.placeAdd(ref.index, { startMs: ms })} />
+            {sound.ambience && <SecondsField label={tf("length")} ms={sound.durationMs ?? 10_000} onChange={(ms) => edits.placeAdd(ref.index, { durationMs: ms })} />}
+          </>
+        )}
       </div>
     );
   } else {
@@ -284,11 +326,11 @@ export function ClipInspector({
       <div className="space-y-2.5">
         {head(t(`kind.${ref.kind}`), baseName(path), clip.startMs, clip.startMs + clip.durationMs)}
         {isPicture ? (
-          <img src={mediaUrl(videoId, path)} alt="" className="max-h-28 w-full rounded-[3px] bg-[#0E0E0E] object-contain" />
+          <img src={mediaUrl(videoId, timeline.media.find((m) => m.id === clip.mediaId)?.poster ?? path)} alt="" className="max-h-28 w-full rounded-[3px] bg-[#0E0E0E] object-contain" />
         ) : (
           <div className="flex gap-1.5">{listenButton(`${ref.kind}:${clip.id}`, () => listen(`${ref.kind}:${clip.id}`, mediaUrl(videoId, path), audio!.sourceStartMs, Math.min(9000, clip.durationMs), audio!.volume))}</div>
         )}
-        <p className="text-[10px] leading-snug text-[#8A8A8A]">{t(`hint.${ref.kind}`)}</p>
+        <p className="text-[10px] leading-snug text-[#8A8A8A]">{film && (ref.kind === "picture" || ref.kind === "voice") ? tf(`hint.${ref.kind}`) : t(`hint.${ref.kind}`)}</p>
       </div>
     );
   }
