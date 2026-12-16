@@ -13,6 +13,7 @@ import {
   SoundGlyph,
 } from "./editor-icons";
 import { EdInput, IconButton } from "./editor-ui";
+import { SOUND_DRAG_TYPE } from "@/components/shared/agent-editor/editor-stage";
 
 const ROWS = 120;
 /** The Sound library's filter pills, in the editor's dark. */
@@ -29,6 +30,7 @@ export default function EditorLibrary({
   sounds,
   musicId,
   onAddSound,
+  onCarry,
   onUseMusic,
   lockTab,
   startCategory = "",
@@ -37,6 +39,8 @@ export default function EditorLibrary({
   /** The music track staged to replace the bed (highlighted). */
   musicId?: string;
   onAddSound: (sound: SystemSound) => void;
+  /** A sound taken up to be dropped on the timeline (true), and let go (false). */
+  onCarry?: (carrying: boolean) => void;
   onUseMusic: (sound: SystemSound) => void;
   /** Show only this tab (the caller knows whether it wants a sound or a music track). */
   lockTab?: "sound" | "music";
@@ -154,8 +158,17 @@ export default function EditorLibrary({
           return (
             <li
               key={s.id}
+              // A sound can be taken by the pointer and dropped on the editor's timeline, where it should play.
+              draggable={tab === "sound"}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(SOUND_DRAG_TYPE, s.id);
+                e.dataTransfer.effectAllowed = "copy";
+                onCarry?.(true);
+              }}
+              onDragEnd={() => onCarry?.(false)}
               className={cn(
                 "group flex items-center gap-2.5 rounded-xl px-1.5 py-1.5 transition-colors hover:bg-white/[0.06]",
+                tab === "sound" && "cursor-grab active:cursor-grabbing",
                 musicId === s.id && "bg-cyan-400/15 hover:bg-cyan-400/20",
               )}
             >

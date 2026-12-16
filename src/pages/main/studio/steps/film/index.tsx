@@ -1,7 +1,7 @@
+import { StepLoading } from "../step-loading";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useTranslations } from "@/i18n";
 import { DownloadIcon } from "@/icons";
@@ -195,7 +195,7 @@ export default function FilmStep({ videoId }: StepComponentProps) {
     video.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
-  if (loading) return <Spinner className="mx-auto my-10 size-6" />;
+  if (loading) return <StepLoading />;
 
   const shown = scenes.filter((s) => s.shots.length > 0);
   const shots = shown.flatMap((s) => s.shots);

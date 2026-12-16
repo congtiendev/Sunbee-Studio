@@ -29,8 +29,15 @@ import { layShots, paletteOf, sceneData, sceneMs } from "./timing.js";
  * round); `assemble.ts` puts the filmed scenes into the film "Dựng" opens.
  */
 
+/**
+ * Fast films (`PAPER_FAST=1`, the user's choice on 16/12/2026: a 1-minute video must not take an hour): each scene is
+ * looked at once and not mended, its program written at medium effort. The test card, which every scene copies, still
+ * gets one mend.
+ */
+const FAST = process.env.PAPER_FAST === "1";
 /** Looking and mending rounds (skill: "repeat at most three rounds"). */
-const ROUNDS = Math.max(1, Number(process.env.PAPER_ROUNDS) || 3);
+const ROUNDS = Math.max(1, Number(process.env.PAPER_ROUNDS) || (FAST ? 1 : 3));
+const CARD_ROUNDS = FAST ? Math.max(2, ROUNDS) : ROUNDS;
 /** Tries to get a program that runs at all. */
 const RUN_TRIES = 3;
 /** Scenes written at once after the first (each waits on the AI most of the time). */
@@ -198,6 +205,7 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
       characters: (r.scene.characters ?? []).map((c) => c.name).join(", "),
       lines: r.lines.map((l) => ({ from: l.fromMs / 1000, to: l.toMs / 1000, text: l.text })),
       voiceSec: r.voiceMs / 1000,
+      ...(isSalesEnding(setup, r.scene) ? { salesEnding: true } : {}),
     }));
     const answer = await runTask(
       paperPlanTask,
@@ -308,11 +316,19 @@ async function look(setup: PlanSetup, index: number, shots: SceneState["shots"],
   });
 }
 
-const briefOf = (scene: ScriptScene) =>
+const isSalesEnding = (setup: PlanSetup, scene: ScriptScene) =>
+  setup.video.videoGenre === "sales" && scene.index === Math.max(...setup.version.scenes.map((s) => s.index));
+
+const briefOf = (scene: ScriptScene, salesEnding = false) =>
   [
     `CẢNH ${scene.index}: nơi ${scene.place || "?"}, lúc ${scene.time || "?"}.`,
     `Chuyện trên hình: ${scene.visualDescription ?? ""}`,
     `Nhân vật: ${(scene.characters ?? []).map((c) => c.name).join(", ") || "—"}`,
+    ...(salesEnding
+      ? [
+          "KẾT VIDEO BÁN HÀNG: shot cuối là cận ảnh sản phẩm thật, to và nét, giữ tới hết phim. Mũi tên chỉ góc giỏ hàng vẽ theo toạ độ MÀN HÌNH (ghim ở một chỗ cố định của khung bằng H.camera unproject mỗi bước, xoay chỉ đúng góc DƯỚI BÊN TRÁI — khung 9:16 khoảng 65° dưới phương ngang), không dùng mũi tên nằm trong thế giới (nhìn thành chỉ sang cạnh trái).",
+        ]
+      : []),
   ].join("\n");
 
 const words = (problems: PaperProblem[]) => problems.map((p) => `Shot ${p.shot}: ${p.problem} → ${p.fix}`);
@@ -339,13 +355,15 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }) =>
     (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}) }, ctx)).code;
 
-  report("Tấm bìa thử: AI viết mã");
-  let code = await write();
+  // A card from a run that stopped half-way is looked at again, not thrown away.
+  const draft = await readFile(code_, "utf8").catch(() => null);
+  if (!draft) report("Tấm bìa thử: AI viết mã");
+  let code = draft ?? (await write());
   let good: { code: string; problems: string[] } | null = null;
   let broken = 0;
-  for (let round = 1; round <= ROUNDS; ) {
+  for (let round = 1; round <= CARD_ROUNDS; ) {
     await writeFile(code_, code);
-    report(`Tấm bìa thử: chụp và soát chất liệu (vòng ${round}/${ROUNDS})`);
+    report(`Tấm bìa thử: chụp và soát chất liệu (vòng ${round}/${CARD_ROUNDS})`);
     const shoot = (query: string) =>
       withScene(setup.videoId, dir, setup.canvas, async ({ page, errors }) => ({ errors, frame: errors.length ? null : (await framesAt(page, [3000]))[0]! }), query);
     const lit = await shoot("&test");
@@ -376,7 +394,7 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
     const must = review.problems.filter((p) => p.severity === "must").slice(0, 3);
     await record(videoId, `tấm bìa thử vòng ${round}: ${must.length ? words(must).join("; ") : "đạt"}${review.explained.length ? ` | cảnh báo đo được giải thích: ${review.explained.join("; ")}` : ""}`);
     good = { code, problems: words(must) };
-    if (must.length === 0 || round === ROUNDS) break;
+    if (must.length === 0 || round === CARD_ROUNDS) break;
     round++;
     broken = 0;
     code = await write({ code, problems: words(must), stills: images });
@@ -410,7 +428,7 @@ async function filmOne(
 
   const ctx = taskContextFor(user.id);
   const products = photosOfScene(await productPhotosInto(user, setup.videoId, dir), index);
-  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(scene), data, card, ...(reference ? { reference } : {}), ...(products.length ? { products } : {}) };
+  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(scene, isSalesEnding(setup, scene)), data, card,...(reference ? { reference } : {}), ...(products.length ? { products } : {}) };
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }, note?: string) =>
     (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}), ...(note ? { note } : {}) }, ctx)).code;
 
@@ -499,6 +517,7 @@ async function filmOne(
       "Mảnh xuyên nhau ở công trình chuyển động ngoài nhân vật đi lại (cardClips): chưa kiểm tự động",
       "Phần âm của bộ kit: bỏ theo yêu cầu (âm do Sunbee)",
       "Người duyệt (process.md mục 8): chờ bạn xem clip",
+      ...(FAST && best.problems.length ? ["Bản nhanh: lỗi soát thấy chưa được tự sửa"] : []),
     ],
   };
   state.builtAt = new Date().toISOString();

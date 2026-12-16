@@ -22,6 +22,7 @@ import ScriptEditor, { type ScriptHighlight } from "./script-editor";
 import SaveStatus from "./save-status";
 import { SCRIPT_SOURCES } from "./sources/registry";
 import { useScriptStep } from "./use-script-step";
+import { StepLoading } from "../step-loading";
 import { ScriptAnalysisStage } from "./script-analysis-view";
 import { ScriptMakingStage } from "./script-making-stage";
 import { useConfirmLeave } from "@/hooks/use-confirm-leave";
@@ -218,6 +219,9 @@ export default function ScriptStep({
       )}
     </button>
   );
+
+  // The saved script is still being read: say so, rather than show an empty workspace.
+  if (!step.historyLoaded) return <StepLoading />;
 
   return (
     // The workspace draws in the app's dark look whatever the app's theme (the `dark` class turns on every `dark:` style inside).

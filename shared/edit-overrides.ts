@@ -14,6 +14,8 @@
  *   voice changed a little), not as absolute times.
  */
 
+import type { OverlayImage, OverlayLook } from "./film-overlays.js";
+
 /** Where a sound plays: this long after a subtitle line starts (negative: before it). */
 export interface SoundAnchor {
   /** `SubtitleCue.id`, e.g. "t4-2". */
@@ -42,7 +44,11 @@ export interface SoundTarget {
 }
 
 export type EditOp =
-  /** `ambience`: a place's background sound of `durationMs`, looped when its file is shorter. */
+  /**
+   * `ambience`: a place's background sound of `durationMs`, looped when its file is shorter. An effect with `durationMs`
+   * plays that long (at most to its file's end); `sourceStartMs`: from that far into the file (a copy of a cut sound,
+   * the second half of a split one); fades as set by hand.
+   */
   | {
       kind: "sfx.add";
       sound: SoundRef;
@@ -50,16 +56,25 @@ export type EditOp =
       volume: number;
       ambience?: boolean;
       durationMs?: number;
+      sourceStartMs?: number;
+      fadeInMs?: number;
+      fadeOutMs?: number;
+      /** On the music track (a piece of a film's music, cut or copied by hand). */
+      music?: boolean;
+      /** Starts its file again when it is longer than the file (music played on a loop). */
+      loop?: boolean;
     }
   | { kind: "sfx.remove"; target: SoundTarget }
-  /** Moved to start at `anchor`; `durationMs`: also made this long. */
+  /** Moved to start at `anchor`; `durationMs`: also made this long; `sourceDeltaMs`: its start cut (or given back) this much into its file. */
   | {
       kind: "sfx.move";
       target: SoundTarget;
       anchor: SoundAnchor;
       durationMs?: number;
+      sourceDeltaMs?: number;
     }
-  | { kind: "sfx.volume"; target: SoundTarget; volume: number }
+  /** Its level, its fades when set (0 = none), and whether it loops (stretched past its file, the file starts again). */
+  | { kind: "sfx.volume"; target: SoundTarget; volume: number; fadeInMs?: number; fadeOutMs?: number; loop?: boolean }
   /** The music bed: off, replaced by another track, and/or its level scaled (1 = as built). */
   | { kind: "music.set"; off?: boolean; volume?: number; sound?: SoundRef }
   /** One stretch of music that plays only where the situation needs it, found by the line it starts at: off, another track, and/or its level scaled. */
@@ -126,7 +141,11 @@ export type EditOp =
    * For a detail made again and again and still wrong (user 24/11/2026: "chi tiết nào sửa nhiều lần không được thì
    * bỏ item đó"): the shot plays on without it, and nothing asks for it to be made again.
    */
-  | { kind: "layer.drop"; sceneIndex: number; assetId: string };
+  | { kind: "layer.drop"; sceneIndex: number; assetId: string }
+  /** A picture laid over the film by hand (no AI): shown `look.startMs` → end, at its place and size, fading in/out. Its clip is `overlay-<op id>`. */
+  | { kind: "overlay.add"; image: OverlayImage; look: OverlayLook }
+  /** An overlay laid before: a new look, or taken away. */
+  | { kind: "overlay.set"; clipId: string; look?: OverlayLook; remove?: boolean };
 
 /** Operations the builder itself applies (before the timeline exists); `applyEdits` leaves them. */
 export const BUILD_TIME_OPS = new Set<string>([
@@ -164,6 +183,11 @@ export type EditOpInput =
       volume: number;
       ambience?: boolean;
       durationMs?: number;
+      sourceStartMs?: number;
+      fadeInMs?: number;
+      fadeOutMs?: number;
+      music?: boolean;
+      loop?: boolean;
     }
   | {
       kind: "music.set";

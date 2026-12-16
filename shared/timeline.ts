@@ -189,6 +189,8 @@ export interface VisualClip {
   flip?: { horizontal?: boolean; vertical?: boolean };
   /** A figure walking into or out of the frame: at the start or the end of its time it is beyond the edge by design. */
   walking?: boolean;
+  /** A picture laid over the film by hand ("Chèn ảnh" in Dựng): its fades, which its opacity keyframes are made from. */
+  overlay?: { name: string; fadeInMs: number; fadeOutMs: number };
   /** A person (a character): it breathes, and must not stand still on one drawing for long. */
   person?: boolean;
   /** A CapCut intro animation played as the clip comes on (instead of keyframed intros). */

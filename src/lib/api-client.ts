@@ -179,6 +179,7 @@ import type {
   PullResponse,
   StoredEditOp,
 } from "@shared/edit-overrides";
+import type { OverlayImage } from "@shared/film-overlays";
 import type {
   CapcutExportRequest,
   CapcutExportResponse,
@@ -661,6 +662,13 @@ export const apiClient = {
       request(`/api/files/${encodeURIComponent(fileId)}/waveform?bars=${bars}`),
   },
   editPlan: {
+    /** A picture to lay over a film (Dựng → "Chèn ảnh"): stored in the user's files, given back with its size. */
+    uploadOverlayImage: (videoId: string, file: File): Promise<OverlayImage> => {
+      const formData = new FormData();
+      formData.set("videoId", videoId);
+      formData.set("file", file);
+      return requestUpload("/api/edit-plan/overlay-image", formData);
+    },
     /** The plan last built for the video (null: never), without building; and how far a build would reach now. */
     savedTimeline: (videoId: string): Promise<SavedEditPlanResponse> =>
       request(

@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { CodeMp4ExportResponse, EditPlanResponse } from "../../../../shared/edit-plan.js";
 import { shownTimeline, type Timeline } from "../../../../shared/timeline.js";
+import { overlayBox } from "../../../../shared/film-overlays.js";
 import { dataDir } from "../../../env.js";
 import { versionedDraftName } from "../../../services/capcut/paths.js";
 import { videosFolder } from "../../../services/capcut/video-sync.js";
@@ -81,6 +82,55 @@ const srtOf = (timeline: Timeline) =>
     .map((cue, i) => `${i + 1}\n${clock(cue.startMs)} --> ${clock(cue.startMs + cue.durationMs)}\n${cue.text.trim()}\n\n`)
     .join("");
 
+/**
+ * Pictures laid over the film by hand, as ffmpeg inputs (from input `first` on) and a filter chain from `[from]` to
+ * `[to]`: each shown from its start to its end, at its box, fading in and out. Null when there are none.
+ */
+function overlayGraph(timeline: Timeline, first: number, from: string, to: string): { inputs: string[]; filter: string } | null {
+  const laid = timeline.visual
+    .filter((c) => c.overlay)
+    .sort((a, b) => a.layer - b.layer)
+    .flatMap((clip) => {
+      const media = timeline.media.find((m) => m.id === clip.mediaId);
+      const box = media?.kind === "image" ? overlayBox(timeline, clip) : null;
+      return media && box ? [{ clip, box, path: media.path }] : [];
+    });
+  if (!laid.length) return null;
+  const s = (ms: number) => (ms / 1000).toFixed(3);
+  const filter = laid
+    .map(({ clip, box }, i) => {
+      const start = clip.startMs;
+      const end = clip.startMs + clip.durationMs;
+      const fadeIn = clip.overlay?.fadeInMs ?? 0;
+      const fadeOut = clip.overlay?.fadeOutMs ?? 0;
+      const fades = [...(fadeIn ? [`fade=t=in:st=${s(start)}:d=${s(fadeIn)}:alpha=1`] : []), ...(fadeOut ? [`fade=t=out:st=${s(end - fadeOut)}:d=${s(fadeOut)}:alpha=1`] : [])];
+      const under = i === 0 ? from : `ov${i - 1}`;
+      const out = i === laid.length - 1 ? to : `ov${i}`;
+      return (
+        `[${first + i}:v]scale=${box.width}:${box.height},format=rgba${fades.map((f) => `,${f}`).join("")}[im${i}];` +
+        `[${under}][im${i}]overlay=x=${box.left}:y=${box.top}:enable='between(t,${s(start)},${s(end)})':eof_action=pass[${out}]`
+      );
+    })
+    .join(";");
+  // Each picture is looped for the whole film (its fades are timed on the film's clock).
+  return { inputs: laid.flatMap((l) => ["-loop", "1", "-t", s(timeline.durationMs), "-i", l.path]), filter };
+}
+
+async function videoCodec(): Promise<{ encoder: "nvenc" | "x264"; args: string[] }> {
+  const encoder = (await nvencWorks()) ? "nvenc" : "x264";
+  return { encoder, args: encoder === "nvenc" ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", "-b:v", "0"] : ["-c:v", "libx264", "-preset", "medium", "-crf", "18"] };
+}
+
+/** The picture with the overlays laid on it and the sound, encoded again (no subtitles drawn). */
+async function withOverlays(picture: string, sound: string, timeline: Timeline, outFile: string, work: string): Promise<"nvenc" | "x264"> {
+  const graph = overlayGraph(timeline, 2, "0:v", "v")!;
+  const { encoder, args } = await videoCodec();
+  const script = join(work, "overlays.txt");
+  await writeFile(script, `${graph.filter.replace(/\[v\]$/, ",format=yuv420p[v]")}`);
+  await ffmpeg(["-i", picture, "-i", sound, ...graph.inputs, "-/filter_complex", script, "-map", "[v]", "-map", "1:a", ...args, "-c:a", "copy", "-t", (timeline.durationMs / 1000).toFixed(3), "-movflags", "+faststart", outFile], work);
+  return encoder;
+}
+
 /** The picture with its words drawn in: the band of subtitles piped over it, encoded again. */
 async function burnIn(picture: string, sound: string, timeline: Timeline, outFile: string): Promise<"nvenc" | "x264"> {
   const { width, height, fps } = timeline.canvas;
@@ -106,13 +156,15 @@ async function burnIn(picture: string, sound: string, timeline: Timeline, outFil
     font,
     cues: timeline.subtitles.map(({ startMs, durationMs, text }) => ({ startMs, durationMs, text })),
   };
-  const encoder = (await nvencWorks()) ? "nvenc" : "x264";
-  const codec = encoder === "nvenc" ? ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "19", "-b:v", "0"] : ["-c:v", "libx264", "-preset", "medium", "-crf", "18"];
+  const { encoder, args: codec } = await videoCodec();
+  // Pictures laid by hand go under the subtitles.
+  const overlays = overlayGraph(timeline, 3, "0:v", "pic");
   const encode = spawn(
     "ffmpeg",
     [
       "-loglevel", "error", "-y", "-i", picture, "-f", "rawvideo", "-pix_fmt", "rgba", "-s", `${width}x${band}`, "-r", String(fps), "-i", "-", "-i", sound,
-      "-filter_complex", `[0:v][1:v]overlay=0:${top}:eof_action=pass,format=yuv420p[v]`,
+      ...(overlays?.inputs ?? []),
+      "-filter_complex", `${overlays ? `${overlays.filter};[pic]` : "[0:v]"}[1:v]overlay=0:${top}:eof_action=pass,format=yuv420p[v]`,
       "-map", "[v]", "-map", "2:a", ...codec, "-c:a", "copy", "-t", (timeline.durationMs / 1000).toFixed(3), "-movflags", "+faststart", outFile,
     ],
     { stdio: ["pipe", "ignore", "pipe"] },
@@ -142,6 +194,7 @@ export async function renderFilm(plan: EditPlanResponse, timeline: Timeline, out
     const tmp = `${outFile}.tmp.mp4`;
     let encoder: "nvenc" | "x264" = "x264";
     if (burn && timeline.subtitles.length > 0 && !plan.codeFilm?.pictureHasWords) encoder = await burnIn(picture, sound, timeline, tmp);
+    else if (overlayGraph(timeline, 2, "0:v", "v")) encoder = await withOverlays(picture, sound, timeline, tmp, work);
     else
       await ffmpeg(["-i", picture, "-i", sound, "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", (timeline.durationMs / 1000).toFixed(3), "-movflags", "+faststart", tmp], work);
     await rename(tmp, outFile);

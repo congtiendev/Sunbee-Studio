@@ -5,10 +5,10 @@ import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
 import type { EditPlanScene } from "@shared/edit-plan";
 import type { Timeline } from "@shared/timeline";
 import { useEffect, useState, type ReactNode } from "react";
-import { cueKey, spokenLines } from "./edit-staging";
+import { addLength, cueKey, spokenLines } from "./edit-staging";
 import { mediaUrl } from "./editor-audio";
-import { musicBase } from "./editor-playback";
-import { refOf } from "./editor-timeline";
+import { addUrl, musicBase } from "./editor-playback";
+import { refOf, soundKindOf } from "./editor-timeline";
 import { SecondsField, SubtitleStyleFields } from "./film-fields";
 import { clock, listenTo, stopListening } from "./listen";
 import type { SoundEdits } from "./use-sound-edits";
@@ -138,12 +138,42 @@ export function ClipInspector({
     </div>
   );
 
+  /** A sound's fades, a copy of it, and CapCut's keys for the rest (split, copy, paste, undo: the timeline's tool column). */
+  const soundTools = (id: string) => {
+    const now = edits.soundNow(id);
+    if (!now) return null;
+    return (
+      <>
+        <SecondsField label={tf("fadeIn")} ms={now.fadeInMs} changed={now.fadeInMs > 0} onChange={(ms) => edits.setFade(id, { fadeInMs: ms })} />
+        <SecondsField label={tf("fadeOut")} ms={now.fadeOutMs} changed={now.fadeOutMs > 0} onChange={(ms) => edits.setFade(id, { fadeOutMs: ms })} />
+        {!now.copy.ambience && (
+          <label className="flex cursor-pointer items-center gap-1.5 text-[10px] text-[#D0D0D0]" title={tf("loopHint")}>
+            <input type="checkbox" className="accent-[#2D8CEB]" checked={now.loop} onChange={(e) => edits.setLoop(id, e.target.checked)} />
+            ⟲ {tf("loop")}
+          </label>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          <PanelButton
+            onClick={() => {
+              const copy = edits.duplicate(id);
+              if (copy) onSelect(copy);
+            }}
+          >
+            ⧉ {tf("tools.duplicate")}
+          </PanelButton>
+        </div>
+        <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("dragHint")}</p>
+        <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("tools.keys")}</p>
+      </>
+    );
+  };
+
   const ref = clipId ? refOf(clipId) : null;
   let body: ReactNode;
   if (!ref) {
     // Nothing picked: what is staged.
     const list: { id: string; label: string }[] = [
-      ...Object.entries(staged.sfx).map(([id, e]) => ({ id: `${id.startsWith("amb-") ? "ambience" : "sfx"}:${id}`, label: `${e.remove ? "✕" : "≈"} ${baseName(media.get(timeline.audio.find((c) => c.id === id)?.mediaId ?? "") ?? id)}` })),
+      ...Object.entries(staged.sfx).map(([id, e]) => ({ id: `${soundKindOf(timeline, id)}:${id}`, label: `${e.remove ? "✕" : "≈"} ${baseName(media.get(timeline.audio.find((c) => c.id === id)?.mediaId ?? "") ?? id)}` })),
       ...staged.adds.flatMap((a, i) => (a.replaces ? [] : [{ id: `add:${i}`, label: `+ ${a.name}` }])),
       ...Object.entries(staged.musicCues).map(([key, e]) => ({ id: `cue:${key}`, label: `♪ ${e.off ? "✕" : "≈"} ${e.name ?? ""}`.trim() })),
       ...staged.musicAdds.map((m, i) => ({ id: `musicAdd:${i}`, label: `♪ + ${m.name}` })),
@@ -169,7 +199,7 @@ export function ClipInspector({
         {film && <SubtitleStyleFields timeline={timeline} edits={edits} />}
       </div>
     );
-  } else if (ref.kind === "sfx" || (film && ref.kind === "ambience")) {
+  } else if (ref.kind === "sfx" || (film && (ref.kind === "ambience" || ref.kind === "musicClip"))) {
     const clip = timeline.audio.find((c) => c.id === ref.id);
     if (!clip) return null;
     const edit = staged.sfx[clip.id];
@@ -178,11 +208,11 @@ export function ClipInspector({
     const name = baseName(media.get(clip.mediaId) ?? clip.id);
     body = (
       <div className="space-y-2.5">
-        {head(t(`kind.${ref.kind}`), swapped ? `${name} → ${swapped.name}` : name, clip.startMs + (edit?.shiftMs ?? 0), clip.startMs + (edit?.shiftMs ?? 0) + (edit?.durationMs ?? clip.durationMs))}
+        {head(t(ref.kind === "musicClip" ? "kind.bed" : `kind.${ref.kind}`), swapped ? `${name} → ${swapped.name}` : name, clip.startMs + (edit?.shiftMs ?? 0), clip.startMs + (edit?.shiftMs ?? 0) + (edit?.durationMs ?? clip.durationMs))}
         <div className="flex flex-wrap gap-1.5">
           {listenButton(`sfx:${clip.id}`, () =>
             swapped
-              ? listen(`sfx:${clip.id}`, apiClient.assets.systemSounds.audioUrl(swapped.systemId), 0, 7000, level)
+              ? listen(`sfx:${clip.id}`, addUrl(videoId, swapped), swapped.sourceStartMs ?? 0, 7000, level)
               : listen(`sfx:${clip.id}`, mediaUrl(videoId, media.get(clip.mediaId) ?? ""), clip.sourceStartMs, Math.min(7000, clip.durationMs + 200), level),
           )}
           {swapped ? (
@@ -205,9 +235,9 @@ export function ClipInspector({
           <>
             <SecondsField label={tf("start")} ms={clip.startMs + (edit?.shiftMs ?? 0)} changed={!!edit?.shiftMs} onChange={(ms) => edits.placeSfx(clip.id, { startMs: ms })} />
             <SecondsField label={tf("length")} ms={edit?.durationMs ?? clip.durationMs} changed={edit?.durationMs !== undefined} onChange={(ms) => edits.placeSfx(clip.id, { durationMs: ms })} />
-            <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("dragHint")}</p>
           </>
         )}
+        {film && !edit?.remove && clipId && soundTools(clipId)}
       </div>
     );
   } else if (ref.kind === "cue") {
@@ -296,9 +326,13 @@ export function ClipInspector({
     const sound = ref.kind === "add" ? staged.adds[ref.index] : undefined;
     body = (
       <div className="space-y-2.5">
-        {head(sound?.ambience ? t("kind.ambience") : t(`kind.${ref.kind}`), add.name, at ?? 0, (at ?? 0) + (sound?.durationMs ?? 1500))}
+        {head(sound?.ambience ? t("kind.ambience") : t(`kind.${ref.kind}`), add.name, at ?? 0, (at ?? 0) + (sound ? addLength(sound) : 1500))}
         <div className="flex flex-wrap gap-1.5">
-          {listenButton(`${ref.kind}:${ref.index}`, () => listen(`${ref.kind}:${ref.index}`, apiClient.assets.systemSounds.audioUrl(add.systemId), 0, 7000, add.volume))}
+          {listenButton(`${ref.kind}:${ref.index}`, () =>
+            sound
+              ? listen(`${ref.kind}:${ref.index}`, addUrl(videoId, sound), sound.sourceStartMs ?? 0, Math.min(7000, addLength(sound) + 200), add.volume)
+              : listen(`${ref.kind}:${ref.index}`, apiClient.assets.systemSounds.audioUrl(add.systemId), 0, 7000, add.volume),
+          )}
           <PanelButton tone="danger" onClick={() => (ref.kind === "add" ? edits.removeAdd(ref.index) : edits.removeMusicAdd(ref.index))}>
             {tp("remove")}
           </PanelButton>
@@ -309,9 +343,49 @@ export function ClipInspector({
               <Level value={sound.volume} max={levelMax} onChange={(v) => edits.setAdd(ref.index, { volume: v })} />
             </Row>
             <SecondsField label={tf("start")} ms={at ?? 0} onChange={(ms) => edits.placeAdd(ref.index, { startMs: ms })} />
-            {sound.ambience && <SecondsField label={tf("length")} ms={sound.durationMs ?? 10_000} onChange={(ms) => edits.placeAdd(ref.index, { durationMs: ms })} />}
+            <SecondsField label={tf("length")} ms={addLength(sound)} onChange={(ms) => edits.placeAdd(ref.index, { durationMs: ms })} />
+            {clipId && soundTools(clipId)}
           </>
         )}
+      </div>
+    );
+  } else if (ref.kind === "overlay") {
+    const now = edits.overlayNow(ref.id);
+    if (!now) return null;
+    const { look } = now;
+    const place = (patch: Partial<typeof look>) => edits.placeOverlay(ref.id, patch);
+    body = (
+      <div className="space-y-2.5">
+        {head(tf("overlay"), now.name, look.startMs, look.startMs + look.durationMs)}
+        <img src={mediaUrl(videoId, now.path)} alt="" className="max-h-28 w-full rounded-[3px] bg-[#0E0E0E] object-contain" />
+        <SecondsField label={tf("appear")} ms={look.startMs} onChange={(ms) => place({ startMs: ms })} />
+        <SecondsField label={tf("disappear")} ms={look.startMs + look.durationMs} onChange={(ms) => place({ durationMs: Math.max(100, ms - look.startMs) })} />
+        <SecondsField label={tf("fadeIn")} ms={look.fadeInMs} changed={look.fadeInMs > 0} onChange={(ms) => place({ fadeInMs: ms })} />
+        <SecondsField label={tf("fadeOut")} ms={look.fadeOutMs} changed={look.fadeOutMs > 0} onChange={(ms) => place({ fadeOutMs: ms })} />
+        <Row label={tf("size")}>
+          <Level value={look.scale} max={2} onChange={(v) => place({ scale: Math.max(0.05, v) })} />
+        </Row>
+        <Row label={tf("posX")}>
+          <Level value={(look.x + 1) / 2} max={1} onChange={(v) => place({ x: v * 2 - 1 })} />
+        </Row>
+        <Row label={tf("posY")}>
+          <Level value={(look.y + 1) / 2} max={1} onChange={(v) => place({ y: v * 2 - 1 })} />
+        </Row>
+        <div className="flex flex-wrap gap-1.5">
+          <PanelButton onClick={() => place({ x: 0, y: 0 })}>⊕ {tf("center")}</PanelButton>
+          <PanelButton
+            onClick={() => {
+              const copy = edits.duplicateOverlay(ref.id);
+              if (copy) onSelect(copy);
+            }}
+          >
+            ⧉ {tf("tools.duplicate")}
+          </PanelButton>
+          <PanelButton tone="danger" onClick={() => edits.removeOverlay(ref.id)}>
+            {tp("remove")}
+          </PanelButton>
+        </div>
+        <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("overlayHint")}</p>
       </div>
     );
   } else {

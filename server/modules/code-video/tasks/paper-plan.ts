@@ -14,7 +14,13 @@ export interface PaperPlanScene {
   /** The narration as it is heard, with when (seconds into the scene's voice). */
   lines: { from: number; to: number; text: string }[];
   voiceSec: number;
+  /** A sales video's last scene: it ends on the product, held, with the cart pointed at (`SALES_ENDING`). */
+  salesEnding?: boolean;
 }
+
+/** The user's rule for how a sales film ends (16/12/2026), added to the last scene's storyboard request. */
+const SALES_ENDING =
+  "KẾT VIDEO BÁN HÀNG (bắt buộc): đây là cảnh CUỐI. Sau shot theo phần hình, thêm MỘT shot riêng 4–5 giây quay CẬN SẢN PHẨM: ảnh sản phẩm thật to (≥ nửa bề ngang khung), nét, nền mờ, giữ yên tới hết phim; một mũi tên giấy bật lên chỉ xuống GÓC DƯỚI BÊN TRÁI màn hình (chỗ nút giỏ hàng), cạnh đó một giỏ hàng giấy nhỏ sáng lên. Shot này có `sounds`: mũi tên bật, giỏ hàng 'ting'.";
 
 export interface PaperPlanInput {
   title: string;
@@ -112,13 +118,14 @@ export const paperPlanTask = defineTask<PaperPlanInput, PaperPlanOutput>({
       ...input.scenes.map(
         (s) =>
           `\n## Cảnh ${s.index} — ${s.place || "?"} (${s.time || "?"}), giọng đọc ${s.voiceSec.toFixed(1)} s\nHình: ${s.visual}\nNhân vật: ${s.characters || "—"}\nLời đọc:\n` +
-          s.lines.map((l) => `  ${l.from.toFixed(1)}–${l.to.toFixed(1)} s: ${l.text}`).join("\n"),
+          s.lines.map((l) => `  ${l.from.toFixed(1)}–${l.to.toFixed(1)} s: ${l.text}`).join("\n") +
+          (s.salesEnding ? `\n${SALES_ENDING}` : ""),
       ),
     ].join("\n");
     const result = await providerFor(ctx, "claude").generateStructured<PaperPlanOutput>({
       maxTokens: FILM_PLAN_OUTPUT_TOKENS,
       model: writingModelFor("claude"),
-      effort: "high",
+      effort: process.env.PAPER_FAST === "1" ? "medium" : "high",
       system: promptOf(ctx, this, "system") + readingOf(PLAN_READING, ctx.aiSource === "api"),
       text,
       ...(input.gallery ? { images: [input.gallery], imageLabels: ["Gallery của skill: thang chất lượng và độ đa dạng (không chép nội dung)"] } : {}),

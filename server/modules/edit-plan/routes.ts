@@ -3,6 +3,10 @@ import { exportToCapcut, ExportRefusedError } from "./capcut-export.js";
 import { exportCodeMp4 } from "./code-export.js";
 import { MP4_RESOLUTIONS } from "../../../shared/edit-plan.js";
 import { Router } from "express";
+import multer from "multer";
+import type { OverlayImage } from "../../../shared/film-overlays.js";
+import { getFileForUser, saveFile } from "../../services/storage/files.js";
+import { probeMedia } from "../../services/capcut/probe.js";
 import type {
   EditPlanResponse,
   EditReviewPictureNote,
@@ -999,11 +1003,48 @@ router.post("/overrides", requireAuth, requireVideoAccess, async (req, res) => {
   try {
     const parsed = await prepareOps(ops);
     assertDataPaths(parsed);
+    // A picture laid over the film is one of the caller's own uploads (never another person's file).
+    const own = join(resolve(dataDir()), "files", req.user!.role === "admin" ? "" : req.user!.id);
+    if (parsed.some((op) => op.kind === "overlay.add" && !isInsideDir(resolve(op.image.path), own))) throw new Error("Chỉ dùng được ảnh bạn đã tải lên.");
     res.json(addEditOps(req.user!.id, videoId, parsed, "sunbee"));
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }
 });
+
+const overlayUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+/** POST /api/edit-plan/overlay-image — a picture to lay over the film (Dựng → "Chèn ảnh"): stored, measured, given back. */
+router.post(
+  "/overlay-image",
+  requireAuth,
+  (req, res, next) => {
+    overlayUpload.single("file")(req, res, (err: unknown) => {
+      if (err) {
+        res.status(400).json({ error: errorMessage(err) });
+        return;
+      }
+      next();
+    });
+  },
+  requireVideoAccess,
+  async (req, res) => {
+    const file = req.file;
+    if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.mimetype)) {
+      res.status(400).json({ error: "Chỉ nhận ảnh PNG, JPG, WEBP hoặc GIF." });
+      return;
+    }
+    const stored = await saveFile(req.user!.id, "asset", file.buffer, file.originalname, file.mimetype);
+    const saved = getFileForUser(req.user!.id, req.user!.role === "admin", stored.id);
+    const size = saved ? await probeMedia(saved.absolutePath).catch(() => null) : null;
+    if (!saved || !size?.width || !size.height) {
+      res.status(400).json({ error: "Không đọc được kích thước ảnh." });
+      return;
+    }
+    const image: OverlayImage = { path: saved.absolutePath, name: file.originalname.replace(/\.[^.]+$/, ""), width: size.width, height: size.height };
+    res.json(image);
+  },
+);
 
 /** DELETE /api/edit-plan/overrides/:id?videoId= — forgets one hand edit. */
 router.delete("/overrides/:id", requireAuth, requireVideoAccess, (req, res) => {

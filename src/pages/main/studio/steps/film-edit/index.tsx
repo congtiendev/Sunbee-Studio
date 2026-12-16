@@ -1,3 +1,4 @@
+import { StepLoading } from "../step-loading";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -80,7 +81,7 @@ export default function FilmEditStep({ videoId, onBusyChange }: StepComponentPro
         </Alert>
       )}
       {!plan ? (
-        !error && <Spinner className="mx-auto my-10 size-6" />
+        !error && <StepLoading />
       ) : (
         <>
           <EditWorkspace

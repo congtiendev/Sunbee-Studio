@@ -3687,7 +3687,8 @@
         "prop": "Prop",
         "person": "Character"
       }
-    }
+    },
+    "stepLoading": "Loading this step…"
   },
   "databaseAdmin": {
     "title": "Database Admin",
@@ -3908,13 +3909,24 @@
       "font": "Font",
       "start": "Start",
       "length": "Length",
-      "dragHint": "On the timeline: drag a clip to move it, drag its right edge to change its length.",
+      "dragHint": "On the timeline: drag a clip to move it, drag either edge to cut or stretch it. The magnet snaps edges to the playhead and other clips (N).",
       "hint": {
         "picture": "The film's picture is already drawn; it isn't edited here.",
         "voice": "The film's narration stays as it is in this step."
       },
       "ambience": "Ambience",
       "addAmbience": "Add ambience",
+      "addImage": "Insert picture",
+      "overlay": "Picture over the film",
+      "appear": "Appears at",
+      "disappear": "Disappears at",
+      "size": "Size",
+      "posX": "Across",
+      "posY": "Down",
+      "center": "Centre",
+      "overlayHint": "Drag it on the timeline to change when it shows, its edges to change how long. On the monitor: drag the box to move it, its corner to resize it. Delete removes it, Ctrl+D copies it.",
+      "overlayDrag": "Drag to move, corner to resize",
+      "dropImage": "Drop pictures here: laid over the film at the playhead",
       "ambienceNone": "This scene has no ambience yet.",
       "ambienceHint": "The sound of a place, looped softly under the scene you are on; set its level and length in the right panel.",
       "exportHint": "Keeps the picture and mixes the sound again from your edits",
@@ -3934,6 +3946,25 @@
         "timing": "Subtitle timing: {line}",
         "style": "Subtitle font and size",
         "music": "Music changed"
+      },
+      "fadeIn": "Fade in",
+      "fadeOut": "Fade out",
+      "loop": "Loop",
+      "loopHint": "Plays the file again from the start when the clip is longer than it: stretch the clip as long as you like.",
+      "tools": {
+        "image": "Insert picture over the film",
+        "split": "Split at the playhead (Ctrl+B)",
+        "duplicate": "Duplicate (Ctrl+D)",
+        "copy": "Copy (Ctrl+C)",
+        "paste": "Paste at the playhead (Ctrl+V)",
+        "delete": "Delete (Del)",
+        "undo": "Undo (Ctrl+Z)",
+        "redo": "Redo (Ctrl+Y)",
+        "snapOn": "Snapping on: edges stick to the playhead and other clips (N)",
+        "snapOff": "Snapping off (N)",
+        "keys": "Ctrl+B split · Ctrl+D duplicate · Ctrl+C / Ctrl+V copy, paste · Del delete · Ctrl+Z / Ctrl+Y undo, redo · Ctrl+S save",
+        "divider": "Drag up to make the timeline taller, down to shrink it; double-click to reset",
+        "zoom": "Zoom the timeline (Ctrl + wheel)"
       }
     },
     "wsImport": "Import",

@@ -1,7 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
 import type { AudioClip, MusicCue, Timeline } from "@shared/timeline";
-import { cueKey, spokenLines, type Staged } from "./edit-staging";
+import { ADD_EFFECT_MAX_MS, cueKey, spokenLines, type Staged, type StagedAdd } from "./edit-staging";
 import { audioContext, loadUrlBuffer, mediaUrl } from "./editor-audio";
 
 /** One sound the player schedules: a file (or a stretch of it) at a time on the video, at a level. */
@@ -57,12 +57,22 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
     let gain = clip.volume;
     let startMs = clip.startMs;
     let durationMs = clip.durationMs;
-    if (clip.role === "sfx") {
-      const edit = staged.sfx[clip.id];
+    let sourceStartMs = clip.sourceStartMs;
+    let fadeInMs = clip.fadeInMs;
+    let fadeOutMs = clip.fadeOutMs;
+    let loop = !!clip.loop;
+    // A sound's own edits (an effect's; a film's music clip cut or moved by hand too).
+    const own = staged.sfx[clip.id];
+    if (clip.role === "sfx" || (clip.role === "music" && own)) {
+      const edit = own;
       if (edit?.remove) continue;
       gain = edit?.volume ?? gain;
       startMs += edit?.shiftMs ?? 0;
       durationMs = edit?.durationMs ?? durationMs;
+      sourceStartMs = Math.max(0, sourceStartMs + (edit?.sourceDeltaMs ?? 0));
+      fadeInMs = edit?.fadeInMs ?? fadeInMs;
+      fadeOutMs = edit?.fadeOutMs ?? fadeOutMs;
+      loop = edit?.loop ?? loop;
     } else if (clip.role === "music" && !isAmbience(clip)) {
       if (stretches.length) {
         const cue = cueAt(stretches, clip.startMs);
@@ -78,11 +88,11 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
       url: mediaUrl(videoId, path),
       startMs,
       durationMs,
-      sourceStartMs: clip.sourceStartMs,
-      ...(clip.loop ? { loop: true } : {}),
+      sourceStartMs,
+      ...(loop ? { loop: true } : {}),
       gain,
-      ...(clip.fadeInMs ? { fadeInMs: clip.fadeInMs } : {}),
-      ...(clip.fadeOutMs ? { fadeOutMs: clip.fadeOutMs } : {}),
+      ...(fadeInMs ? { fadeInMs } : {}),
+      ...(fadeOutMs ? { fadeOutMs } : {}),
       ...(clip.speed ? { speed: clip.speed } : {}),
       ...(clip.volumeKeyframes?.length ? { keyframes: clip.volumeKeyframes } : {}),
     });
@@ -105,10 +115,17 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
   for (const add of staged.adds) {
     const at = timeOfAnchor(lines, { cueId: add.cueId, offsetMs: add.offsetMs });
     if (at === null) continue;
-    if (add.ambience) out.push({ url: library(add.systemId), startMs: at, durationMs: add.durationMs ?? 10_000, sourceStartMs: 0, gain: add.volume, loop: true, fadeInMs: 400, fadeOutMs: 400 });
-    else out.push({ url: library(add.systemId), startMs: at, durationMs: Infinity, sourceStartMs: 0, gain: add.volume });
+    const url = addUrl(videoId, add);
+    const fades = { ...(add.fadeInMs ? { fadeInMs: add.fadeInMs } : {}), ...(add.fadeOutMs ? { fadeOutMs: add.fadeOutMs } : {}) };
+    if (add.ambience) out.push({ url, startMs: at, durationMs: add.durationMs ?? 10_000, sourceStartMs: add.sourceStartMs ?? 0, gain: add.volume, loop: true, fadeInMs: add.fadeInMs ?? 400, fadeOutMs: add.fadeOutMs ?? 400 });
+    else out.push({ url, startMs: at, durationMs: add.durationMs ?? ADD_EFFECT_MAX_MS, sourceStartMs: add.sourceStartMs ?? 0, gain: add.volume, ...(add.loop ? { loop: true } : {}), ...fades });
   }
   return out;
+}
+
+/** Where an added sound is played from: the library, or the file of the timeline sound it copies. */
+export function addUrl(videoId: string, add: StagedAdd): string {
+  return add.file ? mediaUrl(videoId, add.file.path) : apiClient.assets.systemSounds.audioUrl(add.systemId);
 }
 
 /**
