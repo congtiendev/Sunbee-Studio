@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { EditorStage, type ClipDrag, type EditorEditMode, type EditorMedia } from "@/components/shared/agent-editor/editor-stage";
 import { useEditorLabels } from "@/components/shared/agent-editor/labels";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -227,7 +228,10 @@ export function EditWorkspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [resolution, setResolution] = useState<Mp4Resolution>(loadMp4Resolution);
   const [autoReview, setAutoReview] = useState(loadMp4AutoReview);
-  const [engine, setEngine] = useState<Mp4Engine>(loadMp4Engine);
+  const [savedEngine, setEngine] = useState<Mp4Engine>(loadMp4Engine);
+  const capcut = useCapcutSupport() === true;
+  // Without CapCut only Sunbee's own renderer draws, whatever was picked before.
+  const engine: Mp4Engine = capcut ? savedEngine : "code";
   const chooseEngine = (e: Mp4Engine) => {
     setEngine(e);
     saveMp4Engine(e);
@@ -395,8 +399,8 @@ export function EditWorkspace({
         )}
         {exportFile && (
           <SourceTag
-            label={showExport ? t("sourceCapcut", { version: exportFile.version }) : t("sourceBuild")}
-            title={`${!exportCovers ? t("sourceOutside") : useExport ? t("sourceToBuild") : t("sourceToCapcut")}${exportStale ? ` ${t("sourceStale")}` : ""}`}
+            label={showExport ? t(capcut ? "sourceCapcut" : "sourceExport", { version: exportFile.version }) : t("sourceBuild")}
+            title={`${!exportCovers ? t("sourceOutside") : useExport ? t("sourceToBuild") : t(capcut ? "sourceToCapcut" : "sourceToExport")}${exportStale ? ` ${t("sourceStale")}` : ""}`}
             stale={exportStale}
             disabled={!exportCovers}
             onClick={() => setUseExport((v) => !v)}
@@ -502,17 +506,20 @@ export function EditWorkspace({
           />
         ) : (
           <>
-            <PanelButton disabled={busy || exporting || !canExport || edits.count > 0} title={edits.count > 0 ? tp("saveFirst") : t("exportCapcutHint")} onClick={() => onExport?.()}>
-              {exporting ? tp("exporting") : tp("export")}
-            </PanelButton>
+            {capcut && (
+              <PanelButton disabled={busy || exporting || !canExport || edits.count > 0} title={edits.count > 0 ? tp("saveFirst") : t("exportCapcutHint")} onClick={() => onExport?.()}>
+                {exporting ? tp("exporting") : tp("export")}
+              </PanelButton>
+            )}
             <Mp4ExportButton
               value={resolution}
               onChange={chooseResolution}
               onExport={(e) => onExportMp4?.(resolution, e)}
               engine={engine}
               onEngine={chooseEngine}
+              engines={capcut ? ["capcut", "code"] : ["code"]}
               disabled={busy || exporting || !canExport || edits.count > 0}
-              title={edits.count > 0 ? tp("saveFirst") : t(engine === "code" ? "exportMp4CodeHint" : "exportMp4Hint")}
+              title={edits.count > 0 ? tp("saveFirst") : t(!capcut ? "exportMp4CodeOnlyHint" : engine === "code" ? "exportMp4CodeHint" : "exportMp4Hint")}
               autoReview={autoReview}
               onAutoReview={chooseAutoReview}
               words={{

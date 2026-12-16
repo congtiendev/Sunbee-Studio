@@ -1,3 +1,4 @@
+import { CAPCUT_SUPPORTED } from "../../services/capcut/support.js";
 import type { EditPlanDiagnostic, EditPlanResponse } from "../../../shared/edit-plan.js";
 
 /** The QA report's file name inside an exported project folder. */
@@ -37,7 +38,7 @@ export function qaReportMarkdown(plan: EditPlanResponse, project: { folderName: 
     "",
     `Còn mở: **${count("error")} lỗi**, ${count("warning")} cảnh báo, ${count("info")} ghi chú. Bộ dựng tự sửa: ${fixed.length}.`,
     "",
-    "Bản này là bản xem thử: đã kiểm tra tự động trên timeline, chưa ai duyệt bản CapCut xuất thật.",
+    `Bản này là bản xem thử: đã kiểm tra tự động trên timeline, chưa ai duyệt ${CAPCUT_SUPPORTED ? "bản CapCut" : "bản MP4"} xuất thật.`,
     "",
   ];
   const byOwner = new Map<string, EditPlanDiagnostic[]>();

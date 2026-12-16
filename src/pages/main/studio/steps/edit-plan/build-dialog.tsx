@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { MP4_RESOLUTIONS, type Mp4Resolution } from "@shared/edit-plan";
 import { loadMp4AutoReview, loadMp4Resolution, saveMp4AutoReview, saveMp4Resolution } from "./mp4-resolution";
 import { Button } from "@/components/ui/button";
@@ -103,7 +104,9 @@ export default function BuildDialog({
   const [fromDraft, setFromDraft] = useState(String(first));
   const [toDraft, setToDraft] = useState(String(last));
   const [fresh, setFresh] = useState(false);
-  const [capcut, setCapcut] = useState(true);
+  const capcutSupported = useCapcutSupport() === true;
+  const [capcutOn, setCapcut] = useState(true);
+  const capcut = capcutSupported && capcutOn;
   const [restart, setRestart] = useState(true);
   const [mp4, setMp4] = useState(false);
   const [resolution, setResolution] = useState<Mp4Resolution>(loadMp4Resolution);
@@ -490,103 +493,107 @@ export default function BuildDialog({
               )}
             </div>
 
-            <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800">
-              <Switch
-                size="sm"
-                checked={capcut}
-                onCheckedChange={setCapcut}
-                aria-label={t("capcut")}
-              />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                  {t("capcut")}
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  {t("capcutHint")}
-                </span>
-              </span>
-            </label>
-
-            <label
-              className={cn(
-                "flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800",
-                !capcut && "opacity-50",
-              )}
-            >
-              <Switch
-                size="sm"
-                checked={capcut && restart}
-                disabled={!capcut}
-                onCheckedChange={setRestart}
-                aria-label={t("restart")}
-              />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                  {t("restart")}
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  {t("restartHint")}
-                </span>
-              </span>
-            </label>
-
-            <label
-              className={cn(
-                "flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800",
-                !capcut && "opacity-50",
-              )}
-            >
-              <Switch
-                size="sm"
-                checked={capcut && mp4}
-                disabled={!capcut}
-                onCheckedChange={setMp4}
-                aria-label={t("mp4")}
-              />
-              <span className="space-y-0.5">
-                <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
-                  {t("mp4")}
-                </span>
-                <span className="block text-xs text-gray-500 dark:text-gray-400">
-                  {t("mp4Hint")}
-                </span>
-                <span className="mt-2 flex items-center gap-2" onClick={(e) => e.preventDefault()}>
-                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4Resolution")}</span>
-                  <Select
-                    value={resolution}
-                    disabled={!capcut || !mp4}
-                    onValueChange={(v) => {
-                      setResolution(v as Mp4Resolution);
-                      saveMp4Resolution(v as Mp4Resolution);
-                    }}
-                  >
-                    <SelectTrigger className="h-8 w-28" aria-label={t("mp4Resolution")}>
-                      <SelectValue>{() => resolution}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {MP4_RESOLUTIONS.map((r) => (
-                        <SelectItem key={r} value={r}>
-                          {r}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </span>
-                <span className="mt-2 flex items-center gap-2" title={t("mp4AutoReviewHint")} onClick={(e) => e.preventDefault()}>
+            {capcutSupported && (
+              <>
+                <label className="flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800">
                   <Switch
                     size="sm"
-                    checked={capcut && mp4 && autoReview}
-                    disabled={!capcut || !mp4}
-                    onCheckedChange={(on) => {
-                      setAutoReview(on);
-                      saveMp4AutoReview(on);
-                    }}
-                    aria-label={t("mp4AutoReview")}
+                    checked={capcut}
+                    onCheckedChange={setCapcut}
+                    aria-label={t("capcut")}
                   />
-                  <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4AutoReview")}</span>
-                </span>
-              </span>
-            </label>
+                  <span className="space-y-0.5">
+                    <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                      {t("capcut")}
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {t("capcutHint")}
+                    </span>
+                  </span>
+                </label>
+
+                <label
+                  className={cn(
+                    "flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800",
+                    !capcut && "opacity-50",
+                  )}
+                >
+                  <Switch
+                    size="sm"
+                    checked={capcut && restart}
+                    disabled={!capcut}
+                    onCheckedChange={setRestart}
+                    aria-label={t("restart")}
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                      {t("restart")}
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {t("restartHint")}
+                    </span>
+                  </span>
+                </label>
+
+                <label
+                  className={cn(
+                    "flex items-start gap-3 rounded-2xl border border-gray-200 p-3 dark:border-gray-800",
+                    !capcut && "opacity-50",
+                  )}
+                >
+                  <Switch
+                    size="sm"
+                    checked={capcut && mp4}
+                    disabled={!capcut}
+                    onCheckedChange={setMp4}
+                    aria-label={t("mp4")}
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-sm font-semibold text-gray-800 dark:text-white/90">
+                      {t("mp4")}
+                    </span>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      {t("mp4Hint")}
+                    </span>
+                    <span className="mt-2 flex items-center gap-2" onClick={(e) => e.preventDefault()}>
+                      <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4Resolution")}</span>
+                      <Select
+                        value={resolution}
+                        disabled={!capcut || !mp4}
+                        onValueChange={(v) => {
+                          setResolution(v as Mp4Resolution);
+                          saveMp4Resolution(v as Mp4Resolution);
+                        }}
+                      >
+                        <SelectTrigger className="h-8 w-28" aria-label={t("mp4Resolution")}>
+                          <SelectValue>{() => resolution}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {MP4_RESOLUTIONS.map((r) => (
+                            <SelectItem key={r} value={r}>
+                              {r}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </span>
+                    <span className="mt-2 flex items-center gap-2" title={t("mp4AutoReviewHint")} onClick={(e) => e.preventDefault()}>
+                      <Switch
+                        size="sm"
+                        checked={capcut && mp4 && autoReview}
+                        disabled={!capcut || !mp4}
+                        onCheckedChange={(on) => {
+                          setAutoReview(on);
+                          saveMp4AutoReview(on);
+                        }}
+                        aria-label={t("mp4AutoReview")}
+                      />
+                      <span className="text-xs font-medium text-gray-700 dark:text-gray-300">{t("mp4AutoReview")}</span>
+                    </span>
+                  </span>
+                </label>
+              </>
+            )}
           </div>
 
           <div className="min-w-0">

@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import {
   Dialog,
   DialogContent,
@@ -63,6 +64,7 @@ export default function ExportReviewDialog({
   onDone: (box: EditReviewIssuesResponse) => void;
 }) {
   const t = useTranslations("videoStudio.editPlan.exportReview");
+  const capcut = useCapcutSupport() === true;
   const locale = useLocale();
   const [exports, setExports] = useState<EditReviewExport[] | null>(null);
   const [planBuiltAt, setPlanBuiltAt] = useState<string | undefined>();
@@ -290,9 +292,9 @@ export default function ExportReviewDialog({
             </DialogTitle>
             <DialogDescription
               className="line-clamp-1 text-xs text-[#8A8A8A]"
-              title={t("description")}
+              title={t(capcut ? "description" : "descriptionCodeOnly")}
             >
-              {t("description")}
+              {t(capcut ? "description" : "descriptionCodeOnly")}
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -320,7 +322,7 @@ export default function ExportReviewDialog({
               )}
               {exports?.length === 0 && (
                 <p className="rounded-md border border-dashed border-[#2E2E2E] px-3 py-8 text-center text-xs text-[#8A8A8A]">
-                  {t("empty")}
+                  {t(capcut ? "empty" : "emptyCodeOnly")}
                 </p>
               )}
               {exports && exports.length > 0 && (
@@ -765,7 +767,7 @@ export default function ExportReviewDialog({
               </div>
             ) : (
               <p className="m-auto px-6 text-center text-sm text-[#8A8A8A]">
-                {exports?.length === 0 ? t("empty") : t("ws.pickOne")}
+                {exports?.length === 0 ? t(capcut ? "empty" : "emptyCodeOnly") : t("ws.pickOne")}
               </p>
             )}
             <LiveCursors

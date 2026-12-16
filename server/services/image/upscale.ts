@@ -23,7 +23,7 @@ const UPSCALE_VERSION = 1;
 
 /** The program, or null when it isn't set up (then nothing is upscaled). */
 function program(): string | null {
-  const path = process.env.SUNBEE_ESRGAN ?? join(dataDir(), "tools", "realesrgan", "realesrgan-ncnn-vulkan.exe");
+  const path = process.env.SUNBEE_ESRGAN ?? join(dataDir(), "tools", "realesrgan", process.platform === "win32" ? "realesrgan-ncnn-vulkan.exe" : "realesrgan-ncnn-vulkan");
   return existsSync(path) ? path : null;
 }
 

@@ -13,6 +13,7 @@ import { dataDir } from "../../env.js";
 import { getVideo } from "../../services/db/videos-repo.js";
 import { versionedDraftName } from "../../services/capcut/paths.js";
 import { videosFolder } from "../../services/capcut/video-sync.js";
+import { CAPCUT_SUPPORTED } from "../../services/capcut/support.js";
 import { planInputsKey } from "./build-inputs.js";
 import { ExportRefusedError } from "./capcut-export.js";
 import { exportCodeFilm } from "./code-film/export.js";
@@ -126,10 +127,10 @@ async function exportNow(caller: Caller, videoId: string, request: Omit<CodeMp4E
   measureRenderDriftLater(videoId, { ...plan, timeline }, result.file);
 
   const leftOut = capcutOnlyFeatures(timeline);
-  const hand = await capcutHandEdits(videoId);
+  const hand = CAPCUT_SUPPORTED ? await capcutHandEdits(videoId) : null;
   const notes = [
     note,
-    leftOut.length ? `Bản dựng bằng code chưa có: ${leftOut.join(", ")} — xuất bằng CapCut để có đủ.` : "",
+    leftOut.length ? `Bản dựng bằng code chưa có: ${leftOut.join(", ")}${CAPCUT_SUPPORTED ? " — xuất bằng CapCut để có đủ" : ""}.` : "",
     hand
       ? hand.unsupported > 0
         ? `CapCut (${hand.folderName}) còn ${hand.pending} chỉnh tay chưa kéo về, ${hand.unsupported} trong đó Sunbee không đọc được: bản này không có chúng — với video này hãy xuất bằng CapCut.`

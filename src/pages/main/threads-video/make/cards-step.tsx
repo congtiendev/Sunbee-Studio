@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import {
@@ -149,6 +150,7 @@ export function CardsStep({
   const [buildError, setBuildError] = useState<string | null>(null);
   /** "Xuất sang CapCut" made a project: where it went. */
   const [capcutNote, setCapcutNote] = useState<string | null>(null);
+  const capcut = useCapcutSupport() === true;
   const [capture, setCapture] = useState<ThreadsCaptureStatus | null>(null);
   /** The run is over and its finale is playing. */
   const [ended, setEnded] = useState(false);
@@ -1041,13 +1043,15 @@ export function CardsStep({
               <BarButton onClick={() => setCaptionOpen(true)}>
                 ✍️ {t("caption")}
               </BarButton>
-              <CapcutButton
-                videoId={video.id}
-                // Like the build, it reads with the video's voice.
-                disabled={!video.settings.voiceProfileId}
-                onNotice={setCapcutNote}
-                onError={setBuildError}
-              />
+              {capcut && (
+                <CapcutButton
+                  videoId={video.id}
+                  // Like the build, it reads with the video's voice.
+                  disabled={!video.settings.voiceProfileId}
+                  onNotice={setCapcutNote}
+                  onError={setBuildError}
+                />
+              )}
             </div>
           </div>
           {capcutNote && (

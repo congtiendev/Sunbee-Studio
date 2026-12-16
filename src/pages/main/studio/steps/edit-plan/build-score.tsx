@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { useEffect, useState } from "react";
 import { useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
@@ -12,6 +13,7 @@ type Score = Awaited<ReturnType<typeof apiClient.editPlan.scores>>["scores"][num
  */
 export function BuildScoreLine({ videoId, builtAt }: { videoId: string; builtAt?: string }) {
   const t = useTranslations("videoStudio.editPlan.score");
+  const capcut = useCapcutSupport() === true;
   const [scores, setScores] = useState<Score[] | null>(null);
   useEffect(() => {
     let active = true;
@@ -53,7 +55,7 @@ export function BuildScoreLine({ videoId, builtAt }: { videoId: string; builtAt?
           className={cn(now.renderDrift.matching < now.renderDrift.total && "text-amber-600 dark:text-amber-400")}
           title={now.renderDrift.worst.join(", ")}
         >
-          {t("render", { matching: now.renderDrift.matching, total: now.renderDrift.total })}
+          {t(capcut ? "render" : "renderCodeOnly", { matching: now.renderDrift.matching, total: now.renderDrift.total })}
           {now.renderDrift.worst.length > 0 && ` — ${t("renderWorst", { shots: now.renderDrift.worst.slice(0, 3).join(", ") })}`}
         </span>
       )}

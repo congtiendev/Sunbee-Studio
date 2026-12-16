@@ -119,7 +119,9 @@ async function burnIn(picture: string, sound: string, timeline: Timeline, outFil
   );
   const draw = spawn(python(), ["-I", SUBTITLES()], { stdio: ["pipe", encode.stdin, "pipe"] });
   // The drawer holds the encoder's input now; this process's own end must close or ffmpeg never sees the last frame.
-  encode.stdin.end();
+  // On Linux the pipe is a socket: end() would shut it for the rasteriser too; destroy() only drops this end.
+  if (process.platform === "win32") encode.stdin.end();
+  else encode.stdin.destroy();
   draw.stdin.on("error", () => undefined);
   draw.stdin.end(JSON.stringify(job));
   const [enc, words] = await Promise.all([finished(encode), finished(draw)]);

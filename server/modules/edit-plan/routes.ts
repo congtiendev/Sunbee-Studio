@@ -74,6 +74,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dataDir, isInsideDir } from "../../env.js";
 import { capcutChoices } from "../../services/capcut/lookup.js";
+import { requireCapcut } from "../../services/capcut/support.js";
 import { countAssetsBySourcePack } from "../assets/repo.js";
 import { isSpriteSheetText } from "../../../shared/prompt-lock.js";
 import type { BuildPreviewResponse, CodeMp4ExportRequest, CodeMp4ExportResponse, SpritePreviewResponse, SpriteRef } from "../../../shared/edit-plan.js";
@@ -804,7 +805,7 @@ router.get("/timeline", requireAuth, requireVideoAccess, async (req, res) => {
 });
 
 /** POST /api/edit-plan/capcut — writes the timeline as a new project in CapCut's draft folder. */
-router.post("/capcut", requireAuth, requireVideoAccess, async (req, res) => {
+router.post("/capcut", requireCapcut, requireAuth, requireVideoAccess, async (req, res) => {
   const { videoId, ...request } = req.body as CapcutExportRequest;
   if (!videoId) {
     res.status(400).json({ error: "Thiếu video." });
@@ -906,6 +907,7 @@ router.get("/media", requireAuth, requireVideoAccess, (req, res) => {
 /** GET /api/edit-plan/capcut/drafts?videoId= — the CapCut projects Sunbee wrote for this video. */
 router.get(
   "/capcut/drafts",
+  requireCapcut,
   requireAuth,
   requireVideoAccess,
   async (req, res) => {
@@ -925,6 +927,7 @@ router.get(
 /** POST /api/edit-plan/capcut/pull — what a person changed in one of those projects (nothing is saved yet). */
 router.post(
   "/capcut/pull",
+  requireCapcut,
   requireAuth,
   requireVideoAccess,
   async (req, res) => {
@@ -947,6 +950,7 @@ router.post(
 /** POST /api/edit-plan/capcut/apply — saves the picked changes of a pull as the video's hand edits. */
 router.post(
   "/capcut/apply",
+  requireCapcut,
   requireAuth,
   requireVideoAccess,
   async (req, res) => {

@@ -1,3 +1,4 @@
+import { CAPCUT_SUPPORTED } from "../../services/capcut/support.js";
 import type { EditPlanDiagnostic, EditPlanResponse, EditPlanScene, EditPlanWarning } from "../../../shared/edit-plan.js";
 import type { EditRecipe } from "../../../shared/edit-recipe.js";
 import {
@@ -811,7 +812,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       {
         ruleId: "QA_EXPORT_UNVERIFIED",
         severity: "info",
-        message: "Chưa ai xem bản CapCut xuất thật: bố cục chữ, phông và hiệu ứng có thể khác bản xem trước.",
+        message: `Chưa ai xem ${CAPCUT_SUPPORTED ? "bản CapCut" : "bản MP4"} xuất thật: bố cục chữ, phông và hiệu ứng có thể khác bản xem trước.`,
         owner: "builder",
         autoFixed: false,
       },

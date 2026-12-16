@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { staticDir } from "./env.js";
 import { busyCount, countOpenRequests } from "./services/busy.js";
+import { CAPCUT_SUPPORTED } from "./services/capcut/support.js";
 import { errorLogger, requestLogger } from "./middleware/request-logger.js";
 import { adminRouter } from "./routes/auth.js";
 import authRouter from "./routes/auth.js";
@@ -36,7 +37,7 @@ export function createApp() {
 
   // `release` and `busy` are for `npm run prod` (switch releases when idle) and the desktop window (reload after).
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, release: process.env.SUNBEE_RELEASE ?? null, busy: busyCount() });
+    res.json({ ok: true, release: process.env.SUNBEE_RELEASE ?? null, busy: busyCount(), capcut: CAPCUT_SUPPORTED });
   });
 
   app.use("/api/auth", authRouter);

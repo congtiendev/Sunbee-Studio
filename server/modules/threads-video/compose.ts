@@ -20,14 +20,14 @@ import { type BuildPlan, type PlanStage } from "./build-plan.js";
 
 const LUFS = -13;
 
-/** A bold sans with Vietnamese: Segoe UI Bold on Windows. */
+/** A bold sans with Vietnamese: Segoe UI Bold on Windows, DejaVu on Linux. */
 export function closingFont(): string | null {
   const segoe = join(
     process.env.WINDIR ?? "C:\\Windows",
     "Fonts",
     "segoeuib.ttf",
   );
-  return existsSync(segoe) ? segoe : null;
+  return [segoe, "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"].find((font) => existsSync(font)) ?? null;
 }
 
 /**

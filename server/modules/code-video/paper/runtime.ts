@@ -92,7 +92,8 @@ export async function withScene<T>(videoId: string, dir: string, size: { width: 
         executablePath,
         headless: true,
         viewport: size,
-        args: ["--use-angle=d3d11", "--enable-gpu", "--ignore-gpu-blocklist"],
+        // Direct3D is Windows' own: asking for it elsewhere leaves Chrome without WebGL2.
+        args: [...(process.platform === "win32" ? ["--use-angle=d3d11"] : []), "--enable-gpu", "--ignore-gpu-blocklist"],
       });
       await context.route("**/*", (route) => {
         const url = route.request().url();

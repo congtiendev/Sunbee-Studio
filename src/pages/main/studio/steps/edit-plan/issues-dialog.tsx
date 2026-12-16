@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -90,6 +91,7 @@ export default function IssuesDialog({
   onRebuild?: () => void;
 }) {
   const t = useTranslations("videoStudio.editPlan.issues");
+  const capcut = useCapcutSupport() === true;
   const [showDone, setShowDone] = useState(false);
   const showDoneRef = useRef(showDone);
   useEffect(() => {
@@ -1249,7 +1251,7 @@ export default function IssuesDialog({
                         </ul>
                         {exportReport.rebuild && (
                           <p className="text-[11px] text-[#8A8A8A]">
-                            {t("exportFix.rebuildHint")}
+                            {t(capcut ? "exportFix.rebuildHint" : "exportFix.rebuildHintCodeOnly")}
                           </p>
                         )}
                       </div>

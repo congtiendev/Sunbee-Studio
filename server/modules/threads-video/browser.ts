@@ -11,6 +11,7 @@ import type {
   ThreadsAccount,
   ThreadsConnection,
 } from "../../../shared/threads-video.js";
+import { onPath } from "../../services/on-path.js";
 import { dataDir } from "../../env.js";
 import { readAccount } from "./account.js";
 
@@ -66,16 +67,13 @@ function candidates(): BrowserExe[] {
       },
     ];
   }
-  return [
+  return onPath(
     "google-chrome",
     "google-chrome-stable",
     "chromium",
     "chromium-browser",
     "microsoft-edge",
-  ].map((bin) => ({
-    path: `/usr/bin/${bin}`,
-    name: bin.includes("edge") ? "Edge" : "Chrome",
-  }));
+  ).map((path) => ({ path, name: path.includes("edge") ? "Edge" : "Chrome" }));
 }
 
 export function findBrowser(): BrowserExe | null {

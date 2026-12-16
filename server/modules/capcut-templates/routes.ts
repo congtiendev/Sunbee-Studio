@@ -3,6 +3,7 @@ import type {
   CapcutTemplateAddRequest,
   CapcutTemplateBuildRequest,
 } from "../../../shared/capcut-templates.js";
+import { requireCapcut } from "../../services/capcut/support.js";
 import { cleanCoverImage } from "../../../shared/capcut-templates.js";
 import { requireAuth } from "../../middleware/require-auth.js";
 import {
@@ -71,6 +72,12 @@ import {
 } from "./service.js";
 
 const router = Router();
+// Off without CapCut, except the two the rest of the app borrows: Instagram pictures (media library) and the fonts a
+// code video draws its words with.
+router.use((req, res, next) => {
+  if (/^\/(instagram|fonts)\//.test(req.path)) next();
+  else void requireCapcut(req, res, next);
+});
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

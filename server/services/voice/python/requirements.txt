@@ -7,3 +7,6 @@ pydantic>=2.9
 # CPU install is torch-free (ONNX Runtime) — no GPU needed, no heavy torch pin.
 vieneu
 
+
+# tokenizers 1.0 dropped Tokenizer.encode, which vieneu 3.8.4 calls.
+tokenizers<1

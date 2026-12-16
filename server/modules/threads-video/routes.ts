@@ -35,6 +35,7 @@ import {
 } from "./browser.js";
 import { buildStatus, startBuild } from "./build-job.js";
 import { exportThreadsCapcut } from "./capcut-export.js";
+import { requireCapcut } from "../../services/capcut/support.js";
 import { memePicksFor, pickMemeForCard } from "./meme-picks.js";
 import { writeCaption } from "./caption.js";
 import { resumeAutoStyle, startAutoStyle } from "./auto-style.js";
@@ -748,6 +749,7 @@ router.post(
  */
 router.post(
   "/videos/:id/capcut",
+  requireCapcut,
   requireAuth,
   handle((req) =>
     getVideo(uid(req), idOf(req))

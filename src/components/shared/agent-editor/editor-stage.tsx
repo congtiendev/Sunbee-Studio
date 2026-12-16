@@ -996,7 +996,7 @@ export function EditorStage({
       )}
 
       {/* The CapCut draft written */}
-      {exported && ms < plan.exportAt + 2600 && (
+      {exported && labels.exported && ms < plan.exportAt + 2600 && (
         <div
           className="absolute flex items-center"
           style={{ right: 12, top: 40, padding: "8px 12px", gap: 8, borderRadius: 6, background: "#2B2B2B", boxShadow: `0 10px 30px rgba(0,0,0,0.5), 0 0 0 1px ${LINE}`, fontSize: 10.5, color: BRIGHT, opacity: Math.min(clamp01((ms - plan.exportAt) / 200), clamp01((plan.exportAt + 2600 - ms) / 300)) }}

@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { useTranslations } from "@/i18n";
 import type { EditorWords } from "@shared/swarm-editor";
 import { useMemo } from "react";
@@ -9,6 +10,7 @@ const STAGE_KEYS = ["voice", "pictures", "labels", "layers", "motion", "sounds",
 
 /** The editor's words (`agentEditor` messages), with the project's name in the title bar. */
 export function useEditorLabels(project: string): EditorLabels {
+  const capcut = useCapcutSupport() === true;
   const t = useTranslations("agentEditor");
   // The video in the bin, the monitor and the timeline: its version ("V3-…" → "V3"), else the start of its name.
   const short = /^(V\d+)\b/i.exec(project.trim())?.[1] ?? (project.length > 18 ? `${project.slice(0, 16).trim()}…` : project);
@@ -18,7 +20,7 @@ export function useEditorLabels(project: string): EditorLabels {
       project,
       edited: t("edited"),
       export: t("export"),
-      exported: t("exported"),
+      exported: capcut ? t("exported") : "",
       buildDone: t("buildDone"),
       agents: t("agents"),
       binTabs: [t("binTab", { name: short }), t("effectsTab"), t("librariesTab")],
@@ -34,7 +36,7 @@ export function useEditorLabels(project: string): EditorLabels {
       sideTabs: [t("sideProgress"), t("sideControls")],
       progressTitle: t("progressTitle"),
       working: t("working"),
-      stages: Object.fromEntries(STAGE_KEYS.map((k) => [k, t(`stage.${k}`)])),
+      stages: Object.fromEntries(STAGE_KEYS.map((k) => [k, t(k === "export" && !capcut ? "stage.exportCodeOnly" : `stage.${k}`)])),
       tracks: {
         subtitle: t("track.subtitle"),
         text: t("track.text"),
@@ -55,7 +57,7 @@ export function useEditorLabels(project: string): EditorLabels {
       },
       timelineTab: t("timelineTab", { name: short }),
     }),
-    [t, project],
+    [t, project, short, capcut],
   );
 }
 

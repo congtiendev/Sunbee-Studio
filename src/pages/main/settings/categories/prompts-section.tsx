@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import MarkdownTextarea from "@/components/shared/markdown-textarea";
 import { SkeletonPanel } from "@/components/shared/skeleton-blocks";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -473,6 +474,8 @@ export default function PromptsSection() {
   const tRoot = useTranslations();
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
+  const capcut = useCapcutSupport() === true;
+  const tabs = PROMPT_TABS.filter((tab) => capcut || tab.key !== "capcut-templates");
 
   const [tasks, setTasks] = useState<PromptTaskInfo[] | null>(null);
   const [activeTab, setActiveTab] = useState<string>(PROMPT_TABS[0]!.key);
@@ -534,7 +537,7 @@ export default function PromptsSection() {
               value={activeTab}
               onValueChange={(value) => setActiveTab(value as string)}
               moreLabel={tCommon("moreTabs")}
-              items={PROMPT_TABS.map((tab) => {
+              items={tabs.map((tab) => {
                 const count = tasksOf(tab.key).length;
                 const TabIcon = tab.icon;
                 return {
@@ -557,7 +560,7 @@ export default function PromptsSection() {
               })}
             />
 
-            {PROMPT_TABS.map((tab) => {
+            {tabs.map((tab) => {
               const stepTasks = tasksOf(tab.key);
               return (
                 <TabsContent key={tab.key} value={tab.key} className="pt-4">

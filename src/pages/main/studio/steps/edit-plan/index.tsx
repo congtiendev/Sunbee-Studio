@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import type { CodeMp4ExportResponse, EditReviewExportResponse, Mp4Resolution } from "@shared/edit-plan";
 import { HANDOVER_BLOCKED } from "@shared/edit-plan";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
@@ -95,6 +96,7 @@ export default function EditPlanStep({
   onBusyChange,
 }: StepComponentProps) {
   const t = useTranslations("videoStudio.editPlan");
+  const capcut = useCapcutSupport() === true;
 
   const locale = useLocale();
   const [plan, setPlan] = useState<EditPlanResponse | null>(null);
@@ -690,7 +692,7 @@ export default function EditPlanStep({
       {plan && (loading || buildView) && (
         <AgentBuildView videoId={videoId} range={buildRange} percent={exportStep && !loading ? 99 : buildProgress.percent} label={exportStep && !loading ? t(exportStep === "mp4" ? "build.exportingMp4" : "build.exporting") : buildProgress.label} events={buildProgress.allEvents} done={!loading && !exportStep} onFinished={closeBuildView} />
       )}
-      {exporting && <BuildProgressBar progress={{ running: true, percent: 99, label: t("build.exporting") }} title={t("build.exportingTitle")} />}
+      {exporting && <BuildProgressBar progress={{ running: true, percent: 99, label: t(capcut ? "build.exporting" : "build.exportingCode") }} title={t(capcut ? "build.exportingTitle" : "build.exportingCodeTitle")} />}
 
       {/* Saved with the build: out of date once more scenes have their pictures (then "Dựng thêm cảnh mới" says so). */}
       {plan?.pictureGate?.nextScene != null && !moreReady && !editorShown && (
@@ -968,10 +970,10 @@ export default function EditPlanStep({
                 <section className="space-y-3 rounded-2xl bg-gray-50 p-4 dark:bg-white/[0.04]">
                   <div>
                     <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
-                      {t("export.title")}
+                      {t(capcut ? "export.title" : "export.titleCodeOnly")}
                     </h3>
                     <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                      {t("export.description")}
+                      {t(capcut ? "export.description" : "export.descriptionCodeOnly")}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-end gap-3">
@@ -1003,25 +1005,29 @@ export default function EditPlanStep({
                         onChange={(e) => setToScene(e.target.value)}
                       />
                     </div>
-                    <Button
-                      type="button"
-                      className="gap-1.5 rounded-full"
-                      disabled={exporting || scenes.length === 0}
-                      onClick={() => void exportToCapcut()}
-                    >
-                      {exporting && <Spinner className="size-4" />}
-                      {exporting ? t("export.working") : t("export.button")}
-                    </Button>
+                    {capcut && (
+                      <Button
+                        type="button"
+                        className="gap-1.5 rounded-full"
+                        disabled={exporting || scenes.length === 0}
+                        onClick={() => void exportToCapcut()}
+                      >
+                        {exporting && <Spinner className="size-4" />}
+                        {exporting ? t("export.working") : t("export.button")}
+                      </Button>
+                    )}
                   </div>
                 </section>
 
                 {/* Two-way sync: hand edits read back from CapCut, kept through every rebuild. */}
-                <CapcutSyncPanel
-                  videoId={videoId}
-                  edits={plan.edits}
-                  refreshKey={exported?.folderName ?? codeExported?.name ?? null}
-                  onSaved={() => void load()}
-                />
+                {capcut && (
+                  <CapcutSyncPanel
+                    videoId={videoId}
+                    edits={plan.edits}
+                    refreshKey={exported?.folderName ?? codeExported?.name ?? null}
+                    onSaved={() => void load()}
+                  />
+                )}
 
                 {/* Timeline overview, scene by scene */}
                 <section className="space-y-2">

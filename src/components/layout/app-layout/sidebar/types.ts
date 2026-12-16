@@ -21,6 +21,8 @@ export interface NavItem {
   target?: string;
   subItems?: SubItem[];
   adminOnly?: boolean;
+  /** Hidden where the server has no CapCut. */
+  needsCapcut?: boolean;
 }
 
 export interface NavSection {

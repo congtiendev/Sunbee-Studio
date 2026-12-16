@@ -18,7 +18,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 cv2.setNumThreads(2)
 sys.stdin.reconfigure(encoding="utf-8")
 W, H = int(sys.argv[1]), int(sys.argv[2])
-FALLBACK_FONT = "C:/Windows/Fonts/arialbd.ttf"
+FALLBACK_FONT = "C:/Windows/Fonts/arialbd.ttf" if sys.platform == "win32" else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 BACKGROUND = (0x20, 0x20, 0x20)
 
 # A picture is kept as contiguous BGR plus its own alpha plane (None: fully opaque), so a frame never re-splits it.

@@ -1,3 +1,4 @@
+import { CapcutOnly } from "@/components/shared/capcut-only";
 import AppLayout from "@/components/layout/app-layout";
 import {
   RedirectIfAuthed,
@@ -70,7 +71,7 @@ export default function App() {
         <Route path={paths.librarySkills} element={<SkillsPage />} />
         <Route path={paths.libraryTraining} element={<TrainingPage />} />
         <Route path={paths.libraryImageTools} element={<ImageToolsPage />} />
-        <Route path={paths.capcutTemplates} element={<CapcutTemplatesPage />} />
+        <Route path={paths.capcutTemplates} element={<CapcutOnly><CapcutTemplatesPage /></CapcutOnly>} />
         <Route path={paths.librarySwarmTest} element={<SwarmTestPage />} />
         <Route path={paths.libraryVoices} element={<VoicesPage />} />
         <Route path={paths.librarySoundEffects} element={<SoundEffectsPage />} />

@@ -309,6 +309,7 @@ async function requestBlob(
 }
 
 export const apiClient = {
+  health: (): Promise<{ ok: boolean; capcut: boolean }> => request("/api/health"),
   auth: {
     register: (req: AuthRegisterRequest): Promise<User> =>
       request("/api/auth/register", {

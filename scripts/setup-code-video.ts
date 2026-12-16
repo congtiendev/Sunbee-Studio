@@ -1,6 +1,5 @@
 // Sets a machine up for the "code" video format (plan 2026-12-08-code-video-format, task B1): HyperFrames + GSAP, the
-// headless Chrome it renders with, WhisperX with the Vietnamese aligner model, the style picker's previews and each
-// style's guide for the AI (plan D3).
+// headless Chrome it renders with, WhisperX with the Vietnamese aligner model and the style picker's previews.
 //
 //   npx tsx scripts/setup-code-video.ts [--skip previews,whisperx,...]
 //
@@ -11,10 +10,7 @@ import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, re
 import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { CODE_STYLES } from "../shared/code-styles.js";
 import { alignerEnv, alignerPython, codeVideoDir, hyperframesBin, hyperframesEnv, stylePreviewsDir } from "../server/modules/code-video/paths.js";
-import { styleGuidesDir } from "../server/modules/world/style-guide.js";
-import { cutStylePackage } from "../server/modules/world/style-package.js";
 
 const HYPERFRAMES = "0.10.23";
 const WHISPERX = "3.8.6";
@@ -110,48 +106,5 @@ if (!skip.has("previews")) {
     }
   }
   console.log(`previews ok (${files.length} files, ${made} clips)`);
-}
-// 5. Each style's whole package for the AI that writes its painter scripts (plan 2026-12-11-code-video-skills-whole,
-// task 1): the drawing skill's SKILL.md and docs/PRINCIPLES.zh.md as they are, and every example script of every style
-// — `stylePackage` cuts a style's parts from them at run time. Every style of the catalog must cut, or this part fails.
-if (!skip.has("style-guides")) {
-  const get = async (path: string) => {
-    const res = await fetch(`${RAW}/${path}`);
-    if (!res.ok) throw new Error(`${path}: ${res.status}`);
-    return res.text();
-  };
-  const skillMd = await get("SKILL.md");
-  const principles = await get("docs/PRINCIPLES.zh.md");
-  const out = styleGuidesDir();
-  mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "SKILL.md"), skillMd);
-  writeFileSync(join(out, "PRINCIPLES.zh.md"), principles);
-  const missing: string[] = [];
-  let examples = 0;
-  for (const painter of [...new Set(CODE_STYLES.map((s) => s.painter))]) {
-    const cut = cutStylePackage(skillMd, principles, painter);
-    if ("missing" in cut) {
-      missing.push(cut.missing);
-      continue;
-    }
-    for (const name of cut.examples) {
-      const to = join(out, `${name}.py`);
-      if (existsSync(to)) continue;
-      const script = await fetch(`${RAW}/examples/${name}.py`);
-      if (!script.ok) {
-        missing.push(`${painter}: examples/${name}.py ${script.status}`);
-        continue;
-      }
-      writeFileSync(
-        to,
-        `# Script mẫu của skill vẽ (examples/${name}.py, commit ${PAINTER_COMMIT.slice(0, 7)}), nguyên văn.\n` +
-          "# Nó tự thêm đường dẫn và tự lưu ảnh; script cho Sunbee thì không: chỉ `draw(skip)` trả về ảnh.\n" +
-          (await script.text()),
-      );
-      examples++;
-    }
-  }
-  if (missing.length) throw new Error(`style packages missing:\n${missing.join("\n")}`);
-  console.log(`style packages ok (${examples} example scripts fetched)`);
 }
 console.log(`Code video ready in ${dir}.`);

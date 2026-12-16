@@ -18,6 +18,7 @@ export function Mp4ExportButton({
   onAutoReview,
   engine,
   onEngine,
+  engines,
   words,
 }: {
   value: Mp4Resolution;
@@ -31,6 +32,8 @@ export function Mp4ExportButton({
   onAutoReview: (on: boolean) => void;
   engine: Mp4Engine;
   onEngine: (engine: Mp4Engine) => void;
+  /** The renderers this machine has, as the menu lists them. */
+  engines: readonly Mp4Engine[];
   words: {
     export: string;
     quality: string;
@@ -109,7 +112,7 @@ export function Mp4ExportButton({
           })}
           <div className="mx-1 my-1 border-t border-[#333]" />
           <p className="px-2 pt-0.5 pb-1 text-[9px] font-semibold tracking-wide text-[#8A8A8A] uppercase">{words.engine}</p>
-          {(["capcut", "code"] as const).map((e) => {
+          {engines.map((e) => {
             const active = e === engine;
             return (
               <button

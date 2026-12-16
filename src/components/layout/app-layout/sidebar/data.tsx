@@ -53,6 +53,7 @@ export const navSections: NavSection[] = [
         icon: <img src="/images/brands/capcut.png" alt="" className="size-6 rounded-md" />,
         key: "capcutTemplates",
         path: paths.capcutTemplates,
+        needsCapcut: true,
       },
     ],
   },

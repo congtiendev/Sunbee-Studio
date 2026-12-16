@@ -1,3 +1,4 @@
+import { useCapcutSupport } from "@/hooks/use-capcut-support";
 import { Sidebar, SidebarContent, useSidebar } from "@/components/ui/sidebar";
 import { useAuth } from "@/contexts";
 import { useState } from "react";
@@ -13,12 +14,12 @@ import {
   type OpenSubmenu,
 } from "@/components/layout/app-layout/sidebar/types";
 
-/** The sections this user can see: admin-only items dropped, then empty sections. */
-function visibleSections(isAdmin: boolean): NavSection[] {
+/** The sections this user can see: admin-only and unsupported items dropped, then empty sections. */
+function visibleSections(isAdmin: boolean, capcut: boolean): NavSection[] {
   return navSections
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => isAdmin || !item.adminOnly),
+      items: section.items.filter((item) => (isAdmin || !item.adminOnly) && (capcut || !item.needsCapcut)),
     }))
     .filter((section) => section.items.length > 0);
 }
@@ -42,7 +43,8 @@ export default function AppSidebar() {
   const { user } = useAuth();
 
   const showContent = open || isMobile;
-  const sections = visibleSections(user?.role === "admin");
+  const capcut = useCapcutSupport() === true;
+  const sections = visibleSections(user?.role === "admin", capcut);
 
   const [openSubmenu, setOpenSubmenu] = useState<OpenSubmenu | null>(() =>
     findOpenSubmenu(sections, pathname),

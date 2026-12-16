@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { dataDir } from "../../../env.js";
+import { onPath } from "../../../services/on-path.js";
 import { SKILLS_DIR } from "../../script/edit-skill-rules.js";
 
 /**
@@ -75,6 +76,7 @@ export function chromePath(): string | null {
     "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/usr/bin/google-chrome",
+    ...(process.platform === "linux" ? onPath("google-chrome", "google-chrome-stable", "chromium") : []),
   ];
   return candidates.find((p) => p && existsSync(p)) ?? null;
 }
