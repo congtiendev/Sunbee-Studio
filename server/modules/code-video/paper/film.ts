@@ -19,6 +19,7 @@ import { paperSceneTask } from "../tasks/paper-scene.js";
 import { galleryFiles, kitDir, paperDir, sceneDir, skillDir } from "./kit.js";
 import { photosOfScene, productPhotosInto } from "./products.js";
 import { checkClip, contactSheet, dataUrl, ffmpeg, filmScene, framesAt, heroClips, shootAt, withScene, zoomCrop } from "./runtime.js";
+import { runFaults } from "./scene-preview.js";
 import { layShots, paletteOf, sceneData, sceneMs } from "./timing.js";
 
 /**
@@ -291,11 +292,7 @@ async function look(setup: PlanSetup, index: number, shots: SceneState["shots"],
     for (const p of settled) crops.push(await zoomCrop(p.frame, dir));
     const sheet = join(dir, "sheet.jpg");
     await contactSheet(frames.slice(perShot.length + 1), dir, sheet);
-    const faults = [
-      ...(clips.length ? [`Mảnh của nhân vật xuyên vào nhau: ${clips.slice(0, 4).join("; ")} (mechanisms.md mục 12)`] : []),
-      ...warnings.filter((w) => /jump|continuity/i.test(w)).map((w) => `Máy quay nhảy: ${w}`),
-      ...(once!.equals(again!) ? [] : ["Chạy lại từ 0 ra khung khác (SKILL.md mục 5.6): mọi ngẫu nhiên phải có seed, mọi chuyển động theo đồng hồ harness"]),
-    ];
+    const faults = runFaults({ clips, warnings, same: once!.equals(again!) });
     return {
       errors,
       images: [...frames.slice(0, perShot.length + 1), ...crops, await readFile(sheet)].map(dataUrl),
@@ -351,7 +348,7 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
   await writeFile(join(dir, "data.js"), data);
   const ctx = taskContextFor(user.id);
   const products = await productPhotosInto(user, videoId, dir);
-  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(ready.scene), data, testCard: true, ...(products.length ? { products } : {}) };
+  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(ready.scene), data, testCard: true, preview: { videoId, scene: 0 }, ...(products.length ? { products } : {}) };
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }) =>
     (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}) }, ctx)).code;
 
@@ -401,6 +398,7 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
   }
   await writeFile(code_, good!.code);
   await writeFile(join(dir, "state.json"), JSON.stringify({ builtAt: new Date().toISOString(), problems: good!.problems }, null, 1));
+  await rm(join(dir, "preview"), { recursive: true, force: true });
   return good!.code;
 }
 
@@ -428,7 +426,7 @@ async function filmOne(
 
   const ctx = taskContextFor(user.id);
   const products = photosOfScene(await productPhotosInto(user, setup.videoId, dir), index);
-  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(scene, isSalesEnding(setup, scene)), data, card,...(reference ? { reference } : {}), ...(products.length ? { products } : {}) };
+  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(scene, isSalesEnding(setup, scene)), data, card, preview: { videoId: setup.videoId, scene: index }, ...(reference ? { reference } : {}), ...(products.length ? { products } : {}) };
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }, note?: string) =>
     (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}), ...(note ? { note } : {}) }, ctx)).code;
 
@@ -522,6 +520,8 @@ async function filmOne(
   };
   state.builtAt = new Date().toISOString();
   await writeFile(stateFile(setup.videoId, index), JSON.stringify(state, null, 1));
+  // What the submit check ran and photographed for the worker (copies of the data and the product photos) is not kept.
+  await rm(join(dir, "preview"), { recursive: true, force: true });
   return best.code;
 }
 
