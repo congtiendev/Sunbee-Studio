@@ -24,7 +24,6 @@ import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
 import {
   MAX_PRODUCT_IMAGES,
-  MAX_PRODUCT_REFERENCES,
   type ProductPhotoNeed,
   type VideoProductImage,
 } from "@shared/product-images";
@@ -496,7 +495,6 @@ export function ReferenceStrip({ photos }: { photos: Photos }) {
   const input = useRef<HTMLInputElement>(null);
   const references = photos.state?.references ?? [];
   const adding = photos.busy === "reference";
-  const room = MAX_PRODUCT_REFERENCES - references.length;
   return (
     <div className="space-y-2 rounded-xl bg-gray-50 px-4 py-3 dark:bg-white/5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -504,11 +502,11 @@ export function ReferenceStrip({ photos }: { photos: Photos }) {
           <p className="text-sm font-medium text-gray-800 dark:text-white/90">
             {t("refTitle")}{" "}
             <span className="text-gray-500 dark:text-gray-400">
-              {references.length}/{MAX_PRODUCT_REFERENCES}
+              {references.length}
             </span>
           </p>
           <p className="max-w-3xl text-xs text-gray-500 dark:text-gray-400">
-            {t("refHint", { max: MAX_PRODUCT_REFERENCES })}
+            {t("refHint")}
           </p>
         </div>
         <input
@@ -531,7 +529,7 @@ export function ReferenceStrip({ photos }: { photos: Photos }) {
         <Button
           size="sm"
           variant="outline"
-          disabled={photos.busy !== null || room <= 0}
+          disabled={photos.busy !== null}
           onClick={() => input.current?.click()}
         >
           {adding ? (

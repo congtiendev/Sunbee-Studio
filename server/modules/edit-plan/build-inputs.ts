@@ -26,7 +26,7 @@ import { loadPlanSetup, type Caller } from "./plan-setup.js";
  * BUMP IT with every change to how a plan is laid out or timed (22/11/2026: V4 kept showing a plan saved before the
  * pace and layout rules changed, because nothing in the fingerprint knew the rules had).
  */
-export const BUILD_RULES_VERSION = 81;
+export const BUILD_RULES_VERSION = 82;
 
 const hash = (value: unknown) => createHash("sha1").update(JSON.stringify(value)).digest("hex").slice(0, 20);
 
@@ -138,6 +138,7 @@ export async function voiceMissing(
   user: User,
   videoId: string,
   range: { fromScene: number; toScene: number },
+  onProgress?: (done: number, total: number) => void,
 ): Promise<{ voiced: number[]; note?: string }> {
   const missing = voiceMissingScenes(user, videoId, range);
   if (missing.length === 0) return { voiced: [] };
@@ -151,6 +152,6 @@ export async function voiceMissing(
     voiceProfileId,
     fromScene: Math.min(...missing),
     toScene: Math.max(...missing),
-  });
+  }, onProgress);
   return { voiced: result.generated };
 }

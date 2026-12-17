@@ -31,7 +31,7 @@ Khung 30 fps (1 frame ≈ 33 ms).
 - ≤ 3–4 hình chính / 10 s. Cảnh không lời có chữ: 1,5 s + 0,32 s mỗi chữ (≤ 6 s); không lời không chữ ≤ 1,5 s.
 - Cú cắt lệch lời ≤ 0,15 s. Nghỉ ở cú cắt ≥ 0,55 s cuối câu, ≥ 0,3 s dấu phẩy, ≥ 0,45 s trước shot phản ứng, ≥ 0,38 s trước từ gọi hình (≤ 2 chỗ mỗi shot).
 - Giọng 1,0×, không kéo giãn; nghỉ 0,25–0,4 s trước câu chốt; lưu ý đọc chậm hơn 5–8% (nhịp slow = 0,94×, §13). Giọng −14 LUFS (mức YouTube phát), true peak ≤ −2 dBTP (chỉnh ±6 dB). Bản trộn −14 LUFS, true peak ≤ −1 dBTP.
-- SFX: trung bình ~9 dB dưới giọng (trong khoảng nghỉ ~4 dB); đỉnh ≥ 8 dB dưới đỉnh giọng (khoảng nghỉ ≥ 4 dB). Nhạc 10–16 dB dưới giọng. Nền căng (drone) 15 dB dưới. Âm nền nơi chốn 20 dB dưới. Fade 10–30 ms.
+- SFX: trung bình ~9 dB dưới giọng (trong khoảng nghỉ ~4 dB); đỉnh ≥ 8 dB dưới đỉnh giọng (khoảng nghỉ ≥ 4 dB). Nhạc 10–16 dB dưới giọng. Nền căng (drone) 15 dB dưới. Âm nền nơi chốn 14 dB dưới (nơi nguồn âm ở gần, đông, chiếm khung hình: 8 dB). Fade 10–30 ms.
 - Khoảng cách âm: pop ≤ 1/5 s; cùng nghĩa ≥ 5 s; meme ≥ 3,5 s (video hài), ≥ 8 s (thể loại khác); âm nặng ≥ 30 s; riser ≥ 20 s; braam ≤ 1/video; hai âm nhấn độc lập ≥ 0,6 s.
 - Whoosh sớm 2–3 frame (~80 ms); chạm/UI đúng frame ±1; âm hài 2–4 frame sau từ cuối câu chốt.
 - Không đoạn nào ≥ 1,5 s vừa không giọng vừa không âm.

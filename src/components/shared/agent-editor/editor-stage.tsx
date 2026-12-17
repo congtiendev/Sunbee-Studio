@@ -56,32 +56,37 @@ interface StageLayout {
   trackY: (track: TrackKey) => number;
   trackHeight: (track: TrackKey) => number;
 }
-const layouts = new Map<number, StageLayout>();
-function layoutOf(raise: number): StageLayout {
+const layouts = new Map<string, StageLayout>();
+/** Each row of effects beyond the first adds this much to the effects lane (and takes it from the panels above), so stacked clips stay big enough to handle. */
+const STACK_ROW_PX = 16;
+function layoutOf(raise: number, stackRows = 1): StageLayout {
   const grow = Math.round(Math.max(0, Math.min(TIMELINE_GROW_MAX, raise)));
-  const known = layouts.get(grow);
+  const extra = Math.max(0, Math.min(STACK_COLORS.length - 1, stackRows - 1)) * STACK_ROW_PX;
+  const total = grow + extra;
+  const key = `${grow}|${extra}`;
+  const known = layouts.get(key);
   if (known) return known;
   const B = EDITOR_LAYOUT;
-  const heights = Object.fromEntries(TRACKS.map((t) => [t, B.trackHeights[t] + Math.round(grow * (GROW_SHARE[t] ?? 0))])) as Record<TrackKey, number>;
-  const trackTop = B.trackTop - grow;
-  const previewH = B.preview.h - grow;
+  const heights = Object.fromEntries(TRACKS.map((t) => [t, B.trackHeights[t] + Math.round(grow * (GROW_SHARE[t] ?? 0)) + (t === "sfx" ? extra : 0)])) as Record<TrackKey, number>;
+  const trackTop = B.trackTop - total;
+  const previewH = B.preview.h - total;
   const previewW = (previewH * B.preview.w) / B.preview.h;
-  const scenesEnd = BIN.audioRow(0).y - Math.round(grow * 0.65);
+  const scenesEnd = BIN.audioRow(0).y - Math.round(total * 0.65);
   const layout: StageLayout = {
     topBar: B.topBar,
     exportButton: B.exportButton,
-    bin: { ...B.bin, h: B.bin.h - grow },
+    bin: { ...B.bin, h: B.bin.h - total },
     binSplit: scenesEnd,
-    program: { ...B.program, h: B.program.h - grow },
-    programBottom: B.program.y + B.program.h - grow,
+    program: { ...B.program, h: B.program.h - total },
+    programBottom: B.program.y + B.program.h - total,
     preview: { x: B.program.x + (B.program.w - previewW) / 2, y: B.preview.y, w: previewW, h: previewH },
-    side: { ...B.side, h: B.side.h - grow },
-    timeline: { ...B.timeline, y: B.timeline.y - grow, h: B.timeline.h + grow, rulerY: B.timeline.rulerY - grow },
+    side: { ...B.side, h: B.side.h - total },
+    timeline: { ...B.timeline, y: B.timeline.y - total, h: B.timeline.h + total, rulerY: B.timeline.rulerY - total },
     trackTop,
     trackHeight: (t) => heights[t],
     trackY: (t) => trackTop + TRACKS.slice(0, TRACKS.indexOf(t)).reduce((sum, x) => sum + heights[x] + B.trackGap, 0),
   };
-  layouts.set(grow, layout);
+  layouts.set(key, layout);
   return layout;
 }
 
@@ -567,7 +572,7 @@ export function EditorStage({
   edit?: EditorEditMode;
 }) {
   const wasDragged = useRef(false);
-  const L = layoutOf(edit?.timelineGrow ?? 0);
+  const L = layoutOf(edit?.timelineGrow ?? 0, stackCount(plan.clips));
   const { trackY, trackHeight } = L;
   /** Where a clip carried (or a library sound dragged in) would land. */
   const [ghost, setGhost] = useState<DropGhost | null>(null);
@@ -1456,6 +1461,34 @@ function clipsFrameKey(clips: ClipTiming[], ms: number): string {
   return `${visible}|${moving ? Math.floor(ms / 33) : "still"}`;
 }
 
+/** Colours of the stacked rows of a lane (the first is the lane's own colour). */
+const STACK_COLORS = ["", "#D9822B", "#6C7BDB", "#C25B9E"];
+
+/**
+ * Sound effects that sound together (two clips over the same stretch) sit on rows of their own, in different colours,
+ * instead of lying on top of each other (the user, 17/12/2026): each takes the first row free at its start.
+ */
+function stackCount(clips: ClipTiming[]): number {
+  return Math.max(1, ...[...stackRows(clips).values()].map((r) => r.rows));
+}
+
+function stackRows(clips: ClipTiming[]): Map<string, { row: number; rows: number }> {
+  const out = new Map<string, { row: number; rows: number }>();
+  const sfx = clips.filter((c) => c.clip.track === "sfx").sort((a, b) => a.clip.start - b.clip.start || b.clip.length - a.clip.length);
+  const ends: number[] = [];
+  const rowOf = new Map<string, number>();
+  for (const c of sfx) {
+    let row = ends.findIndex((end) => end <= c.clip.start + 0.01);
+    if (row < 0) row = ends.length;
+    ends[row] = c.clip.start + c.clip.length;
+    rowOf.set(c.clip.id, row);
+  }
+  // A lane that never overlaps keeps one full-height row; else every clip is drawn on its row of all of them.
+  const rows = Math.min(ends.length, STACK_COLORS.length);
+  if (rows > 1) for (const [id, row] of rowOf) out.set(id, { row: Math.min(row, rows - 1), rows });
+  return out;
+}
+
 const ClipsLayer = memo(
   function ClipsLayer({
     clips,
@@ -1475,10 +1508,11 @@ const ClipsLayer = memo(
     interactive: boolean;
     layout: StageLayout;
   }) {
+    const rows = stackRows(clips);
     return (
       <>
         {clips.map((c) => (
-          <Clip key={c.clip.id} timing={c} ms={ms} media={media} picked={c.clip.id === selectedId} mark={marks?.[c.clip.id]} interactive={interactive} layout={layout} />
+          <Clip key={c.clip.id} timing={c} ms={ms} media={media} picked={c.clip.id === selectedId} mark={marks?.[c.clip.id]} interactive={interactive} layout={layout} stack={rows.get(c.clip.id)} />
         ))}
       </>
     );
@@ -1491,7 +1525,7 @@ const ClipsLayer = memo(
  * values to `ClipBody`, which redraws only when one of them changes — a long video's hundreds of resting clips cost
  * nothing per frame.
  */
-function Clip({ timing, ms, media, picked, mark, interactive, layout }: { timing: ClipTiming; ms: number; media: EditorMedia; picked: boolean; mark?: ClipMark; interactive: boolean; layout: StageLayout }) {
+function Clip({ timing, ms, media, picked, mark, interactive, layout, stack }: { timing: ClipTiming; ms: number; media: EditorMedia; picked: boolean; mark?: ClipMark; interactive: boolean; layout: StageLayout; stack?: { row: number; rows: number } }) {
   const f = clipAt(timing, ms);
   if (!f.visible) return null;
   const { clip } = timing;
@@ -1507,6 +1541,8 @@ function Clip({ timing, ms, media, picked, mark, interactive, layout }: { timing
       track={clip.track}
       laneTop={layout.trackY(clip.track)}
       laneHeight={layout.trackHeight(clip.track)}
+      row={stack?.row ?? 0}
+      rows={stack?.rows ?? 1}
       x={Math.round(x * 2) / 2}
       w={w}
       fullW={Math.round(fullW * 2) / 2}
@@ -1529,6 +1565,8 @@ const ClipBody = memo(function ClipBody({
   track,
   laneTop,
   laneHeight,
+  row,
+  rows,
   x,
   w,
   fullW,
@@ -1549,6 +1587,9 @@ const ClipBody = memo(function ClipBody({
   track: TrackKey;
   laneTop: number;
   laneHeight: number;
+  /** Which row of a lane's stack this clip is on, of how many (1 = the lane's full height). */
+  row: number;
+  rows: number;
   x: number;
   w: number;
   fullW: number;
@@ -1561,10 +1602,11 @@ const ClipBody = memo(function ClipBody({
   keyframes: string;
   levels: string;
 }) {
-  const h = laneHeight - 2;
-  const color = CLIP_COLOR[track];
+  const rowH = laneHeight / rows;
+  const h = rowH - 2;
+  const color = rows > 1 && STACK_COLORS[row] ? STACK_COLORS[row]! : CLIP_COLOR[track];
   const audio = track === "voice" || track === "music" || track === "sfx" || track === "ambience";
-  const top = 10;
+  const top = rows > 1 ? 1 : 10;
   // The wave as one path: a bar every 3 px, drawn once.
   const wavePath = audio
     ? wave(id, Math.max(3, Math.floor(fullW / 3)))
@@ -1576,6 +1618,8 @@ const ClipBody = memo(function ClipBody({
         })
         .join("")
     : "";
+  // A slot left empty on purpose ("CHÈN ÂM …", not swapped yet): drawn as a dashed outline, a sound is dropped into it.
+  const slot = track === "sfx" && label.startsWith("CHÈN ÂM") && !label.includes(" → ");
   const levelPoints = levels ? levels.split(",").map((p) => p.split(":").map(Number) as [number, number]) : [];
   const mid = h / 2 + 3;
   return (
@@ -1584,14 +1628,17 @@ const ClipBody = memo(function ClipBody({
       className="absolute overflow-hidden"
       style={{
         left: x + 0.5,
-        top: laneTop + 1,
+        top: laneTop + row * rowH + 1,
         width: Math.max(0, w - 1),
         height: h,
         borderRadius: 2,
-        background: track === "video" ? "#151515" : color,
+        background: track === "video" ? "#151515" : slot ? "rgba(47,156,142,0.10)" : color,
+        border: slot ? `1.5px dashed ${color}` : undefined,
         boxShadow: selected
           ? "0 0 0 1px #fff, inset 0 0 0 1px #fff"
-          : mark === "edited"
+          : slot
+            ? "none"
+            : mark === "edited"
             ? "inset 0 0 0 1.5px #F5B83D"
             : mark === "added"
               ? "inset 0 0 0 1.5px #3FB950"
@@ -1612,15 +1659,15 @@ const ClipBody = memo(function ClipBody({
           <span className="absolute inset-x-0 top-0" style={{ height: 11, background: color }} />
         </>
       )}
-      {audio && (
+      {audio && !slot && (
         <svg className="absolute inset-0" width={fullW} height={h} aria-hidden>
           <path d={wavePath} stroke="rgba(10,40,20,0.55)" strokeWidth="1.5" />
         </svg>
       )}
-      {w > 34 && (
-        <span className="absolute flex items-center whitespace-nowrap" style={{ left: 3, top: 0, height: 11, gap: 3, fontSize: 8, fontWeight: 600, color: track === "video" ? "#0B1A24" : "#111" }}>
+      {w > 34 && rows === 1 && (
+        <span className="absolute flex items-center whitespace-nowrap" style={{ left: 3, top: 0, height: 11, gap: 3, fontSize: 8, fontWeight: 600, color: track === "video" ? "#0B1A24" : slot ? color : "#111" }}>
           {(track === "layer" || track === "text") && <span style={{ fontStyle: "italic", fontWeight: 800, opacity: 0.75 }}>fx</span>}
-          {label}
+          {slot ? label.replace(/^CHÈN ÂM\s*/, "＋ ") : label}
         </span>
       )}
       {keyframes &&

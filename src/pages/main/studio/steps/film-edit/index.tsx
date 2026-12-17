@@ -2,6 +2,7 @@ import { StepLoading } from "../step-loading";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { RunCursors, type RunJob } from "../../run-cursors";
 import { useTranslations } from "@/i18n";
 import { DownloadIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
@@ -19,6 +20,9 @@ const errorMessage = (err: unknown) => (err instanceof Error ? err.message : Str
  * manifest with the saved hand edits on it (nothing is built or drawn here); sounds and subtitles are changed, heard
  * and seen at once, and exporting lays the new sound under the same picture.
  */
+/** The job of drawing the MP4, for the agent cursors. */
+const EXPORT_JOBS: RunJob[] = [{ id: "export", name: "Exporter", member: 4, targets: ["[data-run=export]"] }];
+
 export default function FilmEditStep({ videoId, onBusyChange }: StepComponentProps) {
   const t = useTranslations("agentEditor.film");
   const [plan, setPlan] = useState<EditPlanResponse | null>(null);
@@ -74,7 +78,7 @@ export default function FilmEditStep({ videoId, onBusyChange }: StepComponentPro
   };
 
   return (
-    <div className="space-y-3">
+    <div className="relative space-y-3">
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -97,7 +101,7 @@ export default function FilmEditStep({ videoId, onBusyChange }: StepComponentPro
             onToggleSubtitles={() => void toggleSubtitles()}
           />
           {exporting && (
-            <p className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <p data-run="export" className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
               <Spinner className="size-4" />
               {t("exportingNow")}
             </p>
@@ -118,6 +122,7 @@ export default function FilmEditStep({ videoId, onBusyChange }: StepComponentPro
           <PlanChecks diagnostics={plan.diagnostics} videoId={videoId} />
         </>
       )}
+      <RunCursors running={exporting} jobs={EXPORT_JOBS} />
     </div>
   );
 }

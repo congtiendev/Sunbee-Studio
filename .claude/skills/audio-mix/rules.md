@@ -5,6 +5,8 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
 ## 7. Chọn âm thanh
 
 - Chọn theo nghĩa, không theo tên file hay thói quen: cảm giác cần có → hình dạng âm tạo ra nó → file có hình dạng đó. Viết cảm giác và độ lớn sự việc trước khi chọn.
+- KHÔNG dùng tiếng thở dài / thở ra / hít vào (nghĩa `breath`) cho bất kỳ video nào (người dùng 17/12/2026: "bỏ hết tiếng thở dài đi, lỗi quá"): nghe như tiếng ù, hơi gió, dù nhỏ mấy cũng lộ. Khoảnh khắc chỉ cần tiếng thở thì để `none` và `need` rỗng, không chừa ô CHÈN ÂM; cảm xúc đó do giọng đọc và hình diễn.
+- Tên file có thể SAI: một mô hình nghe (CLAP, `scripts/label-sounds.ts`) đã nghe cả thư viện và ghi cột "nghe thật" (17/12/2026: "Page flip 04" là tiếng chuông/sting, "tay quơ sột soạt vải chăn" nghe như xé giấy, hơi thở kéo dài nghe như máy hút bụi). Khi "nghe thật" khác tên/nghĩa → tin "nghe thật". Âm kéo dài (hơi thở, sột soạt, > 0,8 s) luôn nhỏ hơn âm ngắn: app tự hạ thêm 5 dB mỗi lần dài gấp đôi.
 - Hình dạng → loại:
   - sắp có chuyện: riser (lên dần, kết đột ngột);
   - hút hơi trước cú dọa: suck-back;
@@ -60,7 +62,8 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
 
 ## 9. Nhạc nền
 
-- Không có nhạc phủ cả video. Nhạc chỉ ở đoạn kịch bản ghi `[NHẠC NỀN VÀO: tâm trạng]` … `[NHẠC NỀN RA]`: cảm xúc kéo dài, chuỗi hình ít lời, lời kết lắng đọng; không dưới đoạn giải thích hay đoạn hài.
+- Video dài (kể chuyện, tài liệu, hài...): không có nhạc phủ cả video. Nhạc chỉ ở đoạn kịch bản ghi `[NHẠC NỀN VÀO: tâm trạng]` … `[NHẠC NỀN RA]`: cảm xúc kéo dài, chuỗi hình ít lời, lời kết lắng đọng; không dưới đoạn giải thích hay đoạn hài.
+- Video NGẮN (khoảng 90 giây trở xuống), nhất là video bán hàng/quảng cáo: nhạc nền ĐƯỢC phủ cả video (người dùng, 17/12/2026) — một bản êm, ít trống, 10–16 dB dưới giọng, vào từ khung đầu hoặc sau câu móc, ra lùi dần ở khung cuối. Kịch bản ghi `[NHẠC NỀN VÀO/RA]` thì theo ghi chú; kịch bản không ghi thì AI được chọn phủ cả video. Đoạn hài/giải thích ngắn không phải lý do để bỏ nhạc ở video ngắn.
 - Đoạn kịch bản đã ghi thì giữ nguyên, chỉ chọn bản nhạc hợp tâm trạng.
 - AI tự chọn đoạn (video chưa có ghi chú): mỗi đoạn ≥ 8 s, không chồng nhau, tối đa 2 đoạn, tổng nhạc < 40% video.
 - Vào ở chỗ cắt, từ phần mở của bản nhạc; ra sau câu cuối của đoạn, lùi dần ~3 s; đoạn tới cuối video thì canh để bản nhạc kết đúng khung cuối.

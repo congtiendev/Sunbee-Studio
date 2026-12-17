@@ -60,7 +60,9 @@ export async function soundPicksFor(
   format?: VideoFormat,
 ): Promise<{ picks: Map<string, MomentSound>; note: string; wanted: string[] }> {
   const empty = (note: string) => ({ picks: new Map<string, MomentSound>(), note, wanted: [] as string[] });
-  const sounds = library.filter((s) => s.meanings.length > 0);
+  // No breath or sigh sounds (the user, 17/12/2026: "bỏ hết tiếng thở dài đi, lỗi quá"): they read as hiss or a vacuum cleaner whatever the
+  // level, so the picker is never offered one; a moment that only wanted a sigh stays silent.
+  const sounds = library.filter((s) => s.meanings.length > 0 && !s.meanings.every((m) => m === "breath"));
   if (moments.length === 0 || sounds.length === 0) return empty("");
   const ctx = taskContextFor(caller.id);
   const provider = "claude" as const;
@@ -71,6 +73,7 @@ export async function soundPicksFor(
     meanings: s.meanings,
     activeMs: s.activeMs,
     tone: toneOf(s),
+    ...(s.heard ? { heard: s.heard } : {}),
     ...(s.use ? { use: s.use } : {}),
   }));
   const meanings = Object.entries(SOUND_MEANINGS).map(([key, m]) => ({ key, vi: m.vi }));

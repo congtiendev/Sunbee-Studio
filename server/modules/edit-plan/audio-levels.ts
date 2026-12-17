@@ -112,13 +112,15 @@ export const TIME_PRESSURE = /đếm ngược|hạn chót|deadline|hết giờ|c
 
 /** Ambience sits this far under the voice's loudness: unnoticed until it's gone. */
 // (22/11/2026: 24 dB under the voice was inaudible in a silent beat — "một số cảnh bị im lặng"; 20 dB is a room you can just hear.)
-export const AMBIENCE_UNDER_VOICE_DB = 20;
+// (17/12/2026, Kẽm V14: "chưa nghe được âm nền" — at 20 dB it was in the MP4 but not heard on ordinary speakers; now 14 dB.
+// "Dựng" also has a slider that moves every ambience clip at once.)
+export const AMBIENCE_UNDER_VOICE_DB = 14;
 /**
  * A place whose sound source fills the picture close by (a queue of motorbikes at the red light, a packed market):
  * heard plainly, not as a far bed (the user 16/12/2026, Khẩu trang V14 scene 10: "chỗ này có nhiều xe máy không nghe
  * tiếng gì cả" — the traffic in front of the camera sat 20 dB under the voice).
  */
-export const AMBIENCE_NEAR_UNDER_VOICE_DB = 12;
+export const AMBIENCE_NEAR_UNDER_VOICE_DB = 8;
 /**
  * A place's nature heard through the whole scene (a far chorus of cicadas over a summer street): a bed, not an
  * accent, so it sits between the effects (9 dB under the voice) and the place ambience (20 dB): Khẩu trang V16,
@@ -215,11 +217,25 @@ export function soundLevel(path: string, startMs = 0, activeMs = SFX_MAX_MS): Pr
 }
 
 /**
+ * A sound that keeps going (a breath, a sigh, a rustle, 2 s of hiss) is judged by its mean like a click, but the ear
+ * adds up its whole length: at 9 dB under the voice a 2.3 s sigh sounded like a vacuum cleaner (the user, 17/12/2026, a
+ * "thở dài bằng mũi" in scene 3 of the Noel set). Each doubling of its length past 0.8 s sits this much further
+ * under the voice (up to MAX).
+ */
+export const SUSTAINED_FROM_MS = 800;
+export const SUSTAINED_DB_PER_DOUBLING = 5;
+export const SUSTAINED_MAX_EXTRA_DB = 10;
+export function sustainedExtraDb(playMs: number): number {
+  if (playMs <= SUSTAINED_FROM_MS) return 0;
+  return Math.min(SUSTAINED_MAX_EXTRA_DB, SUSTAINED_DB_PER_DOUBLING * Math.log2(playMs / SUSTAINED_FROM_MS));
+}
+
+/**
  * The volume that puts an effect at `loudnessUnderDb` under the voice's loudness (judged by its played
  * part's mean level) without its peak passing `peakUnderDb` under the voice's peak.
  */
-export function sfxVolume(level: { mean: number; max: number }, voicePeakDb: number, loudnessUnderDb: number, peakUnderDb: number): number {
-  const gainDb = Math.min(VOICE_TARGET_LUFS - loudnessUnderDb - level.mean, voicePeakDb - peakUnderDb - level.max);
+export function sfxVolume(level: { mean: number; max: number }, voicePeakDb: number, loudnessUnderDb: number, peakUnderDb: number, playMs = 0): number {
+  const gainDb = Math.min(VOICE_TARGET_LUFS - loudnessUnderDb - sustainedExtraDb(playMs) - level.mean, voicePeakDb - peakUnderDb - level.max);
   return Math.round(Math.min(SFX_MAX_VOLUME, 10 ** (gainDb / 20)) * 1000) / 1000;
 }
 

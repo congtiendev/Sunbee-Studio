@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isFrameRatio } from "../../../shared/frame-ratio.js";
 import type { FrameRatio, ScriptChoices, Video, VideoSummary } from "../../../shared/types.js";
 import { codeStyleOf } from "../../../shared/code-styles.js";
-import { DEFAULT_VIDEO_FORMAT, isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
+import { DEFAULT_VIDEO_FORMAT, GENRE_DEFAULT_FRAME_RATIO, isVideoFormat, isVideoGenre, type VideoFormat, type VideoGenre } from "../../../shared/video-format.js";
 import { getDb } from "./client.js";
 
 interface VideoRow {
@@ -200,6 +200,7 @@ export function createVideo(
   options: { videoFormat?: VideoFormat; codeStyle?: string; videoGenre?: VideoGenre; settingDocumentId?: string } = {},
 ): Video {
   const now = new Date().toISOString();
+  const frameRatio = options.videoGenre ? (GENRE_DEFAULT_FRAME_RATIO[options.videoGenre] ?? null) : null;
   const record = {
     id: randomUUID(),
     categoryId,
@@ -215,8 +216,8 @@ export function createVideo(
 
   getDb()
     .prepare(
-      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at, video_format, code_style, video_genre, setting_document_id)
-       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt, @videoFormat, @codeStyle, @videoGenre, @settingDocumentId)`,
+      `INSERT INTO videos (id, category_id, user_id, name, created_at, updated_at, video_format, code_style, video_genre, setting_document_id, frame_ratio)
+       VALUES (@id, @categoryId, @userId, @name, @createdAt, @updatedAt, @videoFormat, @codeStyle, @videoGenre, @settingDocumentId, @frameRatio)`,
     )
     .run({
       id: record.id,
@@ -229,9 +230,10 @@ export function createVideo(
       codeStyle: record.codeStyle,
       videoGenre: options.videoGenre ?? null,
       settingDocumentId: options.settingDocumentId ?? null,
+      frameRatio,
     });
 
-  return { ...record, userId };
+  return { ...record, userId, ...(frameRatio ? { frameRatio } : {}) };
 }
 
 export function touchVideo(id: string): void {

@@ -1,5 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Spinner } from "@/components/ui/spinner";
+import { RunCursors, type RunJob } from "../../run-cursors";
 import { useLocale, useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
@@ -14,6 +15,8 @@ const PRIMARY_BUTTON =
 const CARD = "rounded-lg border border-[#2E2E2E] bg-[#1B1B1B] p-3";
 /** Scene numbers on the chart only while they stay readable. */
 const MAX_SCENE_LABELS = 30;
+/** The job of reading the viewer-retention report, for the agent cursors. */
+const RETENTION_JOBS: RunJob[] = [{ id: "retention", name: "Analyst", member: 2, targets: ["[data-run=retention]"] }];
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -160,7 +163,7 @@ export default function RetentionDialog({
                   )}
                 />
               </label>
-              <button type="button" className={PRIMARY_BUTTON} disabled={!file || durationBad || working} onClick={() => void upload()}>
+              <button type="button" data-run="retention" className={PRIMARY_BUTTON} disabled={!file || durationBad || working} onClick={() => void upload()}>
                 {working && <Spinner />}
                 {t("read")}
               </button>
@@ -200,6 +203,7 @@ export default function RetentionDialog({
 
           {report ? <ReportView report={report} /> : reports.length === 0 && <p className="py-6 text-center text-xs text-[#8A8A8A]">{t("empty")}</p>}
         </div>
+        <RunCursors running={working} jobs={RETENTION_JOBS} />
       </DialogContent>
     </Dialog>
   );

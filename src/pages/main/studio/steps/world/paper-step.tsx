@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,10 @@ import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
 import { FRAME_RATIOS } from "@shared/frame-ratio";
 import type { FrameRatio } from "@shared/types";
-import type { PaperBuildRequest, PaperFilmState, PaperScene } from "@shared/paper-film";
+import type { PaperBuildRequest, PaperFilmState, PaperScene, PaperStage } from "@shared/paper-film";
 import type { StepComponentProps } from "../registry";
+import { LiveCursors, crewSize, type LiveAgent } from "../script/live-cursors";
+import VoicePanel from "../edit-plan/voice-panel";
 
 /** How often a running job is asked how far it is. */
 const RUNNING_POLL_MS = 3000;
@@ -23,6 +25,16 @@ const MUTED = "text-xs text-gray-500 dark:text-gray-400";
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
+/** The job each stage of a scene's work is, named for it in English (the cursors' tags), and its colour in the team (as in "Hoạt hình"). */
+const STAGE_AGENT: Record<PaperStage, { name: string; member: number }> = {
+  plan: { name: "Planner", member: 5 },
+  voice: { name: "Narrator", member: 0 },
+  write: { name: "Writer", member: 1 },
+  check: { name: "Checker", member: 2 },
+  look: { name: "Reviewer", member: 3 },
+  film: { name: "Cameraman", member: 4 },
+};
+
 
 /**
  * Step "Giấy pop-up", of a code video in that drawing style: each scene is storyboarded, written and filmed by the skill
@@ -32,6 +44,8 @@ export default function PaperStep({ videoId }: StepComponentProps) {
   const t = useTranslations("videoStudio.paper");
   const [state, setState] = useState<PaperFilmState | null>(null);
   const [error, setError] = useState("");
+  /** The voice was read again after scenes were filmed: they need filming again to match its lengths. */
+  const [voiceChanged, setVoiceChanged] = useState(false);
 
   const load = useCallback(
     () =>
@@ -74,6 +88,21 @@ export default function PaperStep({ videoId }: StepComponentProps) {
       .catch(fail);
   };
 
+  /** One cursor per scene being worked on, standing on that scene's card (or the whole card list while it has none). */
+  const agents: LiveAgent[] = useMemo(() => {
+    if (!state?.job.running) return [];
+    return Object.entries(state.job.stages).map(
+      ([scene, stage]) =>
+        ({
+          id: `scene${scene}`,
+          name: STAGE_AGENT[stage].name,
+          member: STAGE_AGENT[stage].member,
+          targets: [`[data-paper-scene="${scene}"] [data-live=stage]`, `[data-paper-scene="${scene}"]`],
+          roam: ["[data-paper-scene]", "[data-live=count]"],
+        }) satisfies LiveAgent,
+    );
+  }, [state]);
+
   if (!state) {
     return error ? (
       <Alert variant="destructive">
@@ -91,13 +120,13 @@ export default function PaperStep({ videoId }: StepComponentProps) {
   const { job } = state;
 
   return (
-    <div className="space-y-4">
+    <div className="relative space-y-4">
       <div className={`${CARD} space-y-3`}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <p className={HEADING}>{t("title")}</p>
             <p className={MUTED}>{t("intro")}</p>
-            <p className={MUTED}>{t("film", { count: state.filmScenes, total: state.scenes.length })}</p>
+            <p data-live="count" className={MUTED}>{t("film", { count: state.filmScenes, total: state.scenes.length })}</p>
           </div>
           <div className="space-y-1">
             <span className={`${MUTED} block`}>{t("ratio")}</span>
@@ -143,8 +172,10 @@ export default function PaperStep({ videoId }: StepComponentProps) {
             <p className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
               <Spinner className="size-4" />
               {job.step}
+              {job.total > 0 && <span className="ms-auto font-semibold text-brand-600 tabular-nums dark:text-brand-400">{Math.round((job.done / job.total) * 100)}%</span>}
             </p>
-            {job.total > 0 && <Progress value={(job.done / job.total) * 100} />}
+            {/* The bar is there from the start (0% while the first scene is still being read), never missing. */}
+            <Progress value={job.total > 0 ? (job.done / job.total) * 100 : 0} />
           </div>
         )}
         {(error || job.error) && (
@@ -161,9 +192,38 @@ export default function PaperStep({ videoId }: StepComponentProps) {
         )}
       </div>
 
+      {/* The narration voice: pick, listen, read the scenes again. Filming uses the voice read here. */}
+      <VoicePanel
+        videoId={videoId}
+        sceneIndices={state.scenes.filter((s) => s.narration).map((s) => s.index)}
+        sampleText={state.scenes.find((s) => s.narration)?.narration ?? ""}
+        onBusyChange={undefined}
+        onGenerated={() => {
+          if (state.scenes.some((s) => s.status === "built")) setVoiceChanged(true);
+          load().catch(fail);
+        }}
+      />
+      {voiceChanged && !running && (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center gap-3">
+            <span>{t("voiceRedo")}</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                setVoiceChanged(false);
+                build({ scenes: state.scenes.filter((s) => s.status === "built").map((s) => s.index), redo: true });
+              }}
+            >
+              {t("voiceRedoButton", { count: state.scenes.filter((s) => s.status === "built").length })}
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+
       {state.scenes.map((scene) => (
         <SceneCard key={scene.index} videoId={videoId} scene={scene} ratio={state.ratio} running={running} onBuild={build} />
       ))}
+      <LiveCursors agents={agents} crew={crewSize(unbuilt.length, 2)} finale={null} />
     </div>
   );
 }
@@ -189,13 +249,13 @@ function SceneCard({
   const tall = ratio === "9:16";
 
   return (
-    <div className={`${CARD} space-y-3`}>
+    <div className={`${CARD} space-y-3`} data-paper-scene={scene.index}>
       <div className="flex flex-wrap items-center gap-2">
         <p className={HEADING}>
           {t("scene", { n: scene.index })}
           {scene.place && ` · ${scene.place}`}
         </p>
-        <Badge variant="light" size="sm" color={built ? (scene.problems.length ? "warning" : "success") : "gray"}>
+        <Badge data-live="stage" variant="light" size="sm" color={built ? (scene.problems.length ? "warning" : "success") : "gray"}>
           {t(`status.${built && scene.problems.length ? "flawed" : scene.status}`)}
         </Badge>
         {scene.durationMs > 0 && <span className={MUTED}>{seconds(scene.durationMs)}</span>}

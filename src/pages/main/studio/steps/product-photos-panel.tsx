@@ -5,6 +5,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import { ImageIcon } from "@/icons";
 import { cn } from "@/utils";
+import { RunCursors, type RunJob } from "../run-cursors";
 import {
   photosBySlot,
   productPhotoPrompt,
@@ -29,6 +30,14 @@ const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files");
  * by dropping an image or a zip on the panel, or by a ChatGPT prompt. Shown by steps 2 of the image video and of the
  * code video ("Hoạt hình" keeps the cards in its own scene list, so it asks for none). Nothing for a video that needs no photos.
  */
+/** What a busy photos panel is doing, for the agent cursors: reading the scenes to plan the photos, or working on the pictures. */
+function photoJobs(busy: string | null): RunJob[] {
+  const target = ["[data-run=photos]"];
+  if (busy === "plan") return [{ id: "plan", name: "Planner", member: 5, targets: target }];
+  if (busy === "reference") return [{ id: "upload", name: "Uploader", member: 0, targets: target }];
+  return [{ id: "cut", name: "Cutter", member: 3, targets: target }];
+}
+
 export default function ProductPhotosPanel({
   photos,
   cards,
@@ -74,7 +83,7 @@ export default function ProductPhotosPanel({
     <>
       <section
         className={cn(
-          "space-y-4 rounded-xl border-b border-gray-200 pb-5 transition-colors dark:border-gray-800",
+          "relative space-y-4 rounded-xl border-b border-gray-200 pb-5 transition-colors dark:border-gray-800",
           dragging &&
             "bg-brand-50/60 outline-2 -outline-offset-2 outline-brand-500 outline-dashed dark:bg-brand-500/10",
         )}
@@ -96,7 +105,7 @@ export default function ProductPhotosPanel({
             aria-expanded={open}
             className="flex min-w-0 items-center gap-3 text-start"
           >
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10">
+            <span data-run="photos" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-500 dark:bg-brand-500/10">
               <ImageIcon className="size-5" />
             </span>
             <span className="min-w-0">
@@ -246,6 +255,7 @@ export default function ProductPhotosPanel({
             <AlertDescription>{photos.error}</AlertDescription>
           </Alert>
         )}
+        <RunCursors running={busy} jobs={photoJobs(photos.busy)} units={images.length + 3} />
       </section>
 
       <PromptDialog

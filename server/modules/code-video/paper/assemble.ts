@@ -37,7 +37,7 @@ import { findSystemSound, getSystemSoundLibrary, systemSoundPath } from "../../a
 import { musicCueClips, musicCuesFor } from "../../edit-plan/music-cues.js";
 import { loadPlanSetup } from "../../edit-plan/plan-setup.js";
 import { soundPicksFor } from "../../edit-plan/sound-direction.js";
-import { SOUND_MEANINGS, soundLibrary, type LibrarySound } from "../../edit-plan/sound-library.js";
+import { SOUND_MEANINGS, heardTonal, soundLibrary, type LibrarySound } from "../../edit-plan/sound-library.js";
 import type { SoundMomentItem } from "../../edit-plan/tasks/pick-sounds.js";
 import { isBuilt, loadState, clipFile, stillFile, type SceneState } from "./film.js";
 import { paperDir } from "./kit.js";
@@ -200,7 +200,7 @@ function layScenes(run: { state: SceneState; durationMs: number }[]): Laid[] {
 
 async function joinScenes(videoId: string, clips: string[], run: { durationMs: number }[], laid: Laid[], stamp: string): Promise<string> {
   const dir = paperDir(videoId);
-  const out = join(dir, `picture-${createHash("sha1").update(`${stamp}|v2`).digest("hex").slice(0, 12)}.mp4`);
+  const out = join(dir, `picture-${createHash("sha1").update(`${stamp}|v3`).digest("hex").slice(0, 12)}.mp4`);
   if (!existsSync(out)) {
     const sec = (ms: number) => (ms / 1000).toFixed(4);
     const parts = clips.map((_, i) => `[${i}:v]trim=start=${sec(laid[i]!.trimHead * FRAME_MS)}:end=${sec(run[i]!.durationMs - laid[i]!.trimTail * FRAME_MS)},setpts=PTS-STARTPTS,fps=${PAPER_FPS},format=yuv420p[v${i}]`);
@@ -209,8 +209,11 @@ async function joinScenes(videoId: string, clips: string[], run: { durationMs: n
       parts.push(`[${chain}][v${i}]xfade=transition=fade:duration=${sec(OVERLAP_FRAMES * FRAME_MS)}:offset=${sec(laid[i]!.startMs)}[x${i}]`);
       chain = `x${i}`;
     }
+    // xfade hands on 4:4:4 (the picture was "High 4:4:4 Predictive": phones, TikTok and the browser's hardware decoder do not play it,
+    // and "Dựng" lagged on it, 17/12/2026), so the chain is put back to 4:2:0, and a keyframe every second keeps seeking quick.
+    parts.push(`[${chain}]format=yuv420p[vout]`);
     const args = clips.flatMap((c) => ["-i", c]);
-    await ffmpeg([...args, "-filter_complex", parts.join(";"), "-map", `[${chain}]`, "-an", "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", `${out}.tmp.mp4`]);
+    await ffmpeg([...args, "-filter_complex", parts.join(";"), "-map", "[vout]", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-profile:v", "high", "-g", "30", "-crf", "17", "-preset", "fast", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", `${out}.tmp.mp4`]);
     await rename(`${out}.tmp.mp4`, out);
   }
   for (const name of await readdir(dir)) {
@@ -345,12 +348,18 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
     const paperAt: number[] = [];
     const place = async (sound: LibrarySound, scene: number, atMs: number, inMs: number, length: number, fadeInMs: number, fadeOutMs: number, bed = false) => {
       const level = await soundLevel(sound.path, inMs, length);
+      // A window with nothing in it (the library's start point fell before the real click: mouse-click-hd played 330 ms of
+      // silence at volume 2 in scene 7) is no sound: leave it out and say so.
+      if (level !== null && level.max < -60) {
+        notes.push(`Bỏ sound "${sound.id}" ở cảnh ${scene}: đoạn phát im lặng (điểm vào ${inMs} ms nằm trước tiếng thật).`);
+        return;
+      }
       const over = speaking(atMs, atMs + Math.min(length, 800));
       if (sound.id.startsWith("paper:")) paperAt.push(atMs);
       const under = bed ? NATURE_BED_UNDER_VOICE_DB : over ? SFX_UNDER_VOICE_DB : SFX_IN_PAUSE_UNDER_DB;
       sounds.push({
         kind: "sfx", scene, file: await keep(workDir, sound.path), atMs, inMs, durationMs: length, fileMs: sound.durationMs, fadeInMs, fadeOutMs,
-        volume: level === null ? 0.3 : sfxVolume(level, VOICE_PEAK_CEILING_DB, under, bed || over ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB),
+        volume: level === null ? 0.3 : sfxVolume(level, VOICE_PEAK_CEILING_DB, under, bed || over ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB, bed ? 0 : length),
       });
     };
     // Variety (the user, 16/12/2026: "sound effect chọn chán quá"): one sound is heard at most MAX_SAME times a film,
@@ -489,7 +498,8 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
     for (const s of joins) {
       const at = Math.max(0, s.startMs - PAPER_JOIN_LEAD_MS);
       if (paperAt.some((x) => Math.abs(x - at) <= PAPER_JOIN_REACH_MS)) continue;
-      const has = PAPER_LEAVES.filter((id) => byId.has(id));
+      // (A "page flip" the listener hears as a bell or a sting is no page: PAPER_LEAVES is a list of names.)
+      const has = PAPER_LEAVES.filter((id) => byId.has(id) && !heardTonal(byId.get(id)!));
       if (!has.length) {
         notes.push("Thư viện chưa có âm giấy (lật trang) cho chỗ chuyển cảnh.");
         break;

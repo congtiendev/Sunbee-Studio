@@ -11,12 +11,12 @@ registerBusyCounter(() => [...jobs.values()].filter((job) => job.running).length
 
 export function paperJob(videoId: string): PaperBuildStatus {
   const job = jobs.get(videoId);
-  return job ? { ...job, notes: [...job.notes] } : { running: false, step: "", done: 0, total: 0, notes: [] };
+  return job ? { ...job, stages: { ...job.stages }, notes: [...job.notes] } : { running: false, step: "", stages: {}, done: 0, total: 0, notes: [] };
 }
 
 export function startPaperBuild(user: User, videoId: string, request: FilmRequest): PaperBuildStatus {
   if (jobs.get(videoId)?.running) return paperJob(videoId);
-  const status: PaperBuildStatus = { running: true, step: "Chuẩn bị", done: 0, total: 0, startedAt: new Date().toISOString(), notes: [] };
+  const status: PaperBuildStatus = { running: true, step: "Chuẩn bị", stages: {}, done: 0, total: 0, startedAt: new Date().toISOString(), notes: [] };
   jobs.set(videoId, status);
   const run = async () => {
     status.notes.push(
@@ -24,10 +24,18 @@ export function startPaperBuild(user: User, videoId: string, request: FilmReques
         user,
         videoId,
         request,
-        (step) => (status.step = step),
+        (step, staged) => {
+          // An empty step only moves the scenes' stages (a scene is done with its work).
+          if (step) status.step = step;
+          for (const scene of staged?.scenes ?? []) {
+            if (staged?.stage) status.stages[scene] = staged.stage;
+            else delete status.stages[scene];
+          }
+        },
         (done, total) => Object.assign(status, { done, total }),
       )),
     );
+    status.stages = {};
     status.step = "Ghép phim: giọng, hiệu ứng, nhạc, phụ đề";
     status.notes.push(...(await assembleFilm(user, videoId)).notes);
     status.step = "Xong";
@@ -39,6 +47,7 @@ export function startPaperBuild(user: User, videoId: string, request: FilmReques
     })
     .finally(() => {
       status.running = false;
+      status.stages = {};
     });
   return paperJob(videoId);
 }

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PaperScene, PaperShot } from "../../../../shared/paper-film.js";
+import type { PaperScene, PaperShot, PaperStage } from "../../../../shared/paper-film.js";
 import type { ScriptScene, User } from "../../../../shared/types.js";
 import { VIDEO_GENRE_WORDS } from "../../../../shared/video-format.js";
 import { runTask, taskContextFor } from "../../../services/ai/task.js";
@@ -75,7 +75,9 @@ export interface SceneReady {
   lines: SceneState["lines"];
 }
 
-export type Report = (step: string) => void;
+/** Which scenes the report is about and what is being done to them (`stage` null = done with them); a step of "" only moves stages. */
+export type Staged = { scenes: number[]; stage: PaperStage | null };
+export type Report = (step: string, staged?: Staged) => void;
 
 const json = <T>(file: string): Promise<T | null> =>
   readFile(file, "utf8")
@@ -197,7 +199,7 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
   const ctx = taskContextFor(user.id);
   for (let from = 0; from < todo.length; from += PLAN_BATCH) {
     const batch = todo.slice(from, from + PLAN_BATCH);
-    report(`Phân cảnh (skill papercraft): cảnh ${batch.map((r) => r.scene.index).join(", ")}`);
+    report(`Phân cảnh (skill papercraft): cảnh ${batch.map((r) => r.scene.index).join(", ")}`, { scenes: batch.map((r) => r.scene.index), stage: "plan" });
     const scenes: PaperPlanScene[] = batch.map((r) => ({
       index: r.scene.index,
       place: r.scene.place ?? "",
@@ -228,6 +230,7 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
     }
     await mkdir(paperDir(videoId), { recursive: true });
     await writeFile(planFile(videoId), JSON.stringify(plan, null, 1));
+    report("", { scenes: batch.map((r) => r.scene.index), stage: null });
   }
   return plan;
 }
@@ -354,13 +357,14 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
 
   // A card from a run that stopped half-way is looked at again, not thrown away.
   const draft = await readFile(code_, "utf8").catch(() => null);
-  if (!draft) report("Tấm bìa thử: AI viết mã");
+  const cardScene = [ready.scene.index];
+  if (!draft) report("Tấm bìa thử: AI viết mã", { scenes: cardScene, stage: "write" });
   let code = draft ?? (await write());
   let good: { code: string; problems: string[] } | null = null;
   let broken = 0;
   for (let round = 1; round <= CARD_ROUNDS; ) {
     await writeFile(code_, code);
-    report(`Tấm bìa thử: chụp và soát chất liệu (vòng ${round}/${CARD_ROUNDS})`);
+    report(`Tấm bìa thử: chụp và soát chất liệu (vòng ${round}/${CARD_ROUNDS})`, { scenes: cardScene, stage: "check" });
     const shoot = (query: string) =>
       withScene(setup.videoId, dir, setup.canvas, async ({ page, errors }) => ({ errors, frame: errors.length ? null : (await framesAt(page, [3000]))[0]! }), query);
     const lit = await shoot("&test");
@@ -435,7 +439,7 @@ async function filmOne(
   let code: string;
   if (kept && !options.note && !options.redo) code = kept;
   else {
-    report(`Cảnh ${index}: AI viết mã`);
+    report(`Cảnh ${index}: AI viết mã`, { scenes: [index], stage: "write" });
     code = await write(kept && options.note ? { code: kept, problems: [], stills: [] } : undefined, options.note);
   }
 
@@ -444,7 +448,7 @@ async function filmOne(
   let broken = 0;
   for (let round = 1; round <= ROUNDS; ) {
     await writeFile(codeFile(setup.videoId, index), code);
-    report(`Cảnh ${index}: dựng thử, đo và chụp khung (vòng ${round}/${ROUNDS})`);
+    report(`Cảnh ${index}: dựng thử, đo và chụp khung (vòng ${round}/${ROUNDS})`, { scenes: [index], stage: "check" });
     const seen = await look(setup, index, shots, scene.time, palette);
     if (seen.errors.length) {
       broken++;
@@ -452,11 +456,11 @@ async function filmOne(
         if (good) break;
         throw new Error(`Cảnh ${index}: mã cảnh vẫn lỗi sau ${RUN_TRIES} lần — ${seen.errors[0]}`);
       }
-      report(`Cảnh ${index}: AI sửa lỗi chạy`);
+      report(`Cảnh ${index}: AI sửa lỗi chạy`, { scenes: [index], stage: "write" });
       code = await write({ code, problems: [`Mã không chạy: ${seen.errors.slice(0, 5).join("; ")}`], stills: [] });
       continue;
     }
-    report(`Cảnh ${index}: AI soát khung hình (vòng ${round}/${ROUNDS})`);
+    report(`Cảnh ${index}: AI soát khung hình (vòng ${round}/${ROUNDS})`, { scenes: [index], stage: "look" });
     const review = await runTask(
       paperReviewTask,
       { spec: plan.spec, shots: shots.map((s) => ({ order: s.order, from: s.startMs / 1000, to: (s.startMs + s.durationMs) / 1000, what: s.what, camera: s.camera })), images: seen.images, labels: seen.labels, measures: seen.measures, facts: seen.facts },
@@ -471,14 +475,14 @@ async function filmOne(
     if (fix.length === 0 || round === ROUNDS) break;
     round++;
     broken = 0;
-    report(`Cảnh ${index}: AI sửa ${fix.length} lỗi`);
+    report(`Cảnh ${index}: AI sửa ${fix.length} lỗi`, { scenes: [index], stage: "write" });
     code = await write({ code, problems: fix, stills: seen.images.filter((_, i) => must.some((p) => seen.labels[i]!.startsWith(`Shot ${p.shot} `))) });
   }
 
   // The last program that ran (a mend that broke the scene is put aside).
   const best = good!;
   await writeFile(codeFile(setup.videoId, index), best.code);
-  report(`Cảnh ${index}: quay phim (${(sceneMs(shots) / 1000).toFixed(0)} s)`);
+  report(`Cảnh ${index}: quay phim (${(sceneMs(shots) / 1000).toFixed(0)} s)`, { scenes: [index], stage: "film" });
   await withScene(setup.videoId, dir, setup.canvas, async ({ page, errors }) => {
     if (errors.length) throw new Error(`Cảnh ${index}: ${errors[0]}`);
     // Stills of the program that is filmed (a set-aside mend may have left its own).
@@ -547,6 +551,27 @@ export interface FilmRequest {
 }
 
 /**
+ * Only the first half of `filmScenes`: reads the words of the asked scenes (every scene when none are named) and plans
+ * their spec and shots (the storyboard), without writing or filming any scene. The product photos are not needed yet:
+ * they are laid in when a scene's program is written, so they can be added after this. Returns what the person should know.
+ */
+export async function planPaperShots(user: User, videoId: string, scenesAsked: number[], report: Report): Promise<string[]> {
+  const setup = loadPlanSetup(user, videoId);
+  const wanted = scenesAsked.length ? setup.version.scenes.filter((s) => scenesAsked.includes(s.index)) : setup.version.scenes;
+  if (wanted.length === 0) return [];
+  const notes: string[] = [];
+  const indexes = wanted.map((s) => s.index);
+  const voice = await voiceMissing(user, videoId, { fromScene: Math.min(...indexes), toScene: Math.max(...indexes) }, (read, of) =>
+    report(`Đọc lời cho các cảnh chưa có giọng (${read}/${of})`),
+  );
+  if (voice.note) notes.push(voice.note);
+  const fresh = loadPlanSetup(user, videoId);
+  const scenes = fresh.version.scenes.filter((s) => indexes.includes(s.index));
+  await storyboard(fresh, user, await voiced(user, videoId, scenes), false, report);
+  return notes;
+}
+
+/**
  * Films the asked scenes (every unfilmed one when none are named). A scene that fails is reported and the others go on.
  * Returns what the person should know.
  */
@@ -562,8 +587,13 @@ export async function filmScenes(user: User, videoId: string, request: FilmReque
   if (wanted.length === 0) return [];
   const notes: string[] = [];
 
-  report("Đọc lời cho các cảnh chưa có giọng");
-  const voice = await voiceMissing(user, videoId, { fromScene: Math.min(...wanted.map((s) => s.index)), toScene: Math.max(...wanted.map((s) => s.index)) });
+  const wantedIndexes = wanted.map((s) => s.index);
+  report("Đọc lời cho các cảnh chưa có giọng", { scenes: wantedIndexes, stage: "voice" });
+  // The reading shows its own bar (a scene read of the stretch), the way the filming does after it.
+  const voice = await voiceMissing(user, videoId, { fromScene: Math.min(...wantedIndexes), toScene: Math.max(...wantedIndexes) }, (read, of) => {
+    progress(read, of);
+    report(`Đọc lời cho các cảnh chưa có giọng (${read}/${of})`);
+  }).finally(() => report("", { scenes: wantedIndexes, stage: null }));
   if (voice.note) notes.push(voice.note);
   // Reading may have planned how each scene is read, which its hash holds: the scenes as they are now.
   const fresh = loadPlanSetup(user, videoId);
@@ -573,7 +603,7 @@ export async function filmScenes(user: User, videoId: string, request: FilmReque
   const plan = await storyboard(fresh, user, ready, Boolean(request.redo && !request.note), report);
 
   // Skill workflow step 2: the material is proven on a test card before any scene is built.
-  const card = await testCard(fresh, user, ready[0]!, plan, report);
+  const card = await testCard(fresh, user, ready[0]!, plan, report).finally(() => report("", { scenes: [ready[0]!.scene.index], stage: null }));
   let done = 0;
   progress(0, ready.length);
   const one = async (r: SceneReady) => {
@@ -586,6 +616,7 @@ export async function filmScenes(user: User, videoId: string, request: FilmReque
       logger.warn("paper scene failed", { videoId, scene: r.scene.index, error: message });
       notes.push(message);
     }
+    report("", { scenes: [r.scene.index], stage: null });
     progress(++done, ready.length);
   };
   // The first scene sets the people and the print: the rest are written from it, a few at a time.

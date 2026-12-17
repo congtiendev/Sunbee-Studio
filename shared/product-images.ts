@@ -37,7 +37,7 @@ export interface ProductPhotosState {
   /** The genre needs product photos before step 2 makes anything. */
   required: boolean;
   images: VideoProductImage[];
-  /** The user's reference photos (`MAX_PRODUCT_REFERENCES` at most), attached to the prompts. */
+  /** The user's reference photos (no limit on how many), attached to the prompts. */
   references: VideoProductImage[];
   /** The photos the scenes ask for; null until the AI has read them. */
   plan: ProductPhotoPlan | null;
@@ -51,8 +51,6 @@ export interface ProductPhotosState {
 
 /** The most photos a video keeps (and the most its scenes may ask for). */
 export const MAX_PRODUCT_IMAGES = 8;
-/** The most reference photos a video keeps (they are not among `MAX_PRODUCT_IMAGES`). */
-export const MAX_PRODUCT_REFERENCES = 4;
 /** The biggest product photo accepted. */
 export const MAX_PRODUCT_IMAGE_BYTES = 15 * 1024 * 1024;
 

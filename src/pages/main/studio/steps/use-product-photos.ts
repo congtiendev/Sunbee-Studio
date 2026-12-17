@@ -3,7 +3,6 @@ import { apiClient } from "@/lib/api-client";
 import JSZip from "jszip";
 import {
   MAX_PRODUCT_IMAGES,
-  MAX_PRODUCT_REFERENCES,
   matchPhotoFiles,
   photosBySlot,
   type ProductPhotosState,
@@ -139,8 +138,7 @@ export function useProductPhotos(videoId: string) {
     /** The user's own photos of the product (any background, even a hand): attached to the ChatGPT prompts, filling no place. */
     addReference: (files: File[]) =>
       run("reference", async () => {
-        const room = MAX_PRODUCT_REFERENCES - (state?.references.length ?? 0);
-        for (const file of files.slice(0, Math.max(0, room))) {
+        for (const file of files) {
           const image = await apiClient.videos.productImages.add(
             videoId,
             file,
@@ -149,10 +147,6 @@ export function useProductPhotos(videoId: string) {
           );
           withReferences((list) => [...list, image]);
         }
-        if (files.length > room)
-          setNote(
-            `Chỉ giữ tối đa ${MAX_PRODUCT_REFERENCES} ảnh tham chiếu: bỏ ${files.length - room} ảnh.`,
-          );
       }),
     /** Files (images, or zips of them) laid by name into the plan's places; what the names don't place fills the empty places in name order. */
     importFiles: (files: File[]) =>

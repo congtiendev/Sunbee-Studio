@@ -33,6 +33,8 @@ export interface SoundOption {
   /** How long it rings (ms), bright/dark, rising/falling. */
   activeMs: number;
   tone: string;
+  /** What a listening model really heard in it (the name may lie), best first. */
+  heard?: string[];
   /** When to use it, from the catalog ("Dùng khi …"). */
   use?: string;
 }
@@ -142,9 +144,9 @@ export const pickSoundsTask = defineTask<PickSoundsInput, PickSoundsOutput>({
       "NGHĨA ÂM THANH:",
       ...input.meanings.map((m) => `- ${m.key}: ${m.vi}`),
       "",
-      "THƯ VIỆN (id | tên | nghĩa | độ dài vang | âm sắc | dùng khi) — chọn theo \"dùng khi\" của từng âm, không theo tên:",
+      "THƯ VIỆN (id | tên | nghĩa | độ dài vang | âm sắc | NGHE THẬT | dùng khi) — chọn theo \"dùng khi\" và \"nghe thật\" (một mô hình nghe đã nghe file: tên file có thể sai), không theo tên:",
       ...input.sounds.map(
-        (s) => `- ${s.id} | ${s.name} | ${s.meanings.join(", ") || "?"} | ${s.activeMs} ms | ${s.tone}${s.use ? ` | ${s.use}` : ""}`,
+        (s) => `- ${s.id} | ${s.name} | ${s.meanings.join(", ") || "?"} | ${s.activeMs} ms | ${s.tone}${s.heard ? ` | nghe thật: ${s.heard.join(", ")}` : ""}${s.use ? ` | ${s.use}` : ""}`,
       ),
       "",
       "CÁC KHOẢNH KHẮC (theo thời gian):",

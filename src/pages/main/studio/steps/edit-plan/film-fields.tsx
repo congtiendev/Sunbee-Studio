@@ -44,6 +44,41 @@ export function SecondsField({ label, ms, changed, onChange }: { label: string; 
   );
 }
 
+/** The most a place sound can be raised to (the level slider of a film's sounds stops at 300 %). */
+const AMBIENCE_MAX_VOLUME = 3;
+
+/** All the place-sound clips of a film at once: how far above or under the level they were built at. */
+export function AmbienceLevelFields({ timeline, edits }: { timeline: Timeline; edits: SoundEdits }) {
+  const t = useTranslations("agentEditor.film");
+  const clips = timeline.audio.filter((c) => c.id.startsWith("amb-") && !edits.staged.sfx[c.id]?.remove);
+  if (clips.length === 0) return null;
+  // The shift now: from the first clip with a level staged (the slider sets every clip alike); none staged = as built.
+  const first = clips.find((c) => edits.staged.sfx[c.id]?.volume !== undefined);
+  const db = first && first.volume > 0 ? Math.round(20 * Math.log10((edits.staged.sfx[first.id]!.volume ?? first.volume) / first.volume)) : 0;
+  return (
+    <section className="space-y-1.5 border-t border-[#333] pt-2.5">
+      <div className="flex items-center gap-2">
+        <p className="me-auto text-[9px] font-semibold tracking-wide text-[#8A8A8A] uppercase">{t("ambienceAllTitle")}</p>
+        {db !== 0 && <PanelButton onClick={() => edits.setAmbienceDb(clips, 0, AMBIENCE_MAX_VOLUME)}>{t("reset")}</PanelButton>}
+      </div>
+      <p className="text-[10px] leading-snug text-[#8A8A8A]">{t("ambienceAll", { count: clips.length })}</p>
+      <Row label={t("ambienceAllLevel")}>
+        <input
+          type="range"
+          min={-12}
+          max={18}
+          step={1}
+          aria-label={t("ambienceAllLevel")}
+          value={db}
+          onChange={(e) => edits.setAmbienceDb(clips, Number(e.target.value), AMBIENCE_MAX_VOLUME)}
+          className="h-1 flex-1 cursor-pointer accent-[#4BA3FF]"
+        />
+        <span className="w-10 text-end text-[#4BA3FF] tabular-nums">{db > 0 ? `+${db}` : db} dB</span>
+      </Row>
+    </section>
+  );
+}
+
 /** The font and size of all the subtitles of a film. */
 export function SubtitleStyleFields({ timeline, edits }: { timeline: Timeline; edits: SoundEdits }) {
   const t = useTranslations("agentEditor.film");

@@ -270,6 +270,12 @@ export function EditWorkspace({
     setSelected(id);
     if (id) setSceneFocus(null);
     stopListening();
+    // A sound picked: the picture goes to where it sounds (the user, 17/12/2026: "bấm sound đoạn nào thì hình nhảy đến đoạn đó").
+    const sound = id ? edits.soundNow(id) : null;
+    if (sound) {
+      seek(sound.startMs);
+      setFromMs((from) => (sound.startMs < from || sound.startMs > from + spanMs ? sound.startMs - spanMs * 0.1 : from));
+    }
   };
   const sceneNow = scenes.find((s) => playMs >= s.startMs && playMs < s.startMs + s.durationMs) ?? scenes.at(-1);
   const lineNow = anchorAt(spokenLines(timeline), playMs);
@@ -466,6 +472,19 @@ export function EditWorkspace({
     const anchor = anchorAt(spokenLines(timeline), at);
     if (!sound || !anchor) return;
     if (player.playing) toggle();
+    // Dropped on an empty slot ("CHÈN ÂM …", drawn dashed): the sound goes into that slot, not beside it.
+    const slot =
+      lane === "sfx"
+        ? timeline.audio.find((c) => {
+            const path = timeline.media.find((m) => m.id === c.mediaId)?.path ?? "";
+            return /(?:^|[\\/])CHÈN ÂM/.test(path) && at >= c.startMs - 150 && at <= c.startMs + c.durationMs + 150 && !edits.replacementOf(c.id);
+          })
+        : undefined;
+    if (slot) {
+      edits.replaceClip(slot.id, sound);
+      select(slot.id);
+      return;
+    }
     const scene = scenes.find((sc) => at >= sc.startMs && at < sc.startMs + sc.durationMs);
     const id = lane === "ambience" ? edits.addAmbience(sound, anchor, Math.max(3000, (scene ? scene.startMs + scene.durationMs : total) - at)) : edits.addSound(sound, anchor);
     select(id);

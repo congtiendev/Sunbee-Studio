@@ -49,6 +49,14 @@ export const GENRE_DEFAULT_VOICE: Partial<Record<VideoGenre, string>> = {
   comedy: "Adam bựa",
 };
 
+/**
+ * The frame shape a genre starts with, when the video hasn't picked its own: a sales video is a vertical, TikTok-shop
+ * video (the user, 17/12/2026: "video bán hàng mặc định chọn 9:16"). Genres not listed keep the app's default.
+ */
+export const GENRE_DEFAULT_FRAME_RATIO: Partial<Record<VideoGenre, "9:16">> = {
+  sales: "9:16",
+};
+
 /** A video made before formats existed is an image video. */
 export const DEFAULT_VIDEO_FORMAT: VideoFormat = "image";
 

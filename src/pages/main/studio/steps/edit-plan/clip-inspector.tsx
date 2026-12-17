@@ -9,7 +9,7 @@ import { addLength, cueKey, spokenLines } from "./edit-staging";
 import { mediaUrl } from "./editor-audio";
 import { addUrl, musicBase } from "./editor-playback";
 import { refOf, soundKindOf } from "./editor-timeline";
-import { SecondsField, SubtitleStyleFields } from "./film-fields";
+import { AmbienceLevelFields, SecondsField, SubtitleStyleFields } from "./film-fields";
 import { clock, listenTo, stopListening } from "./listen";
 import type { SoundEdits } from "./use-sound-edits";
 
@@ -196,6 +196,7 @@ export function ClipInspector({
             ))}
           </ul>
         )}
+        {film && <AmbienceLevelFields timeline={timeline} edits={edits} />}
         {film && <SubtitleStyleFields timeline={timeline} edits={edits} />}
       </div>
     );
@@ -228,6 +229,7 @@ export function ClipInspector({
             </>
           )}
         </div>
+        {!swapped && name.startsWith("CHÈN ÂM") && <p className="text-xs text-amber-600 dark:text-amber-400">{tp("slotHint")}</p>}
         <Row label={t("level")}>
           <Level value={level} max={levelMax} disabled={edit?.remove && !swapped} onChange={(v) => (swapped ? edits.setAdd(staged.adds.indexOf(swapped), { volume: v }) : edits.setSfx(clip.id, { volume: v }))} />
         </Row>
@@ -238,6 +240,7 @@ export function ClipInspector({
           </>
         )}
         {film && !edit?.remove && clipId && soundTools(clipId)}
+        {film && ref.kind === "ambience" && <AmbienceLevelFields timeline={timeline} edits={edits} />}
       </div>
     );
   } else if (ref.kind === "cue") {

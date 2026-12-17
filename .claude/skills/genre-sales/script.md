@@ -35,5 +35,5 @@ Sản phẩm là LỜI GIẢI của nỗi đau, không phải chủ đề của 
 ## Ghi chú theo quy trình chung
 
 - `[CHƯƠNG: …]` không cần cho video dưới 90 giây.
-- Nhạc nền: nhẹ, vào sau câu móc, ra ở câu chốt (`[NHẠC NỀN VÀO: …]` / `[NHẠC NỀN RA]`); không nhạc dưới câu móc.
+- Nhạc nền: nhẹ, êm; video bán hàng ngắn được phủ cả video (ghi `[NHẠC NỀN VÀO: …]` ngay đầu và `[NHẠC NỀN RA]` ở câu chốt), hoặc chỉ vào sau câu móc nếu câu móc cần nghe rõ một mình.
 - Giọng đọc: nhanh, rõ, thân mật; `[GIỌNG: …]` chỉ khi đổi cảm xúc rõ (câu hậu quả hơi nặng, câu chốt nhẹ). Ít thẻ cảm xúc.

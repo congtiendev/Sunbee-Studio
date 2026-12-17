@@ -3,7 +3,6 @@ import multer from "multer";
 import {
   MAX_PRODUCT_IMAGE_BYTES,
   MAX_PRODUCT_IMAGES,
-  MAX_PRODUCT_REFERENCES,
   needsProductImages,
   type ProductPhotosState,
 } from "../../shared/product-images.js";
@@ -165,12 +164,6 @@ router.post(
     const name = decodeFilename(req.file.originalname);
     // A reference photo (the user's own, attached to the ChatGPT prompts): fills no place and is never laid in a shot.
     if ((req.body as { reference?: unknown }).reference === "1") {
-      if (listProductReferences(video.id).length >= MAX_PRODUCT_REFERENCES) {
-        res.status(400).json({
-          error: `Tối đa ${MAX_PRODUCT_REFERENCES} ảnh tham chiếu cho một video.`,
-        });
-        return;
-      }
       const stored = await saveFile(
         req.user!.id,
         "product-image",

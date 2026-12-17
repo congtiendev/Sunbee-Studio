@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { dataDir } from "../../env.js";
 import {
   findSystemSound,
@@ -244,6 +246,13 @@ export interface LibrarySound extends SoundFeatures {
   /** When to use it, when the catalog says ("Dùng khi …"). */
   use?: string;
   /**
+   * What it REALLY sounds like (CLAP labels, `scripts/label-sounds.ts`), best first: names lie ("page flip 04" is a
+   * bell, "tay quơ sột soạt vải chăn" is paper tearing). Absent until the library has been labelled.
+   */
+  heard?: string[];
+  /** How sure the listener is of `heard[0]` (0–1). */
+  heardScore?: number;
+  /**
    * A meme sound (a clip of the internet's memes: Vine boom, Bruh, Raaar… — from myinstants, or named "meme"), as
    * opposed to a plain effect (pop, whoosh, chime). A meme popping up in a Threads video sounds with one of these.
    */
@@ -266,6 +275,49 @@ function isMemeSound(sound: {
   tags: readonly string[];
 }): boolean {
   return sound.tags.includes("myinstants") || /\bmeme\b/i.test(sound.name);
+}
+
+
+/** Labels a sound can be heard as, and the meanings each can honestly carry (`heard-labels.json`, shared with the labeller). */
+const HEARD_LABELS = JSON.parse(readFileSync(fileURLToPath(new URL("./heard-labels.json", import.meta.url)), "utf8")) as { label: string; meanings: SoundMeaning[]; firm?: true }[];
+/** A label this sure of itself is believed over the file's name… */
+const HEARD_SURE = 0.55;
+/** …and a label at least this likely is told to the AI. */
+const HEARD_SHOWN = 0.25;
+
+/** What the labeller heard in each sound (`data/cache/sound-heard.json`), by sound id; {} before it has run. */
+function readHeard(): Record<string, { heard: { label: string; score: number }[] }> {
+  try {
+    return JSON.parse(readFileSync(join(dataDir(), "cache", "sound-heard.json"), "utf8")) as Record<string, { heard: { label: string; score: number }[] }>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The meanings a name gave a sound, less those its sound contradicts: when the labeller is sure it hears something
+ * (a bell, a breath, paper tearing) whose meanings do not include this one, the name was wrong (only the labels marked `firm`). Meme (comic) meanings
+ * are never judged — a meme is speech and noise by nature — nor are meanings written by hand in the catalog.
+ */
+export function heardMeanings(meanings: SoundMeaning[], heard: { label: string; score: number }[] | undefined): SoundMeaning[] {
+  const top = heard?.[0];
+  if (!top || top.score < HEARD_SURE) return meanings;
+  if (top.score >= 0.8 && TONAL_LABELS.has(top.label)) return meanings.filter((m) => !MATERIAL_MEANINGS.has(m));
+  const known = HEARD_LABELS.find((l) => l.label === top.label);
+  // Only a label the listener tells apart reliably (a bell, a breath, tearing paper) can overrule a name: short sharp
+  // sounds all read as "pop", "glitch" or "sting", which says nothing.
+  if (!known?.firm) return meanings;
+  return meanings.filter((m) => SOUND_MEANINGS[m].comedy || known.meanings.includes(m));
+}
+
+/** Labels of tonal sounds (a bell, a chime, a sting, music): never a page, a rustle or a step, whatever the file is called. */
+const TONAL_LABELS = new Set(["a bell ding", "a magical sparkle chime", "a short musical sting", "music", "glass clinking"]);
+
+const MATERIAL_MEANINGS = new Set<SoundMeaning>(["paper", "tear", "rustle", "pencil", "whoosh", "footsteps", "typing", "breath", "door", "lock"]);
+
+/** A sound the listener is sure is tonal ("page flip 04" is a sting): it cannot stand for a material sound such as a page turn. */
+export function heardTonal(sound: Pick<LibrarySound, "heard" | "heardScore">): boolean {
+  return (sound.heardScore ?? 0) >= 0.8 && TONAL_LABELS.has(sound.heard?.[0] ?? "");
 }
 
 /** A meaning written on a sound in the catalog (tag `nghia:<meaning>`): set by hand, it beats the guess from the name. */
@@ -342,6 +394,7 @@ export function soundLibrary(): Promise<LibrarySound[]> {
       // first run
     }
     let changed = false;
+    const heardStore = readHeard();
     const out: LibrarySound[] = [];
     for (const sound of getSystemSoundLibrary().sounds) {
       if (sound.category === "music" || sound.duration > MAX_SOUND_SEC)
@@ -367,7 +420,8 @@ export function soundLibrary(): Promise<LibrarySound[]> {
         const m = TAG_MEANING.exec(t)?.[1];
         return m && m in SOUND_MEANINGS ? [m as SoundMeaning] : [];
       });
-      const meanings = tagged.length
+      const heard = heardStore[sound.id]?.heard;
+      const named = tagged.length
         ? tagged
         : NAMED.filter(
             ([m, re, fits]) =>
@@ -375,6 +429,9 @@ export function soundLibrary(): Promise<LibrarySound[]> {
               (!fits || fits(features)) &&
               (sound.duration <= MAX_ACCENT_SEC || LONG_MEANINGS.has(m)),
           ).map(([m]) => m);
+      const meanings = tagged.length ? named : heardMeanings(named, heard);
+      const heardWords = (heard ?? []).filter((h) => h.score >= HEARD_SHOWN).map((h) => h.label);
+      const heardScore = heard?.[0]?.score;
       out.push({
         id: sound.id,
         name: sound.name,
@@ -383,6 +440,7 @@ export function soundLibrary(): Promise<LibrarySound[]> {
         meanings: [...new Set(meanings)],
         ...(isMemeSound(sound) ? { meme: true } : {}),
         ...(found.use ? { use: found.use } : {}),
+        ...(heardWords.length ? { heard: heardWords, heardScore } : {}),
         ...features,
       });
     }

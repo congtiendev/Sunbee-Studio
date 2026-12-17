@@ -229,7 +229,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       volume:
         level === null
           ? PICKED_SFX_VOLUME
-          : sfxVolume(level, voicePeakDb, overVoice ? underVoiceDb : SFX_IN_PAUSE_UNDER_DB, overVoice ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB),
+          : sfxVolume(level, voicePeakDb, overVoice ? underVoiceDb : SFX_IN_PAUSE_UNDER_DB, overVoice ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB, length),
       fadeOutMs: length < sound.durationMs ? Math.min(300, Math.floor(length / 3)) : undefined,
     });
   }
@@ -341,7 +341,7 @@ export async function finishPlan(ctx: FinishContext): Promise<EditPlanResponse> 
       const level = await soundLevel(sound.path, from, length);
       return level === null
         ? 0.3
-        : sfxVolume(level, voicePeakDb, overVoice ? underVoiceDb : SFX_IN_PAUSE_UNDER_DB, overVoice ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB);
+        : sfxVolume(level, voicePeakDb, overVoice ? underVoiceDb : SFX_IN_PAUSE_UNDER_DB, overVoice ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB, length);
     };
     // A riser builds INTO its moment: the last seconds of its build (its loudest part), ending a breath
     // before the moment — not starting on it, when the moment has already come.

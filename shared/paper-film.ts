@@ -34,10 +34,15 @@ export interface PaperScene {
   builtAt: string | null;
 }
 
+/** The kind of work a scene is in the middle of while the film is made (the cursors' jobs; a scene not in the list is waiting or done). */
+export type PaperStage = "plan" | "voice" | "write" | "check" | "look" | "film";
+
 export interface PaperBuildStatus {
   running: boolean;
   /** What is being done now, in words. */
   step: string;
+  /** The scenes being worked on right now and what is being done to each (the agent cursors stand on them). */
+  stages: Record<number, PaperStage>;
   done: number;
   total: number;
   startedAt?: string;

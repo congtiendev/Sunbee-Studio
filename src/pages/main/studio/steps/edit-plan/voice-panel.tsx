@@ -10,6 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { RunCursors, type RunJob } from "../../run-cursors";
 import { useTranslations } from "@/i18n";
 import { MicrophoneIcon, PlayIcon } from "@/icons";
 import { apiClient } from "@/lib/api-client";
@@ -35,6 +36,8 @@ const PROFILE = "profile:";
 const PRESET = "preset:";
 /** Scenes read aloud per request — small enough for the bar to move and "Stop" to answer quickly. */
 const SCENES_PER_REQUEST = 3;
+/** The job of reading the scenes aloud, for the agent cursors. */
+const READ_JOBS: RunJob[] = [{ id: "voice", name: "Narrator", member: 0, targets: ["[data-run=voice]"] }];
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -278,7 +281,7 @@ export default function VoicePanel({
   const voicedMs = voicedHere.reduce((sum, line) => sum + line.durationMs, 0);
 
   return (
-    <section className="space-y-3 rounded-2xl bg-gray-50 p-4 dark:bg-white/[0.04]">
+    <section className="relative space-y-3 rounded-2xl bg-gray-50 p-4 dark:bg-white/[0.04]">
       <div>
         <h3 className="text-sm font-semibold text-gray-800 dark:text-white/90">
           {t("title")}
@@ -291,6 +294,7 @@ export default function VoicePanel({
       <div className="flex flex-wrap items-end gap-3">
         {/* The chosen voice's cover, as in the voice library. */}
         <span
+          data-run="voice"
           className={cn(
             "flex size-12 shrink-0 items-center justify-center rounded-lg bg-linear-to-br text-white shadow-theme-xs",
             selected ? coverOf(selected.name) : "from-gray-400 to-gray-600",
@@ -406,6 +410,7 @@ export default function VoicePanel({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+      <RunCursors running={busy} jobs={READ_JOBS} units={unvoicedScenes.length} />
     </section>
   );
 }

@@ -130,6 +130,20 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
   }, []);
 
   const setSfx = (clipId: string, patch: Staged["sfx"][string]) => setStaged((s) => ({ ...s, sfx: { ...s.sfx, [clipId]: { ...s.sfx[clipId], ...patch } } }));
+  /** Every place-sound clip of a film louder or softer by `db` from the level it was built at (0 = as built), as one step. */
+  const setAmbienceDb = (clips: { id: string; volume: number }[], db: number, max: number) =>
+    setStaged((s) => {
+      const next = { ...s.sfx };
+      for (const clip of clips) {
+        if (next[clip.id]?.remove) continue;
+        const { volume: _was, ...rest } = next[clip.id] ?? {};
+        const volume = Math.min(max, Math.round(clip.volume * 10 ** (db / 20) * 1000) / 1000);
+        const entry = db === 0 ? rest : { ...rest, volume };
+        if (Object.keys(entry).length === 0) delete next[clip.id];
+        else next[clip.id] = entry;
+      }
+      return { ...s, sfx: next };
+    });
   const toggleRemove = (clipId: string) =>
     setStaged((s) => {
       const next = { ...s.sfx };
@@ -172,28 +186,33 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     setStaged((s) => ({ ...s, musicAdds: s.musicAdds.map((m, i) => (i === index ? { ...m, volume: Math.max(0, volume) } : m)) }));
   const removeMusicAdd = (index: number) => setStaged((s) => ({ ...s, musicAdds: s.musicAdds.filter((_, i) => i !== index) }));
 
+  /** A built sound swapped for a library one (the picker's "replace", or a sound dropped on an empty slot of the timeline). */
+  const replaceClip = (clipId: string, sound: SystemSound) => {
+    const clip = effects.find((c) => c.id === clipId);
+    const moved = clip ? staged.sfx[clip.id] : undefined;
+    const anchor = clip ? anchorAt(cues, clip.startMs + (moved?.shiftMs ?? 0)) : null;
+    if (!clip || !anchor) return;
+    // An ambience swapped stays an ambience, as long as the one it replaces.
+    const ambience = clip.id.startsWith("amb-")
+      ? { ambience: true, durationMs: moved?.durationMs ?? clip.durationMs }
+      : clip.role === "music"
+        ? { music: true, durationMs: moved?.durationMs ?? clip.durationMs }
+        : {};
+    setStaged((s) => ({
+      ...s,
+      sfx: { ...s.sfx, [clip.id]: { remove: true } },
+      adds: [
+        ...s.adds.filter((a) => a.replaces !== clip.id),
+        { systemId: sound.id, name: sound.name, cueId: anchor.cueId, offsetMs: anchor.offsetMs, volume: s.sfx[clip.id]?.volume ?? clip.volume, replaces: clip.id, fileMs: fileOf(sound), ...ambience },
+      ],
+    }), true);
+  };
+
   /** The sound the library gave, put where the picker asked: swapped for a clip, or added at a line of the scene. */
   const chosenSound = (sound: SystemSound) => {
     if (!picker) return;
     if (picker.kind === "replace") {
-      const clip = effects.find((c) => c.id === picker.clipId);
-      const moved = clip ? staged.sfx[clip.id] : undefined;
-      const anchor = clip ? anchorAt(cues, clip.startMs + (moved?.shiftMs ?? 0)) : null;
-      if (!clip || !anchor) return;
-      // An ambience swapped stays an ambience, as long as the one it replaces.
-      const ambience = clip.id.startsWith("amb-")
-        ? { ambience: true, durationMs: moved?.durationMs ?? clip.durationMs }
-        : clip.role === "music"
-          ? { music: true, durationMs: moved?.durationMs ?? clip.durationMs }
-          : {};
-      setStaged((s) => ({
-        ...s,
-        sfx: { ...s.sfx, [clip.id]: { remove: true } },
-        adds: [
-          ...s.adds.filter((a) => a.replaces !== clip.id),
-          { systemId: sound.id, name: sound.name, cueId: anchor.cueId, offsetMs: anchor.offsetMs, volume: s.sfx[clip.id]?.volume ?? clip.volume, replaces: clip.id, fileMs: fileOf(sound), ...ambience },
-        ],
-      }), true);
+      replaceClip(picker.clipId, sound);
       setPicker(null);
     } else if (picker.kind === "add") {
       if (!cues.some((c) => c.id === picker.cueId)) return;
@@ -617,9 +636,11 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     error,
     setError,
     setSfx,
+    setAmbienceDb,
     toggleRemove,
     setWords,
     replacementOf,
+    replaceClip,
     undoReplace,
     setCue,
     setBed,

@@ -1,4 +1,5 @@
 import { Spinner } from "@/components/ui/spinner";
+import { RunCursors, type RunJob } from "../../../run-cursors";
 import { useLocale, useTranslations } from "@/i18n";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/utils";
@@ -10,6 +11,9 @@ const DARK_BUTTON =
   "flex h-7 cursor-pointer items-center gap-1.5 rounded-md bg-[#2A2A2A] px-2.5 text-xs font-semibold text-[#E5E5E5] transition-colors hover:bg-[#353535] disabled:cursor-not-allowed disabled:opacity-40";
 const SMALL_BUTTON =
   "cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium text-[#8AB8F0] transition-colors hover:bg-[#2D8CEB]/15 disabled:cursor-not-allowed disabled:opacity-40";
+
+/** The job of writing the title and thumbnail ideas, for the agent cursors. */
+const PACKAGING_JOBS: RunJob[] = [{ id: "packaging", name: "Copywriter", member: 1, targets: ["[data-run=packaging]"] }];
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -151,11 +155,11 @@ export default function PackagingPanel({
   };
 
   return (
-    <div className="space-y-3">
+    <div className="relative space-y-3">
       <div className="space-y-2 rounded-md bg-[#1F1F1F] p-3">
         <p className="text-xs leading-relaxed text-[#B5B5B5]">{t("hint")}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={!versionId || dirty || running || !loaded} onClick={() => void run()} className={DARK_BUTTON}>
+          <button type="button" data-run="packaging" disabled={!versionId || dirty || running || !loaded} onClick={() => void run()} className={DARK_BUTTON}>
             {running && <Spinner />}
             {running ? t("running") : packaging ? t("again") : t("run")}
           </button>
@@ -201,6 +205,7 @@ export default function PackagingPanel({
           )}
         </>
       )}
+      <RunCursors running={running} jobs={PACKAGING_JOBS} />
     </div>
   );
 }

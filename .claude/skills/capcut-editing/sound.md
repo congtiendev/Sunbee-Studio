@@ -108,7 +108,7 @@ Tùng cũng chuẩn bị kho trước ("cứ tải hết về, khi nào cần th
 | Tầng | Là gì | Cách dùng |
 |---|---|---|
 | Giọng đọc | Lời kể / lời thoại | To nhất, ≈ −16 LUFS. Mọi thứ khác nhường giọng. |
-| Nhạc nền | Nhịp và cảm xúc chung | Dưới giọng 10–16 dB, nổi lên trong khoảng nghỉ. **Sunbee: chỉ ở đoạn kịch bản ghi cần nhạc, không phủ cả video** (luật nhà). |
+| Nhạc nền | Nhịp và cảm xúc chung | Dưới giọng 10–16 dB, nổi lên trong khoảng nghỉ. **Sunbee: video dài chỉ ở đoạn kịch bản ghi cần nhạc; video ngắn (≤ ~90 s, nhất là bán hàng) nhạc được phủ cả video** (luật nhà, audio-mix §9). |
 | 1. **Không khí nền (ambience)** | Tiếng của NƠI chốn | Rất nhỏ, chạy suốt. "Người nghe không nhận ra, nhưng tắt đi là ra cái chất khác hoàn toàn." Người mới edit hay thiếu đúng tầng này. |
 | 2. **Âm thật (foley)** | Tiếng của đúng hành động trên hình | Khớp từng khung với hành động. |
 | 3. **Âm nhấn** | Tiếng không có thật: whoosh, riser, hit, meme | Ít, đúng chỗ, sau khi tầng 1–2 đã đủ. |
