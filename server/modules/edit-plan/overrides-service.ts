@@ -151,6 +151,7 @@ export function parseOps(value: unknown): EditOp[] {
           ...(op.fadeOutMs !== undefined ? { fadeOutMs: op.fadeOutMs as number } : {}),
           ...(op.music === true ? { music: true } : {}),
           ...(op.loop === true ? { loop: true } : {}),
+          ...(op.leveled === true && op.music === true ? { leveled: true } : {}),
         };
       }
       case "sfx.remove":
@@ -231,7 +232,13 @@ export function parseOps(value: unknown): EditOp[] {
         const font = op.font as { id?: unknown; name?: unknown } | undefined;
         if (font !== undefined && (!font || !str(font.id) || !/^[\w-]+$/.test(font.id) || !str(font.name))) throw bad();
         if (op.size !== undefined && !num(op.size)) throw bad();
-        return { kind: "text.style", ...(font ? { font: { id: font.id as string, name: font.name as string } } : {}), ...(op.size !== undefined ? { size: op.size as number } : {}) };
+        if (op.y !== undefined && !num(op.y)) throw bad();
+        return {
+          kind: "text.style",
+          ...(font ? { font: { id: font.id as string, name: font.name as string } } : {}),
+          ...(op.size !== undefined ? { size: op.size as number } : {}),
+          ...(op.y !== undefined ? { y: op.y as number } : {}),
+        };
       }
       case "gap.set":
         if (!str(op.afterVoiceClip) || !num(op.ms) || op.ms < 0) throw bad();
@@ -274,7 +281,7 @@ export async function prepareOps(value: unknown): Promise<EditOp[]> {
   const ops = parseOps(value);
   for (const op of ops) {
     if ((op.kind === "music.set" || op.kind === "music.cue") && op.sound) op.sound.lufs = await integratedLufs(op.sound.path, 300);
-    if (op.kind === "music.add") op.sound.lufs = await integratedLufs(op.sound.path, 300);
+    if (op.kind === "music.add" || (op.kind === "sfx.add" && op.leveled)) op.sound.lufs = await integratedLufs(op.sound.path, 300);
   }
   return ops;
 }

@@ -113,6 +113,20 @@ export const TIME_PRESSURE = /đếm ngược|hạn chót|deadline|hết giờ|c
 /** Ambience sits this far under the voice's loudness: unnoticed until it's gone. */
 // (22/11/2026: 24 dB under the voice was inaudible in a silent beat — "một số cảnh bị im lặng"; 20 dB is a room you can just hear.)
 export const AMBIENCE_UNDER_VOICE_DB = 20;
+/**
+ * A place whose sound source fills the picture close by (a queue of motorbikes at the red light, a packed market):
+ * heard plainly, not as a far bed (the user 16/12/2026, Khẩu trang V14 scene 10: "chỗ này có nhiều xe máy không nghe
+ * tiếng gì cả" — the traffic in front of the camera sat 20 dB under the voice).
+ */
+export const AMBIENCE_NEAR_UNDER_VOICE_DB = 12;
+/**
+ * A place's nature heard through the whole scene (a far chorus of cicadas over a summer street): a bed, not an
+ * accent, so it sits between the effects (9 dB under the voice) and the place ambience (20 dB): Khẩu trang V16,
+ * where the chorus was dropped for landing with the scene's first accent.
+ */
+export const NATURE_BED_UNDER_VOICE_DB = 16;
+/** A nature sound at least this long is a bed under the scene (a chorus), not a one-off (a leaf rustle). */
+export const NATURE_BED_MIN_MS = 3000;
 
 /** The whole mix: no 100 ms window above this sample peak (an effect making it run hotter is turned down by at most this much)… */
 export const MIX_PEAK_CEILING_DB = -1;

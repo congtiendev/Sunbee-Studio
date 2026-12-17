@@ -65,7 +65,7 @@ export interface AmbienceSegment {
 /** The library's place recordings. */
 function candidates() {
   return getSystemSoundLibrary().sounds.filter(
-    (s) => s.category !== "music" && s.duration >= MIN_AMBIENCE_SEC && (s.category === "nature" || s.category === "ambience" || PLACE.test(s.name)) && !NOT_PLACE.test(s.name),
+    (s) => s.category !== "music" && s.duration >= MIN_AMBIENCE_SEC && (s.category === "nature" || s.category === "ambience" || s.category.startsWith("amb-") || PLACE.test(s.name)) && !NOT_PLACE.test(s.name),
   );
 }
 

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { CodeMp4ExportResponse, EditPlanResponse } from "../../../../shared/edit-plan.js";
@@ -9,12 +10,12 @@ import { versionedDraftName } from "../../../services/capcut/paths.js";
 import { videosFolder } from "../../../services/capcut/video-sync.js";
 import { getVideo } from "../../../services/db/videos-repo.js";
 import { coverFontFile } from "../../capcut-templates/draft-writer.js";
-import { soundGraph } from "../code-render/audio.js";
+import { loopEndsOf, soundGraph } from "../code-render/audio.js";
 import { nvencWorks, python } from "../code-render/render.js";
 import { nextDraftVersion, recordDraftVersion } from "../draft-versions.js";
 import { buildEditedPlan } from "../overrides-service.js";
 import type { Caller } from "../plan-setup.js";
-import { exportSlug, listExports } from "../review/export-files.js";
+import { exportSlug, listExports, madeFromPath } from "../review/export-files.js";
 import { MIX_PEAK_CEILING_DB, VOICE_TARGET_LUFS, voiceLoudness } from "../audio-levels.js";
 
 /**
@@ -52,8 +53,9 @@ export async function mixFilmSound(timeline: Timeline, outFile: string, workDir:
   // Paths under the data folder are given from it: a few hundred full paths would overflow the command line.
   const short = (arg: string) => (isAbsolute(arg) && !relative(root, arg).startsWith("..") ? relative(root, arg) : arg);
   const sums: string[] = [];
+  const loopEnds = await loopEndsOf(timeline);
   for (let from = 0; from < timeline.audio.length; from += BATCH) {
-    const graph = soundGraph({ ...timeline, audio: timeline.audio.slice(from, from + BATCH) }, 0, timeline.durationMs, 0, `apad=whole_dur=${total}`);
+    const graph = soundGraph({ ...timeline, audio: timeline.audio.slice(from, from + BATCH) }, 0, timeline.durationMs, 0, `apad=whole_dur=${total}`, loopEnds);
     if (graph.count === 0) continue;
     const script = join(workDir, `graph-${from}.txt`);
     const sum = join(workDir, `sum-${from}.wav`);
@@ -207,6 +209,15 @@ export async function renderFilm(plan: EditPlanResponse, timeline: Timeline, out
   }
 }
 
+/** What a code video's film is now, as it would be drawn: changes with any saved hand edit, a new assembly, the subtitle switch. */
+export function fingerprintOf(timeline: Timeline): string {
+  return createHash("sha1").update(JSON.stringify(timeline)).digest("hex");
+}
+export async function filmFingerprint(caller: Caller, videoId: string): Promise<string> {
+  const plan = await buildEditedPlan(caller, videoId);
+  return fingerprintOf(shownTimeline(plan.timeline, getVideo(caller.id, caller.role === "admin", videoId)?.subtitlesOff));
+}
+
 export async function exportCodeFilm(caller: Caller, videoId: string, burnSubtitles: boolean): Promise<CodeMp4ExportResponse> {
   const began = performance.now();
   const plan = await buildEditedPlan(caller, videoId);
@@ -220,6 +231,8 @@ export async function exportCodeFilm(caller: Caller, videoId: string, burnSubtit
   const folder = videosFolder();
   await mkdir(folder, { recursive: true });
   const encoder = await renderFilm(plan, timeline, join(folder, name), burnSubtitles);
+  // "Phim" draws the film again when it no longer matches this (the user, 17/12/2026: saved in "Dựng", not in "Phim").
+  await writeFile(madeFromPath(join(folder, name)), fingerprintOf(timeline));
   // Measured on the MP4 itself (audio-mix §8): over the ceiling, or far from the house loudness, is said.
   const heard = await voiceLoudness(join(folder, name));
   const sound = [

@@ -167,6 +167,9 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     });
   const setBed = (patch: Staged["music"]) => setStaged((s) => ({ ...s, music: { ...s.music, ...patch } }));
   const removeAdd = (index: number) => setStaged((s) => ({ ...s, adds: s.adds.filter((_, i) => i !== index) }), true);
+  /** The level of music added the old way (1 = the film's music level). */
+  const setMusicAddVolume = (index: number, volume: number) =>
+    setStaged((s) => ({ ...s, musicAdds: s.musicAdds.map((m, i) => (i === index ? { ...m, volume: Math.max(0, volume) } : m)) }));
   const removeMusicAdd = (index: number) => setStaged((s) => ({ ...s, musicAdds: s.musicAdds.filter((_, i) => i !== index) }));
 
   /** The sound the library gave, put where the picker asked: swapped for a clip, or added at a line of the scene. */
@@ -208,12 +211,8 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     if (!picker) return;
     if (picker.kind === "cue") setCue(picker.anchor, { systemId: sound.id, name: sound.name, off: false });
     else if (picker.kind === "bed") setBed({ off: false, systemId: sound.id });
-    else if (picker.kind === "newMusic") {
-      const from = anchorAt(cues, picker.scene.startMs);
-      const to = anchorAt(cues, picker.scene.startMs + picker.scene.durationMs - 1);
-      if (!from || !to) return;
-      setStaged((s) => ({ ...s, musicAdds: [...s.musicAdds, { systemId: sound.id, name: sound.name, from, to, volume: 1, sceneIndex: picker.scene.sceneIndex }] }));
-    } else return;
+    else if (picker.kind === "newMusic") addMusic(sound, picker.scene);
+    else return;
     setPicker(null);
   };
 
@@ -260,6 +259,26 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     const anchor = to.startMs === undefined ? null : anchorAt(cues, Math.max(0, Math.min(timeline.durationMs - MIN_SOUND_MS, to.startMs)));
     const most = !add.ambience && !add.loop && add.fileMs !== undefined ? add.fileMs - (add.sourceStartMs ?? 0) : Infinity;
     setAdd(index, { ...(anchor ? { cueId: anchor.cueId, offsetMs: anchor.offsetMs } : {}), ...(to.durationMs !== undefined ? { durationMs: Math.round(Math.max(MIN_SOUND_MS, Math.min(most, to.durationMs))) } : {}) });
+  };
+
+  /**
+   * Music added for a scene, moved to `startMs` and/or made `durationMs` long (the drag on the music lane: move, stretch
+   * either edge). It is kept as two line anchors, so both ends follow the voice like every other sound.
+   */
+  const placeMusicAdd = (index: number, to: { startMs?: number; durationMs?: number }) => {
+    const add = current.current.musicAdds[index];
+    if (!add) return;
+    const from = timeOfAnchor(cues, add.from);
+    const end = timeOfAnchor(cues, add.to);
+    if (from === null || end === null) return;
+    const startMs = Math.round(Math.max(0, Math.min(timeline.durationMs - MIN_SOUND_MS, to.startMs ?? from)));
+    const sound = sounds.find((s) => s.id === add.systemId);
+    const most = sound ? (fileOf(sound) ?? Infinity) : Infinity;
+    const length = Math.round(Math.max(MIN_SOUND_MS, Math.min(most, timeline.durationMs - startMs, to.durationMs ?? end - from)));
+    const a = anchorAt(cues, startMs);
+    const b = anchorAt(cues, startMs + length);
+    if (!a || !b) return;
+    setStaged((s) => ({ ...s, musicAdds: s.musicAdds.map((m, i) => (i === index ? { ...m, from: a, to: b } : m)) }));
   };
 
   // ---- CapCut's basic sound tools, on any clip of the effects / ambience tracks (built or added by hand)
@@ -478,7 +497,11 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
       const now = target ? soundIn(s, target) : null;
       if (!target || !now || now.loop === on) return s;
       const rest = Number.isFinite(now.fileMs) && now.fileMs > 0 ? Math.max(MIN_SOUND_MS, (now.fileMs - now.sourceStartMs) / now.speed) : Infinity;
-      const durationMs = !on && now.durationMs > rest ? Math.round(rest) : undefined;
+      // Music looped runs to the end of the video, the track starting again each time it ends (the user, 17/12/2026:
+      // "lặp lại là tự nhân bản nhạc cho khít video"); off: back to where its file ends.
+      const music = target.kind === "add" ? !!s.adds[target.index]?.music : target.clip.role === "music";
+      const toEnd = Math.round(timeline.durationMs - now.startMs);
+      const durationMs = on && music && toEnd > now.durationMs ? toEnd : !on && now.durationMs > rest ? Math.round(rest) : undefined;
       if (target.kind === "add") {
         const add = s.adds[target.index];
         if (!add || add.ambience) return s;
@@ -511,11 +534,15 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
   const setStyle = (patch: NonNullable<Staged["style"]>) => setStaged((s) => ({ ...s, style: { ...s.style, ...patch } }));
   const undoStyle = () => setStaged(({ style: _style, ...rest }) => rest);
   /** A library track as new music for a scene, from its first line to its last. */
-  const addMusic = (sound: SystemSound, scene: EditPlanScene) => {
+  // A clip on the music track like any other sound (CapCut's: stretch, cut, loop, copy, delete), levelled by the server.
+  const addMusic = (sound: SystemSound, scene: EditPlanScene): string | null => {
     const from = anchorAt(cues, scene.startMs);
-    const to = anchorAt(cues, scene.startMs + scene.durationMs - 1);
-    if (!from || !to) return;
-    setStaged((s) => ({ ...s, musicAdds: [...s.musicAdds, { systemId: sound.id, name: sound.name, from, to, volume: 1, sceneIndex: scene.sceneIndex }] }));
+    if (!from) return null;
+    const s = current.current;
+    const fileMs = fileOf(sound);
+    const durationMs = Math.round(Math.max(MIN_SOUND_MS, Math.min(scene.durationMs, timeline.durationMs - scene.startMs, fileMs ?? Infinity)));
+    setStaged({ ...s, adds: [...s.adds, { systemId: sound.id, name: sound.name, cueId: from.cueId, offsetMs: from.offsetMs, volume: 1, music: true, leveled: true, durationMs, fileMs }] }, true);
+    return `add:${s.adds.length}`;
   };
 
   const save = async () => {
@@ -608,6 +635,8 @@ export function useSoundEdits(videoId: string, timeline: Timeline, onSaved: () =
     setAdd,
     placeSfx,
     placeAdd,
+    placeMusicAdd,
+    setMusicAddVolume,
     undo,
     redo,
     canUndo: past.current.length > 0,

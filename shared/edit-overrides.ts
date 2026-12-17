@@ -63,6 +63,11 @@ export type EditOp =
       music?: boolean;
       /** Starts its file again when it is longer than the file (music played on a loop). */
       loop?: boolean;
+      /**
+       * Music added from the library: `volume` scales the level the track gets from its measured loudness (1 = the
+       * film's music level under the voice), so every track sits the same, however loud its file.
+       */
+      leveled?: boolean;
     }
   | { kind: "sfx.remove"; target: SoundTarget }
   /** Moved to start at `anchor`; `durationMs`: also made this long; `sourceDeltaMs`: its start cut (or given back) this much into its file. */
@@ -115,6 +120,8 @@ export type EditOp =
       kind: "text.style";
       font?: { id: string; name: string };
       size?: number;
+      /** Up/down, as `SubtitleStyle.y` (canvas-centred: −1 top, 1 bottom). */
+      y?: number;
     }
   /** The silence between voice clip `afterVoiceClip` and the next is `ms` (everything after it moves). */
   | { kind: "gap.set"; afterVoiceClip: string; ms: number }

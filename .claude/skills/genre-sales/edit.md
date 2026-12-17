@@ -7,6 +7,7 @@ Bổ sung cho `transitions.md`, `sound.md`, `text.md`, `motion.md`; không ghi �
 - Mỗi câu lời đọc là một cảnh hoặc một cụm shot; một cảnh chỉ nói một ý, hình đổi khi ý đổi.
 - Hai phần đầu (móc + hậu quả) là CẢNH CỦA ĐỜI SỐNG: người, giường, đồng hồ, điện thoại; chưa có sản phẩm trên hình. Sản phẩm vào hình lần đầu đúng ở câu giới thiệu (phần 4), nên khoảnh khắc đó là shot cận hoặc giữa, một mình trong khung, không lẫn đồ khác.
 - Từ phần 4, sản phẩm là nhân vật chính: mỗi câu tính năng có một shot cho thấy tính năng ấy (đèn đổi màu, chip bên trong, dây mềm uốn cong, các máy nó cắm được). Tính năng ẩn bên trong thì vẽ như hình cắt/sơ đồ sạch.
+- Cận sản phẩm ĐANG ĐƯỢC DÙNG: mỗi sản phẩm có ít nhất một shot CẬN tay bóp, nhấn hay mở nó ra dùng (gel chảy ra lòng bàn tay, vòi nhấn ra giọt, bọt nổi lên trên da), đặt ở câu tính năng đầu tiên của sản phẩm ấy. Sản phẩm là ảnh thật của người dùng; tay và thứ chảy ra là phần vẽ. Shot người cầm hay chỉ vào sản phẩm từ xa không thay được shot cận này: người xem phải thấy món hàng ra tay trông thế nào.
 - Số liệu và so sánh có hình riêng: con số lớn giữa khung, đồng hồ/thanh đo/ô lưới đếm lên theo lời (nhịp 1 con số = 1 shot).
 - Cách miễn phí (phần 3) là một cảnh thao tác: màn hình thiết bị, ngón tay chạm đúng chỗ được đọc.
 - Câu "không phải A mà là B" (phần 6): hình A mờ đi / gạch bỏ, hình B ở lại.

@@ -351,6 +351,7 @@ export function EditWorkspace({
       subtitleStyle: {
         ...base,
         ...(style?.size ? { size: style.size } : {}),
+        ...(style?.y !== undefined ? { y: style.y } : {}),
         ...(style?.font && base.font ? { font: { ...base.font, key: `cover:${style.font.id}`, name: style.font.name, resourceId: style.font.id, effectId: style.font.id } } : {}),
       },
     };
@@ -369,7 +370,7 @@ export function EditWorkspace({
   const drag: ClipDrag = {
     can: (clipId) => {
       const ref = refOf(clipId);
-      if (ref?.kind === "subtitle" || ref?.kind === "overlay") return "both";
+      if (ref?.kind === "subtitle" || ref?.kind === "overlay" || ref?.kind === "musicAdd") return "both";
       return edits.soundNow(clipId) ? "both" : null;
     },
     canLane: (clipId, lane) => (lane === "sfx" || lane === "ambience") && !edits.soundNow(clipId)?.copy.music && !!edits.soundNow(clipId),
@@ -400,6 +401,7 @@ export function EditWorkspace({
         const startMs = Math.round(start + (a && (!b || Math.abs(a) <= Math.abs(b)) ? a : b));
         if (ref?.kind === "sfx" || ref?.kind === "ambience" || ref?.kind === "musicClip") edits.placeSfx(ref.id, { startMs });
         else if (ref?.kind === "add") edits.placeAdd(ref.index, { startMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { startMs });
         else if (ref?.kind === "subtitle") edits.placeWords(ref.id, { startMs });
         else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { startMs });
       } else if (mode === "resize") {
@@ -407,6 +409,7 @@ export function EditWorkspace({
         const durationMs = Math.round(to + snapOf(to) - from.startMs);
         if (ref?.kind === "sfx" || ref?.kind === "ambience" || ref?.kind === "musicClip") edits.placeSfx(ref.id, { durationMs });
         else if (ref?.kind === "add") edits.placeAdd(ref.index, { durationMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { durationMs });
         else if (ref?.kind === "subtitle") edits.placeWords(ref.id, { durationMs });
         else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { durationMs });
       } else {
@@ -414,6 +417,7 @@ export function EditWorkspace({
         const startMs = Math.round(Math.min(end - 100, to + snapOf(to)));
         if (ref?.kind === "subtitle") edits.placeWords(ref.id, { startMs, durationMs: end - startMs });
         else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { startMs, durationMs: end - startMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { startMs, durationMs: end - startMs });
         else edits.trimStart(clipId, startMs);
       }
       if (done) {
@@ -539,6 +543,52 @@ export function EditWorkspace({
       select(null);
     },
   };
+  // ---- right click on a clip: CapCut's menu (split, loop, duplicate, copy, cut, paste, delete) for that clip
+  const [clipMenu, setClipMenu] = useState<{ x: number; y: number; clipId: string } | null>(null);
+  const openClipMenu = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-clip]");
+    const clipId = el?.dataset.clip;
+    if (!clipId || !film) return;
+    const ref = refOf(clipId);
+    if (!edits.soundNow(clipId) && ref?.kind !== "overlay") return;
+    e.preventDefault();
+    if (player.playing) toggle();
+    select(clipId);
+    setClipMenu({ x: e.clientX, y: e.clientY, clipId });
+  };
+  useEffect(() => {
+    if (!clipMenu) return;
+    const close = () => setClipMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("wheel", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("wheel", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [clipMenu]);
+  const menuSound = clipMenu ? edits.soundNow(clipMenu.clipId) : null;
+  const clipMenuItems = clipMenu
+    ? [
+        ...(menuSound
+          ? [
+              { key: "split", label: tf("tools.split"), disabled: !canSplit, run: soundTools.split },
+              { key: "loop", label: `${menuSound.loop ? "✓ " : ""}${tf("tools.loop")}`, disabled: false, run: () => edits.setLoop(clipMenu.clipId, !menuSound.loop) },
+            ]
+          : []),
+        { key: "duplicate", label: tf("tools.duplicate"), disabled: false, run: soundTools.duplicate },
+        ...(menuSound
+          ? [
+              { key: "copy", label: tf("tools.copy"), disabled: false, run: soundTools.copy },
+              { key: "cut", label: tf("tools.cut"), disabled: false, run: soundTools.cut },
+            ]
+          : []),
+        { key: "paste", label: tf("tools.paste"), disabled: !edits.canPaste, run: soundTools.paste },
+        { key: "delete", label: tf("tools.delete"), disabled: false, run: soundTools.remove },
+      ]
+    : [];
   const toolKeys = useRef(soundTools);
   toolKeys.current = soundTools;
   const historyKeys = useRef({ undo: edits.undo, redo: edits.redo, save: edits.save, canSave: false });
@@ -851,9 +901,35 @@ export function EditWorkspace({
   const wantsMusic = edits.picker?.kind === "cue" || edits.picker?.kind === "bed" || edits.picker?.kind === "newMusic";
   return (
     <>
+      {clipMenu && (
+        <div
+          role="menu"
+          className="fixed z-99999 min-w-52 rounded-md border border-[#3A3A3A] bg-[#262626] py-1 text-xs text-[#E5E5E5] shadow-theme-lg"
+          style={{ left: Math.min(clipMenu.x, window.innerWidth - 220), top: Math.min(clipMenu.y, window.innerHeight - 40 * clipMenuItems.length) }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {clipMenuItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              disabled={item.disabled}
+              className="block w-full cursor-pointer px-3 py-1.5 text-start hover:bg-[#2F6FB0] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => {
+                setClipMenu(null);
+                item.run();
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={stage}
         tabIndex={-1}
+        onContextMenu={openClipMenu}
         className="relative w-full overflow-hidden rounded-2xl border border-gray-200 bg-[#121212] outline-none dark:border-gray-800"
         style={{ aspectRatio: `${EDITOR_SCREEN.width} / ${EDITOR_SCREEN.height}` }}
       >
@@ -879,8 +955,8 @@ export function EditWorkspace({
           <div className="h-[420px] overflow-hidden rounded-xl bg-[#1a1a1d] text-gray-200">
             <EditorLibrary
               key={wantsMusic ? "music" : "sound"}
-              // The sounds of places are filed under "nature".
-              startCategory={edits.picker?.kind === "ambience" ? "nature" : ""}
+              // The sounds of places are filed under "Âm nền · …" (amb-*); the picker opens on the streets.
+              startCategory={edits.picker?.kind === "ambience" ? "amb-pho" : ""}
               sounds={edits.sounds}
               musicId={staged.music.systemId}
               lockTab={wantsMusic ? "music" : "sound"}

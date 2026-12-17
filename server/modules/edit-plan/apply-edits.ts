@@ -1,6 +1,6 @@
 import type { EditApplyReport, SoundAnchor, SoundRef, SoundTarget, StoredEditOp } from "../../../shared/edit-overrides.js";
 import { MIN_CLIP_MS, type AudioClip, type MusicCue, type Timeline } from "../../../shared/timeline.js";
-import { PICKED_SFX_MAX_MS } from "./audio-levels.js";
+import { MUSIC_UNDER_VOICE_MAX_DB, MUSIC_UNDER_VOICE_MIN_DB, PICKED_SFX_MAX_MS, VOICE_TARGET_LUFS } from "./audio-levels.js";
 import { scaleKeyframes, trimKeyframes } from "./retime.js";
 import { anchorAt, timeOfAnchor } from "../../../shared/edit-anchors.js";
 import { effectDips, musicBedClips, pausesBetween, type MusicBed } from "./music-bed.js";
@@ -123,6 +123,10 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
           done = true;
           break;
         }
+        // Music added from the library sits where the film's music sits under the voice, by its measured loudness.
+        const target = timeline.musicCues?.[0]?.targetLufs ?? timeline.musicBed?.targetLufs ?? VOICE_TARGET_LUFS - (MUSIC_UNDER_VOICE_MIN_DB + MUSIC_UNDER_VOICE_MAX_DB) / 2;
+        const lufs = op.sound.lufs;
+        const volume = op.leveled && typeof lufs === "number" && Number.isFinite(lufs) ? op.volume * 10 ** ((target - lufs) / 20) : op.volume;
         timeline.audio.push({
           id: `${op.music ? "music" : "sfx"}-edit-${++added}`,
           mediaId: media.id,
@@ -130,8 +134,8 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
           startMs,
           durationMs,
           sourceStartMs,
-          volume: Math.max(0, op.volume),
-          fadeInMs: fade(op.fadeInMs, undefined),
+          volume: Math.round(Math.max(0, volume) * 1000) / 1000,
+          fadeInMs: fade(op.fadeInMs, op.leveled ? Math.min(800, half) : undefined),
           fadeOutMs: fade(op.fadeOutMs, !op.loop && sourceStartMs + durationMs < fileMs - 20 ? Math.min(300, Math.floor(durationMs / 3)) : undefined),
           ...(op.loop ? { loop: true } : {}),
         });
@@ -226,6 +230,7 @@ export function applyEdits(source: Timeline, ops: StoredEditOp[]): { timeline: T
         if (!subtitleStyle.font?.key.startsWith("cover:")) break;
         if (op.font) subtitleStyle.font = { key: `cover:${op.font.id}`, name: op.font.name, resourceId: op.font.id, effectId: op.font.id, durationMs: 0 };
         if (op.size !== undefined) subtitleStyle.size = Math.max(0.02, Math.min(0.12, op.size));
+        if (op.y !== undefined) subtitleStyle.y = Math.max(-0.9, Math.min(0.9, op.y));
         done = true;
         break;
       }

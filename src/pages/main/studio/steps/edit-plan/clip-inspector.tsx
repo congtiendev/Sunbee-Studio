@@ -314,7 +314,7 @@ export function ClipInspector({
             <SecondsField label={tf("start")} ms={item.startMs + (staged.text[item.id]?.startDeltaMs ?? 0)} changed={!!staged.text[item.id]?.startDeltaMs} onChange={(ms) => edits.placeWords(item.id, { startMs: ms })} />
             <SecondsField label={tf("length")} ms={item.durationMs + (staged.text[item.id]?.durationDeltaMs ?? 0)} changed={!!staged.text[item.id]?.durationDeltaMs} onChange={(ms) => edits.placeWords(item.id, { durationMs: ms })} />
             <p className="text-[9.5px] leading-snug text-[#6A6A6A]">{tf("dragHint")}</p>
-            <SubtitleStyleFields timeline={timeline} edits={edits} />
+            {ref.kind === "subtitle" && <SubtitleStyleFields timeline={timeline} edits={edits} />}
           </>
         )}
       </div>
@@ -337,6 +337,11 @@ export function ClipInspector({
             {tp("remove")}
           </PanelButton>
         </div>
+        {ref.kind === "musicAdd" && (
+          <Row label={t("level")}>
+            <Level value={add.volume} max={levelMax} onChange={(v) => edits.setMusicAddVolume(ref.index, v)} />
+          </Row>
+        )}
         {film && sound && (
           <>
             <Row label={t("level")}>

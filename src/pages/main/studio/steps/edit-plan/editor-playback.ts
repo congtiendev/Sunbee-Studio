@@ -1,7 +1,7 @@
 import { apiClient } from "@/lib/api-client";
 import { anchorAt, timeOfAnchor } from "@shared/edit-anchors";
-import type { AudioClip, MusicCue, Timeline } from "@shared/timeline";
-import { ADD_EFFECT_MAX_MS, cueKey, spokenLines, type Staged, type StagedAdd } from "./edit-staging";
+import { crossfadesLoop, levelsOf, loopCrossfadeMs, loopEndMs, type AudioClip, type MusicCue, type Timeline } from "@shared/timeline";
+import { addLength, cueKey, spokenLines, type Staged, type StagedAdd } from "./edit-staging";
 import { audioContext, loadUrlBuffer, mediaUrl } from "./editor-audio";
 
 /** One sound the player schedules: a file (or a stretch of it) at a time on the video, at a level. */
@@ -17,6 +17,8 @@ export interface PlannedSound {
   speed?: number;
   /** The file starts again when it ends (an ambience longer than its recording). */
   loop?: boolean;
+  /** Music on a loop: each pass ends before the track's fade-out and crossfades into the next, as the MP4 does. */
+  crossfade?: boolean;
   /** Level over the clip (relative to its start), times `gain`. */
   keyframes?: { atMs: number; volume: number }[];
 }
@@ -90,6 +92,7 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
       durationMs,
       sourceStartMs,
       ...(loop ? { loop: true } : {}),
+      ...(crossfadesLoop({ role: clip.role, id: clip.id, loop }) ? { crossfade: true } : {}),
       gain,
       ...(fadeInMs ? { fadeInMs } : {}),
       ...(fadeOutMs ? { fadeOutMs } : {}),
@@ -118,7 +121,8 @@ export function soundsOf(videoId: string, timeline: Timeline, staged: Staged): P
     const url = addUrl(videoId, add);
     const fades = { ...(add.fadeInMs ? { fadeInMs: add.fadeInMs } : {}), ...(add.fadeOutMs ? { fadeOutMs: add.fadeOutMs } : {}) };
     if (add.ambience) out.push({ url, startMs: at, durationMs: add.durationMs ?? 10_000, sourceStartMs: add.sourceStartMs ?? 0, gain: add.volume, loop: true, fadeInMs: add.fadeInMs ?? 400, fadeOutMs: add.fadeOutMs ?? 400 });
-    else out.push({ url, startMs: at, durationMs: add.durationMs ?? ADD_EFFECT_MAX_MS, sourceStartMs: add.sourceStartMs ?? 0, gain: add.volume, ...(add.loop ? { loop: true } : {}), ...fades });
+    // Library music is levelled by the server; the preview plays it at the music stretches' level.
+    else out.push({ url, startMs: at, durationMs: addLength(add), sourceStartMs: add.sourceStartMs ?? 0, gain: add.leveled ? 0.45 * add.volume : add.volume, ...(add.loop ? { loop: true, ...(add.music ? { crossfade: true } : {}) } : {}), ...(add.leveled ? { fadeInMs: 600, fadeOutMs: 900 } : {}), ...fades });
   }
   return out;
 }
@@ -266,10 +270,71 @@ export class TimelinePlayer {
     };
     level.gain.setValueAtTime(s.gain * levelAt(into), when);
     for (const k of points) if (k.atMs > into && k.atMs < into + left) level.gain.linearRampToValueAtTime(s.gain * k.volume, when + (k.atMs - into) / 1000);
-    source.connect(fade).connect(level).connect(this.master!);
+    fade.connect(level).connect(this.master!);
+    if (s.loop && s.crossfade) {
+      this.schedulePasses(s, buffer, fade, when, into, left);
+      return;
+    }
+    source.connect(fade);
     const offset = (s.sourceStartMs + into * speed) / 1000;
     source.loop = s.loop === true;
     source.start(when, source.loop ? offset % buffer.duration : offset, (left * speed) / 1000);
     this.nodes.push(source);
   }
+
+  /**
+   * Music on a loop: the track played pass after pass, each ending before its fade-out (`loopEndMs`) and coming in
+   * over the last `loopCrossfadeMs` of the one before, equal-power — what the MP4's sound graph does.
+   */
+  private schedulePasses(s: PlannedSound, buffer: AudioBuffer, into: GainNode, when: number, intoMs: number, leftMs: number): void {
+    const ctx = audioContext();
+    const speed = s.speed ?? 1;
+    let passMs = passEnds.get(buffer);
+    if (passMs === undefined) {
+      passMs = Math.min(buffer.duration * 1000, loopEndMs(levelsOf(buffer.getChannelData(0), buffer.sampleRate)));
+      passEnds.set(buffer, passMs);
+    }
+    const fadeMs = loopCrossfadeMs(passMs);
+    const step = passMs - fadeMs;
+    if (step <= 0) return;
+    // Positions along the looped track (ms of the track, speed applied), from where playing starts to where it stops.
+    const from = s.sourceStartMs + intoMs * speed;
+    const to = from + leftMs * speed;
+    for (let k = Math.max(0, Math.floor((from - fadeMs) / step)); k * step < to; k++) {
+      const passStart = k * step;
+      const a = Math.max(from, passStart);
+      const b = Math.min(to, passStart + passMs);
+      if (b - a < 20) continue;
+      const at = when + (a - from) / speed / 1000;
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value = speed;
+      const gain = ctx.createGain();
+      // Each ramp as far as this pass plays it: a pass met part-way through its ramp starts at the ramp's level there.
+      const ramp = (startPos: number, up: boolean) => {
+        const begin = Math.max(a, startPos);
+        const end = Math.min(b, startPos + fadeMs);
+        if (end - begin < 5) return;
+        const u0 = (begin - startPos) / fadeMs;
+        const u1 = (end - startPos) / fadeMs;
+        const values = Float32Array.from({ length: 16 }, (_, i) => {
+          const u = u0 + ((u1 - u0) * i) / 15;
+          return Math.sin((up ? u : 1 - u) * (Math.PI / 2));
+        });
+        gain.gain.setValueCurveAtTime(values, when + (begin - from) / speed / 1000, (end - begin) / speed / 1000);
+      };
+      // A ramp may not share its start with another event: the steady level is set only when no ramp starts here.
+      const fadingIn = k > 0 && a < passStart + fadeMs;
+      const fadingOut = a >= passStart + passMs - fadeMs;
+      if (!fadingIn && !fadingOut) gain.gain.setValueAtTime(1, at);
+      if (k > 0) ramp(passStart, true);
+      ramp(passStart + passMs - fadeMs, false);
+      source.connect(gain).connect(into);
+      source.start(at, (a - passStart) / 1000, (b - a) / 1000);
+      this.nodes.push(source);
+    }
+  }
 }
+
+/** Where a looped track's pass ends, per decoded file. */
+const passEnds = new WeakMap<AudioBuffer, number>();

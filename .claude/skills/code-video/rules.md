@@ -21,7 +21,7 @@ Luật riêng của video dạng `code`; app đọc lúc chạy. Luật dựng c
 - Thị sai (`par`): trời, dãy nhà xa 0,8; mặt đất và mọi thứ đứng trên đó 1,0; khung tiền cảnh 1,1–1,25; thứ dính màn hình 0.
 - Ghi đè video-craft §2: "Hình minh hoạ vào (pop): 65 → 107 → 100% + mờ trong 200–233 ms" → thứ hiện ra trong thế giới (pop) 85 → 100% + mờ trong 0,35 s, không vượt quá 100% — vì nó ở trong cảnh đã vẽ.
 - Đổi lớp (swap): hoà 0,5 s giữa hai lớp vẽ cùng chỗ. Dời (move): 0,6 s. Nháy (blink): mờ xuống 30% trong 0,1 s rồi về. Sáng (light): hiện dần 0,5 s. Rung (buzz): hai đợt 0,2 s cách 0,1 s, lệch 4 px, rồi về chỗ.
-- Âm của cú diễn, đúng từ của nó: pop → pop nhỏ (meme chỉ ở câu chốt); buzz → âm thông báo; light → im; swap, move, blink → âm thật của việc đó hoặc im.
+- Âm của cú diễn, đúng từ của nó: pop → tiếng giấy nhỏ (bật, lật card) trước, pop nhỏ sau (meme chỉ ở câu chốt); buzz → âm thông báo; light → im; swap, move, blink → âm thật của việc đó hoặc im.
 
 ## 3. Máy quay và thị sai
 

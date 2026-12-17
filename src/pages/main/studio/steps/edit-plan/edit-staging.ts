@@ -28,7 +28,7 @@ export interface Staged {
   /** Silence after a voice clip, in ms. */
   gaps: Record<string, number>;
   /** The font and size of all the subtitles (a film drawn by code). */
-  style?: { font?: { id: string; name: string }; size?: number };
+  style?: { font?: { id: string; name: string }; size?: number; y?: number };
   /** Pictures laid over the film before (saved), by clip id: a new look, or taken away. */
   overlays?: Record<string, { look?: OverlayLook; remove?: boolean }>;
   /** Pictures laid over the film and not saved yet (their clips are `new-overlay-<index>`). */
@@ -72,6 +72,8 @@ export interface StagedAdd {
   ambience?: boolean;
   /** On the music track (a piece of a film's music, cut or copied). */
   music?: boolean;
+  /** Music added from the library: `volume` scales the level the server gives it by its loudness (1 = as the film's music). */
+  leveled?: boolean;
   /** Played on a loop: may be stretched past its file's end (the file starts again). */
   loop?: boolean;
   /** Its length (an effect: at most to its file's end). Absent: an effect plays its file. */
@@ -172,6 +174,7 @@ export function toOps(staged: Staged, timeline: Timeline, stableIds = false): Ed
       volume: add.volume,
       ...(add.ambience ? { ambience: true } : {}),
       ...(add.music ? { music: true } : {}),
+      ...(add.music && add.leveled ? { leveled: true } : {}),
       ...(add.loop && !add.ambience ? { loop: true } : {}),
       ...(add.durationMs !== undefined ? { durationMs: add.durationMs } : {}),
       ...(add.sourceStartMs ? { sourceStartMs: add.sourceStartMs } : {}),

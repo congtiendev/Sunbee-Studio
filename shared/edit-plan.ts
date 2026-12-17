@@ -275,6 +275,11 @@ export interface EditReviewExport {
   toScene?: number;
   /** The words of the film's `.srt` beside it: none of them is drawn in the picture, a player shows them. */
   captions?: { startMs: number; durationMs: number; text: string }[];
+  /**
+   * The newest export of a code video only: the film has changed since it was drawn (hand edits saved in "Dựng", the
+   * film assembled again, the subtitle switch), so "Phim" draws it again.
+   */
+  outdated?: boolean;
 }
 
 /** GET /api/edit-plan/review/exports — the exports found, newest first; `planBuiltAt`: when the saved build was made. */

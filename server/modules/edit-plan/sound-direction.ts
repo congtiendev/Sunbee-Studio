@@ -16,6 +16,8 @@ export interface MomentSound {
   leadInId: string | null;
   /** What the viewer should feel there (the AI's first answer). */
   feeling: string;
+  /** The AI left it silent because the library lacks the sound (its `need`), not because silence is right there. */
+  lacking: boolean;
 }
 
 /** Bump when what's cached per scene changes. */
@@ -122,6 +124,7 @@ export async function soundPicksFor(
       meaning: pick.meaning as SoundMeaning,
       leadInId: pick.leadIn && risers.has(pick.leadIn) ? pick.leadIn : null,
       feeling: pick.feeling ?? "",
+      lacking: !known.has(pick.sound) && !!pick.need?.trim(),
     });
   }
   // Look back: what breaks the sound skill's checklist is dropped (silence is better than a wrong sound).

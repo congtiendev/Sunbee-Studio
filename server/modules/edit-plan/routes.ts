@@ -49,7 +49,8 @@ import { EDITED_MARK, editOf } from "../image-tools/service.js";
 import { isSurfacePart } from "../../../shared/image-tools.js";
 import { pictureCheckProblems } from "../assets/picture-check.js";
 import { earlierPicksOf, listSceneResources } from "../assets/repo.js";
-import { deleteExport, exportSlug, findExport, listExports } from "./review/export-files.js";
+import { filmFingerprint } from "./code-film/export.js";
+import { deleteExport, exportSlug, findExport, listExports, type ExportFile } from "./review/export-files.js";
 import { liveExportLookOf } from "./review/export-review-live.js";
 import { reviewExport } from "./review/export-review.js";
 import { fixExportIssues } from "./review/export-fix.js";
@@ -442,6 +443,17 @@ async function exportSlugOf(user: User, videoId: string): Promise<string | null>
 }
 
 /**
+ * Whether a code video's newest export no longer shows the film as it is now: drawn from another fingerprint, or —
+ * drawn before fingerprints were kept — older than the last saved hand edit.
+ */
+async function newestOutdated(user: User, videoId: string, newest: ExportFile | undefined): Promise<boolean> {
+  if (!newest || !newest.name.endsWith("_code.mp4") || getVideo(user.id, user.role === "admin", videoId)?.videoFormat !== "code") return false;
+  if (newest.madeFrom) return newest.madeFrom !== (await filmFingerprint(user, videoId).catch(() => newest.madeFrom));
+  const lastEdit = listEditOps(videoId).at(-1)?.createdAt;
+  return !!lastEdit && lastEdit > newest.modifiedAt;
+}
+
+/**
  * GET /api/edit-plan/review/exports?videoId= — the videos exported from CapCut for this video (named like its
  * projects, "V<n>_…mp4", in the project's videos/ folder or CapCut's own), newest first.
  */
@@ -459,8 +471,9 @@ router.get(
       const saved = await loadSavedPlan(videoId);
       const slug = await exportSlugOf(req.user! as User, videoId);
       const found = slug ? await listExports(slug) : [];
+      const outdated = await newestOutdated(req.user! as User, videoId, found[0]);
       res.json({
-        exports: found.map(({ path: _path, ...file }) => file),
+        exports: found.map(({ path: _path, madeFrom: _madeFrom, ...file }, i) => ({ ...file, ...(i === 0 && outdated ? { outdated: true } : {}) })),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
       } satisfies EditReviewExportsResponse);
     } catch (err) {
@@ -496,7 +509,7 @@ router.delete(
       }
       await deleteExport(slug, name);
       res.json({
-        exports: (await listExports(slug)).map(({ path: _path, ...file }) => file),
+        exports: (await listExports(slug)).map(({ path: _path, madeFrom: _madeFrom, ...file }) => file),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
       } satisfies EditReviewExportsResponse);
     } catch (err) {
