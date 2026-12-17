@@ -261,13 +261,13 @@ export async function filmScene(page: Page, durationMs: number, outFile: string,
 }
 
 /** The skill's 2 fps contact sheet of frames taken half a second apart: left to right, top to bottom. */
-export async function contactSheet(frames: Buffer[], workDir: string, outFile: string): Promise<void> {
+export async function contactSheet(frames: Buffer[], workDir: string, outFile: string, size: { width?: number; columns?: number; quality?: number } = {}): Promise<void> {
   const dir = await mkdtemp(join(workDir, "sheet-"));
   try {
     for (const [i, frame] of frames.entries()) await writeFile(join(dir, `f${String(i).padStart(4, "0")}.jpg`), frame);
-    const columns = 5;
+    const columns = size.columns ?? 5;
     const tile = `tile=${columns}x${Math.max(1, Math.ceil(frames.length / columns))}:padding=4`;
-    await ffmpeg(["-framerate", "2", "-i", join(dir, "f%04d.jpg"), "-vf", `scale=384:-2,${tile}`, "-frames:v", "1", "-q:v", "3", outFile]);
+    await ffmpeg(["-framerate", "2", "-i", join(dir, "f%04d.jpg"), "-vf", `scale=${size.width ?? 384}:-2,${tile}`, "-frames:v", "1", "-q:v", String(size.quality ?? 3), outFile]);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

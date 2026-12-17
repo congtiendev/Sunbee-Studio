@@ -83,7 +83,16 @@ if (command === "wait") {
   }
 } else if (command === "submit" && a && b) {
   const result = await call("sunbee_ai_submit", { id: a, result: readFileSync(b, "utf8"), ...(flag("--model") ? { model: flag("--model") } : {}) });
-  console.log(`${result.isError ? "LỖI: " : ""}${result.content[0]?.text}`);
+  // A refusal can carry pictures (a scene program run and photographed by the app): saved to files to be looked at.
+  mkdirSync(outDir, { recursive: true });
+  let shown = 0;
+  const parts = result.content.map((part) => {
+    if (part.type !== "image" || !part.data) return part.text ?? "";
+    const file = join(outDir, `preview-${a}-${++shown}.${(part.mimeType ?? "image/jpeg").split("/")[1] ?? "jpg"}`);
+    writeFileSync(file, Buffer.from(part.data, "base64"));
+    return `[ẢNH ${shown}: ${file}  (xem bằng Read)]`;
+  });
+  console.log(`${result.isError ? "LỖI: " : ""}${parts.join("\n")}`);
 } else if (command === "fail" && a) {
   console.log((await call("sunbee_ai_fail", { id: a, reason: [b, ...rest].join(" ") || "không làm được" })).content[0]?.text);
 } else {

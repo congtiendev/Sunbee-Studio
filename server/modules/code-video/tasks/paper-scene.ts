@@ -3,6 +3,8 @@ import { PAINTER_SCRIPT_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
 import { defineTask, promptOf, providerFor } from "../../../services/ai/task.js";
 import type { ProductPhoto } from "../paper/products.js";
 import { harnessApi, readingOf, SCENE_READING } from "../paper/kit.js";
+import "../paper/scene-preview.js";
+import type { PreviewData } from "../paper/scene-preview.js";
 import { SKILL_FIRST } from "./paper-rules.js";
 
 export interface PaperSceneInput {
@@ -24,6 +26,8 @@ export interface PaperSceneInput {
   products?: ProductPhoto[];
   /** The test card that passed: the scene keeps its material, light, lens and proven pieces. */
   card?: string;
+  /** Where the scene is kept (`paper/scene-preview.ts`): a queue worker's program is run and shown to it before it is taken. */
+  preview?: { videoId: string; scene: number };
 }
 
 export interface PaperSceneOutput {
@@ -51,6 +55,7 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Không viết chữ lên hình trừ chữ nằm sẵn trên đồ vật (màn hình, biển hiệu, tờ giấy).\n" +
   "- Phụ đề app đặt sau, ở dải dưới cùng khoảng 1/5 khung: tránh để mặt nhân vật hay việc chính nằm trong dải đó.\n" +
   "- BỘ DỤNG CHUNG của phim (dùng thay vì vẽ lại, để nhân vật và thế giới giống nhau giữa các cảnh): `import * as K from 'papercraft/lib/sunbee-kit.js';` — ĐỌC file D:\\Projects\\Sunbee-Studio\\.claude\\skills\\papercraft\\assets\\lib\\sunbee-kit.js (ngắn) trước khi viết. Có: `K.PAL` (bảng màu), `K.lightMorning`/`K.lensKem` (đèn + ống kính đã duyệt, đưa vào createHarness như cảnh 1), `await K.loadPhoto('./product-N.png')` (ảnh thật + lớp lọc nhẹ) + `K.photoCard(H, canvas, height)` (node cho H.popup), `K.printFloor(H, {tones, chips})` (sàn in), `K.puppet(H, opts)` (người giấy có khớp: đầu, thân, 2 tay vai–khuỷu, chân nếu đứng; `p.reach('sl'|'sr', y, z)` đưa bàn tay tới điểm bằng IK, `p.tilt(roll, nod, lean)`, `p.handWorld(side)`; đặt bằng H.popup(null,null,{node:p.node,height,x,z,base,level:true}) rồi lái trong `H.onStep` theo hàm thời gian `K.track(t, [[t,v],…])`/`K.seg`), `K.box/drum/plant/wall/windowCard/bunting/questionMark` (đồ dựng nhanh, trả handle `.h` để `H.fold(h.h, true, delay)`; `box().deck` là mặt trên để đặt đồ lên bằng `parent`). Cảnh nào cũng dựng 100+ mảnh theo PLACES của nơi đó bằng các hàm này cộng mảnh riêng (prismFold/popup) khi cần. Camera/ánh sáng/ống kính y như cảnh 1; chỉ đổi mục tiêu và cách đi máy theo shot.\n" +
+  "- NƠI CHỐN DỰNG SẴN (cũng dùng thay vì vẽ lại): `import * as R from 'papercraft/lib/sunbee-rooms.js';` — ĐỌC phần chú thích đầu file D:\\Projects\\Sunbee-Studio\\.claude\\skills\\papercraft\\assets\\lib\\sunbee-rooms.js và chú thích trên mỗi `export function` (không cần đọc thân hàm). Hiện có `R.bathroom(H, opts)` (phòng tắm), `R.bedroom(H, opts)` (phòng ngủ đêm), `R.office(H, opts)` (văn phòng sáng): mỗi hàm dựng CẢ căn phòng (sàn in, tường, đồ đạc) bằng đúng các mảnh đã duyệt và trả về các tay cầm (vd. `deck` của giường, `clock`, `fanHead`, `streamG`) để bạn gắn nhân vật, sản phẩm, đường máy và sự sống riêng của cảnh. Cảnh nào xảy ra ở một nơi có hàm này THÌ GỌI HÀM, không viết lại phòng (mỗi lần viết lại tốn ~10 nghìn token và lệch giữa các cảnh). Truyền `{ palette }` là bảng màu của PAPER SPEC video này để ghi đè màu mặc định của phim trước (chỉ ghi các màu cần đổi). Ánh sáng, ống kính, `createHarness` và đường máy luôn của cảnh. Nơi KHÔNG có hàm thì vẽ trong cảnh như thường (và ghi trong `notes` rằng nơi đó nên đưa vào thư viện). Cảnh có reference cùng nơi: dùng cách gọi hàm của reference, đừng chép lại thân phòng.\n" +
   "- Phim có lời đọc: nhân vật DIỄN bằng các mảnh có khớp (đầu, thân, tay chân — motion.md mục 8), không phải một tấm bìa đứng yên.\n" +
   "Nếu được cho bản mã trước và các lỗi: sửa đúng các lỗi đó (tối đa ba lỗi nặng nhất trước), giữ phần đã đúng, trả về TOÀN BỘ file.";
 
@@ -73,6 +78,12 @@ export const paperSceneTask = defineTask<PaperSceneInput, PaperSceneOutput>({
       additionalProperties: false,
     } as const;
     const text = [
+      ...(!inline && input.preview
+        ? [
+            "XEM THỬ KHI NỘP (app làm, bạn không cần tự dựng bộ xem): khi bạn gọi nộp, app chạy mã trong Chrome, kiểm lỗi chạy, đường máy, mảnh nhân vật xuyên nhau, hai lần chạy có ra cùng khung không, rồi gửi lại MỘT KHUNG MỖI SHOT cùng tấm 2 hình/giây. Việc đầu tiên sau khi viết mã là nộp để xem; xem ảnh, đối chiếu từng shot với việc trên hình; sai thì sửa ĐÚNG chỗ sai rồi nộp lại, đúng thì nộp lại y nguyên. Nộp lại mã đã chạy sạch và đã được xem thì mới được nhận. Muốn xem nháp trước khi nộp: `npx tsx scripts/paper-preview.ts <đường dẫn file mã> --video " + input.preview.videoId + " --scene " + input.preview.scene + "`.",
+            "",
+          ]
+        : []),
       "PAPER SPEC của video:",
       input.spec,
       "",
@@ -114,6 +125,9 @@ export const paperSceneTask = defineTask<PaperSceneInput, PaperSceneOutput>({
       ...(input.previous?.stills.length ? { images: input.previous.stills } : {}),
       schema,
       schemaName: "paper_scene",
+      ...(!inline && input.preview
+        ? { check: { kind: "codeVideo.paperScene", data: { videoId: input.preview.videoId, scene: input.preview.scene, frame: input.frame } satisfies PreviewData } }
+        : {}),
       cacheSystem: true,
     });
     if (!result?.code) throw new Error("AI không trả về mã cảnh.");

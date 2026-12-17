@@ -3,7 +3,7 @@ import { join, resolve, sep } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod-mcp";
 import { checkAgainstSchema, extractJson } from "../../services/ai/schema-check.js";
-import { answerProblems } from "../../services/ai/answer-checks.js";
+import { answerProblems, answerReview } from "../../services/ai/answer-checks.js";
 import { claimNext, completeRow, failRow, getQueueRow, queueCounts, type ModelTier, type QueueRow } from "../../services/ai/queue-repo.js";
 import { requireMcpUser } from "../context.js";
 
@@ -137,7 +137,7 @@ export function registerAiQueueTools(server: McpServer) {
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
     },
-    ({ id, result, model }, ctx) => {
+    async ({ id, result, model }, ctx) => {
       const user = requireMcpUser(ctx);
       const row = getQueueRow(id);
       if (!row || row.userId !== user.id) return { isError: true, content: [{ type: "text", text: "Không có việc này trong hàng đợi của bạn." }] };
@@ -159,6 +159,15 @@ export function registerAiQueueTools(server: McpServer) {
         const problems = answerProblems(row.request.check, value);
         if (problems.length)
           return { isError: true, content: [{ type: "text", text: `Kết quả chưa nhận được: ${problems.join("; ")}. Đọc lại HƯỚNG DẪN của việc này, sửa rồi nộp lại.` }] };
+        // A check that runs something (a scene in a browser): its pictures come back with the refusal.
+        const review = await answerReview(row.request.check, value, id);
+        if (review.problems.length) {
+          const pictures = (review.images ?? []).flatMap((image): Content[] => [
+            { type: "text", text: image.label },
+            { type: "image", data: image.data, mimeType: image.mimeType },
+          ]);
+          return { isError: true, content: [{ type: "text", text: `Kết quả chưa nhận được: ${review.problems.join("; ")}. ${review.hint ?? "Sửa rồi nộp lại."}` }, ...pictures] };
+        }
         answer = JSON.stringify(value);
       }
       const saved = completeRow(id, user.id, answer, model);
