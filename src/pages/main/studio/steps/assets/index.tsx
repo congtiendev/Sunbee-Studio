@@ -1,5 +1,5 @@
 import { pickGenreSkill } from "@shared/skill-resolution";
-import { SkeletonPanel } from "@/components/shared/skeleton-blocks";
+import { StepLoading } from "../step-loading";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/spinner";
@@ -764,18 +764,7 @@ export default function AssetsStep({
     }
   };
 
-  if (loadedFor !== videoId) {
-    return (
-      <div className="space-y-5">
-        <SkeletonPanel className="h-10" />
-        <div className="space-y-4">
-          {Array.from({ length: 4 }, (_, i) => (
-            <SkeletonPanel key={i} className="h-32" />
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (loadedFor !== videoId) return <StepLoading />;
 
   if (!version) {
     return (

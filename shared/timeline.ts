@@ -189,6 +189,8 @@ export interface VisualClip {
   flip?: { horizontal?: boolean; vertical?: boolean };
   /** A figure walking into or out of the frame: at the start or the end of its time it is beyond the edge by design. */
   walking?: boolean;
+  /** A picture laid over the film by hand ("Chèn ảnh" in Dựng): its fades, which its opacity keyframes are made from. */
+  overlay?: { name: string; fadeInMs: number; fadeOutMs: number };
   /** A person (a character): it breathes, and must not stand still on one drawing for long. */
   person?: boolean;
   /** A CapCut intro animation played as the clip comes on (instead of keyframed intros). */
@@ -454,6 +456,48 @@ export interface MusicCue {
 
 /** Shorter than a frame at 30 fps: not a clip (the builder and hand edits both drop or stretch to it). */
 export const MIN_CLIP_MS = 34;
+
+/**
+ * Music played on a loop joins its passes with a crossfade, not a hard cut (the user, 17/12/2026: "thêm hoà tiếng ở
+ * chỗ nối khi lặp nhạc"): each new pass comes in over the last this many ms of the one before, equal-power so the
+ * level doesn't dip. A short track crossfades over a quarter of itself at most.
+ */
+export const LOOP_CROSSFADE_MS = 1500;
+export function loopCrossfadeMs(fileMs: number): number {
+  return Math.max(0, Math.min(LOOP_CROSSFADE_MS, Math.floor(fileMs / 4)));
+}
+/** The windows a track's level is measured in to find where its ending fades out (`loopEndMs`). */
+export const LOOP_LEVEL_WINDOW_MS = 100;
+/**
+ * Where a looped pass of a track ends: before the fade-out most library tracks end with (1–4 s quieter and quieter),
+ * so the next pass comes in over the music, not over its dying tail. `levelsDb`: the track's level per
+ * `LOOP_LEVEL_WINDOW_MS` window. The tail is the run of windows at the end 9 dB or more under the track's median
+ * level, 8 s at most; no tail: the whole file.
+ */
+export function loopEndMs(levelsDb: number[]): number {
+  const fileMs = levelsDb.length * LOOP_LEVEL_WINDOW_MS;
+  const heard = levelsDb.filter((db) => db > -60).sort((a, b) => a - b);
+  if (heard.length < 20) return fileMs;
+  const median = heard[Math.floor(heard.length / 2)]!;
+  let end = levelsDb.length;
+  while (end > 0 && levelsDb[end - 1]! < median - 9 && (levelsDb.length - end) * LOOP_LEVEL_WINDOW_MS < 8000) end--;
+  return Math.max(Math.floor(fileMs / 2), end * LOOP_LEVEL_WINDOW_MS);
+}
+/** A track's level per `LOOP_LEVEL_WINDOW_MS` window (dB RMS), from its samples. */
+export function levelsOf(samples: Float32Array, sampleRate: number): number[] {
+  const size = Math.max(1, Math.round((sampleRate * LOOP_LEVEL_WINDOW_MS) / 1000));
+  const out: number[] = [];
+  for (let at = 0; at + size <= samples.length; at += size) {
+    let sum = 0;
+    for (let i = at; i < at + size; i++) sum += samples[i]! * samples[i]!;
+    out.push(10 * Math.log10(sum / size + 1e-12));
+  }
+  return out;
+}
+/** Music on a loop (not an ambience, which lies on the music role too and loops as a plain bed). */
+export function crossfadesLoop(clip: { role: string; id: string; loop?: boolean }): boolean {
+  return !!clip.loop && clip.role === "music" && !clip.id.startsWith("amb-") && !clip.id.startsWith("bed-");
+}
 
 export const IDENTITY_TRANSFORM: ClipTransform = {
   x: 0,

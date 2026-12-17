@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { basename, extname, join, resolve, sep } from "node:path";
 import type { CapcutDraftInfo, EditOp, PullResponse, SoundAnchor, StoredEditOp } from "../../../shared/edit-overrides.js";
 import type { EditPlanResponse } from "../../../shared/edit-plan.js";
+import type { OverlayLook } from "../../../shared/film-overlays.js";
 import { dataDir, isInsideDir } from "../../env.js";
 import { defaultCapcutDraftsRoot } from "../../services/capcut/paths.js";
 import { probeMedia } from "../../services/capcut/probe.js";
@@ -108,10 +109,22 @@ const isAnchor = (v: unknown): v is SoundAnchor => {
   const a = v as SoundAnchor | null;
   return !!a && str(a.cueId) && num(a.offsetMs);
 };
+/** Absent, or a time of 0 ms or more (a fade, a start in a file). */
+const optMs = (v: unknown): boolean => v === undefined || (num(v) && v >= 0 && v < 3_600_000);
 const isTarget = (v: unknown): boolean => {
   const t = v as { path?: unknown; anchor?: unknown } | null;
   return !!t && str(t.path) && isAnchor(t.anchor);
 };
+
+/** An overlay's look from the client, every field a finite number (null: not one). */
+function lookFrom(v: unknown): OverlayLook | null {
+  const l = v as Record<string, unknown> | null;
+  if (!l || typeof l !== "object") return null;
+  const keys = ["startMs", "durationMs", "x", "y", "scale", "fadeInMs", "fadeOutMs"] as const;
+  if (!keys.every((k) => num(l[k]))) return null;
+  const look = Object.fromEntries(keys.map((k) => [k, l[k] as number])) as unknown as OverlayLook;
+  return look.durationMs > 0 && look.scale > 0 && look.startMs >= 0 ? look : null;
+}
 
 /** Operations from the request body, checked field by field (never trust the client); throws on anything else. */
 export function parseOps(value: unknown): EditOp[] {
@@ -125,6 +138,7 @@ export function parseOps(value: unknown): EditOp[] {
         const sound = op.sound as { path?: unknown; name?: unknown; durationMs?: unknown } | null;
         if (!sound || !str(sound.path) || !str(sound.name) || !num(sound.durationMs) || !isAnchor(op.anchor) || !num(op.volume)) throw bad();
         if (op.durationMs !== undefined && !(num(op.durationMs) && op.durationMs > 0)) throw bad();
+        if (!optMs(op.sourceStartMs) || !optMs(op.fadeInMs) || !optMs(op.fadeOutMs)) throw bad();
         return {
           kind: "sfx.add",
           sound: { path: sound.path, name: sound.name, durationMs: sound.durationMs },
@@ -132,6 +146,12 @@ export function parseOps(value: unknown): EditOp[] {
           volume: op.volume,
           ...(op.ambience === true ? { ambience: true } : {}),
           ...(op.durationMs !== undefined ? { durationMs: op.durationMs as number } : {}),
+          ...(op.sourceStartMs ? { sourceStartMs: op.sourceStartMs as number } : {}),
+          ...(op.fadeInMs !== undefined ? { fadeInMs: op.fadeInMs as number } : {}),
+          ...(op.fadeOutMs !== undefined ? { fadeOutMs: op.fadeOutMs as number } : {}),
+          ...(op.music === true ? { music: true } : {}),
+          ...(op.loop === true ? { loop: true } : {}),
+          ...(op.leveled === true && op.music === true ? { leveled: true } : {}),
         };
       }
       case "sfx.remove":
@@ -139,10 +159,24 @@ export function parseOps(value: unknown): EditOp[] {
         return { kind: "sfx.remove", target: op.target as never };
       case "sfx.move":
         if (!isTarget(op.target) || !isAnchor(op.anchor) || (op.durationMs !== undefined && !(num(op.durationMs) && op.durationMs > 0))) throw bad();
-        return { kind: "sfx.move", target: op.target as never, anchor: op.anchor as SoundAnchor, ...(op.durationMs !== undefined ? { durationMs: op.durationMs as number } : {}) };
+        if (op.sourceDeltaMs !== undefined && !num(op.sourceDeltaMs)) throw bad();
+        return {
+          kind: "sfx.move",
+          target: op.target as never,
+          anchor: op.anchor as SoundAnchor,
+          ...(op.durationMs !== undefined ? { durationMs: op.durationMs as number } : {}),
+          ...(op.sourceDeltaMs ? { sourceDeltaMs: op.sourceDeltaMs as number } : {}),
+        };
       case "sfx.volume":
-        if (!isTarget(op.target) || !num(op.volume)) throw bad();
-        return { kind: "sfx.volume", target: op.target as never, volume: op.volume };
+        if (!isTarget(op.target) || !num(op.volume) || !optMs(op.fadeInMs) || !optMs(op.fadeOutMs) || (op.loop !== undefined && typeof op.loop !== "boolean")) throw bad();
+        return {
+          kind: "sfx.volume",
+          target: op.target as never,
+          volume: op.volume,
+          ...(op.fadeInMs !== undefined ? { fadeInMs: op.fadeInMs as number } : {}),
+          ...(op.fadeOutMs !== undefined ? { fadeOutMs: op.fadeOutMs as number } : {}),
+          ...(op.loop !== undefined ? { loop: op.loop as boolean } : {}),
+        };
       case "music.set": {
         const sound = op.sound as { path?: unknown; name?: unknown; durationMs?: unknown } | undefined;
         if (sound !== undefined && (!sound || !str(sound.path) || !str(sound.name) || !num(sound.durationMs))) throw bad();
@@ -198,7 +232,13 @@ export function parseOps(value: unknown): EditOp[] {
         const font = op.font as { id?: unknown; name?: unknown } | undefined;
         if (font !== undefined && (!font || !str(font.id) || !/^[\w-]+$/.test(font.id) || !str(font.name))) throw bad();
         if (op.size !== undefined && !num(op.size)) throw bad();
-        return { kind: "text.style", ...(font ? { font: { id: font.id as string, name: font.name as string } } : {}), ...(op.size !== undefined ? { size: op.size as number } : {}) };
+        if (op.y !== undefined && !num(op.y)) throw bad();
+        return {
+          kind: "text.style",
+          ...(font ? { font: { id: font.id as string, name: font.name as string } } : {}),
+          ...(op.size !== undefined ? { size: op.size as number } : {}),
+          ...(op.y !== undefined ? { y: op.y as number } : {}),
+        };
       }
       case "gap.set":
         if (!str(op.afterVoiceClip) || !num(op.ms) || op.ms < 0) throw bad();
@@ -206,6 +246,17 @@ export function parseOps(value: unknown): EditOp[] {
       case "layer.drop":
         if (!num(op.sceneIndex) || !str(op.assetId)) throw bad();
         return { kind: "layer.drop", sceneIndex: op.sceneIndex, assetId: op.assetId };
+      case "overlay.add": {
+        const image = op.image as Record<string, unknown> | null;
+        const look = lookFrom(op.look);
+        if (!image || !str(image.path) || !str(image.name) || !num(image.width) || !num(image.height) || image.width <= 0 || image.height <= 0 || !look) throw bad();
+        return { kind: "overlay.add", image: { path: image.path, name: image.name, width: image.width, height: image.height }, look };
+      }
+      case "overlay.set": {
+        const look = op.look === undefined ? undefined : lookFrom(op.look);
+        if (!str(op.clipId) || look === null || (op.remove !== undefined && typeof op.remove !== "boolean") || (!look && op.remove !== true)) throw bad();
+        return { kind: "overlay.set", clipId: op.clipId, ...(look ? { look } : {}), ...(op.remove === true ? { remove: true } : {}) };
+      }
       default:
         throw bad();
     }
@@ -230,7 +281,7 @@ export async function prepareOps(value: unknown): Promise<EditOp[]> {
   const ops = parseOps(value);
   for (const op of ops) {
     if ((op.kind === "music.set" || op.kind === "music.cue") && op.sound) op.sound.lufs = await integratedLufs(op.sound.path, 300);
-    if (op.kind === "music.add") op.sound.lufs = await integratedLufs(op.sound.path, 300);
+    if (op.kind === "music.add" || (op.kind === "sfx.add" && op.leveled)) op.sound.lufs = await integratedLufs(op.sound.path, 300);
   }
   return ops;
 }
@@ -243,6 +294,10 @@ function insideData(path: string): boolean {
 /** Operations a client sends by hand may only name files Sunbee holds itself — never any file on disk. */
 export function assertDataPaths(ops: EditOp[]): void {
   for (const op of ops) {
+    if (op.kind === "overlay.add") {
+      if (!insideData(op.image.path)) throw new Error("Chỉ dùng được ảnh đã tải lên Sunbee.");
+      continue;
+    }
     const paths =
       op.kind === "sfx.add" || op.kind === "music.add"
         ? [op.sound.path]

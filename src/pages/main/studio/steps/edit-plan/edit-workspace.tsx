@@ -6,14 +6,14 @@ import { useTranslations } from "@/i18n";
 import { anchorAt } from "@shared/edit-anchors";
 import { apiClient } from "@/lib/api-client";
 import { MP4_RESOLUTIONS, type EditPlanResponse, type EditReviewExport, type Mp4Resolution } from "@shared/edit-plan";
-import { EDITOR_SCREEN, VIDEO_SECONDS } from "@shared/swarm-editor";
+import { EDITOR_SCREEN, pxPerSecond, VIDEO_SECONDS } from "@shared/swarm-editor";
 import { DECOR_LAYER, shownTimeline } from "@shared/timeline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipInspector, PanelButton } from "./clip-inspector";
 import { clock, stopListening } from "./listen";
 import { mediaUrl } from "./editor-audio";
 import EditorLibrary from "./editor-library";
-import { spokenLines } from "./edit-staging";
+import { spokenLines, withOverlays } from "./edit-staging";
 import { soundsOf } from "./editor-playback";
 import { EditorPlayer } from "./export-player";
 import { ExportScreen, SourceTag } from "./export-screen";
@@ -22,13 +22,30 @@ import { SceneBin, type SceneBinItem } from "./scene-bin";
 import { SceneInspector } from "./scene-inspector";
 import { MenuButton, type MenuItem } from "./menu-button";
 import { LiveMonitor } from "./live-monitor";
+import { OverlayBox } from "./overlay-box";
 import { Mp4ExportButton } from "./mp4-export-button";
 import { loadMp4AutoReview, loadMp4Engine, loadMp4Resolution, saveMp4AutoReview, saveMp4Engine, saveMp4Resolution, type Mp4Engine } from "./mp4-resolution";
 import { useSoundEdits } from "./use-sound-edits";
 import VoiceTab from "./voice-tab";
 
-/** The timeline's zoom steps: how much of the video its width shows (ms); the whole video is the widest. */
-const ZOOMS = [300_000, 120_000, 60_000, 30_000, 15_000];
+/** Each zoom step in shows this share of the one before (level 0: the whole video), down to `MIN_SPAN_MS`. */
+const ZOOM_STEP = 0.7;
+const MIN_SPAN_MS = 2000;
+/** How much of the video the timeline's width shows at a zoom level. */
+const spanAt = (total: number, level: number) => Math.min(total, Math.max(MIN_SPAN_MS, total * ZOOM_STEP ** level));
+/** The deepest zoom level of a video this long. */
+const maxZoom = (total: number) => Math.max(0, Math.ceil(Math.log(MIN_SPAN_MS / total) / Math.log(ZOOM_STEP)));
+/** A dragged edge this near (editor pixels) to the playhead or another clip's edge snaps to it. */
+const SNAP_PX = 8;
+const TIMELINE_GROW_KEY = "sunbee.editor.timelineGrow";
+
+/** Where a key is typed text (a word field, a time field): the editor's shortcuts leave it alone. A slider or a button is not. */
+function typingIn(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  if (el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable) return true;
+  return el.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((el as HTMLInputElement).type);
+}
 
 /**
  * Step 3 after the build: the same editor the build was shown in, now the real video — it plays (picture and sound,
@@ -112,8 +129,8 @@ export function EditWorkspace({
   useEffect(() => () => player.dispose(), [player]);
 
   // ---- the timeline's window
-  const [zoom, setZoom] = useState(-1);
-  const spanMs = zoom < 0 ? total : Math.min(total, ZOOMS.filter((z) => z < total)[zoom] ?? total);
+  const [zoom, setZoom] = useState(0);
+  const spanMs = spanAt(total, zoom);
   const [fromMs, setFromMs] = useState(0);
   const clampFrom = useCallback((ms: number) => Math.max(0, Math.min(total - spanMs, ms)), [total, spanMs]);
   const windowFrom = clampFrom(fromMs);
@@ -182,8 +199,7 @@ export function EditWorkspace({
   const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      if (typingIn(e.target) || (e.target as HTMLElement | null)?.tagName === "INPUT") return;
       if (!stage.current?.matches(":hover") && document.activeElement !== stage.current) return;
       if (e.key === " ") {
         e.preventDefault();
@@ -204,7 +220,9 @@ export function EditWorkspace({
 
   // ---- what the editor draws
   const words = useMemo(() => ({ picture: te("picture"), voice: te("voice"), character: te("character") }), [te]);
-  const spans = useMemo(() => spansOf(videoId, timeline, staged, words), [videoId, timeline, staged, words]);
+  // The pictures laid over the film by hand, saved or not, as they show now.
+  const laid = useMemo(() => withOverlays(timeline, staged), [timeline, staged]);
+  const spans = useMemo(() => spansOf(videoId, laid, staged, words, film), [videoId, laid, staged, words, film]);
   const editorPlan = useMemo(() => planFromTimeline(spans, scenes, windowFrom, spanMs), [spans, scenes, windowFrom, spanMs]);
   const marks = useMemo(() => marksOf(timeline, staged), [timeline, staged]);
   const media = useMemo((): EditorMedia => {
@@ -329,7 +347,7 @@ export function EditWorkspace({
     const style = staged.style;
     const base = timeline.subtitleStyle;
     return {
-      ...timeline,
+      ...laid,
       subtitles: timeline.subtitles.map((c) => {
         const e = staged.text[c.id];
         return e && (e.startDeltaMs || e.durationDeltaMs) ? { ...c, startMs: c.startMs + e.startDeltaMs, durationMs: c.durationMs + e.durationDeltaMs } : c;
@@ -337,39 +355,284 @@ export function EditWorkspace({
       subtitleStyle: {
         ...base,
         ...(style?.size ? { size: style.size } : {}),
+        ...(style?.y !== undefined ? { y: style.y } : {}),
         ...(style?.font && base.font ? { font: { ...base.font, key: `cover:${style.font.id}`, name: style.font.name, resourceId: style.font.id, effectId: style.font.id } } : {}),
       },
     };
-  }, [film, timeline, staged]);
+  }, [film, timeline, laid, staged]);
 
-  // ---- dragging sounds and subtitles on the timeline (a film)
-  const dragFrom = useRef<{ id: string; startMs: number; durationMs: number } | null>(null);
+  // ---- dragging sounds and subtitles on the timeline (a film): move, cut or stretch either edge, snapping to the
+  // playhead and the other clips' edges while the magnet is on (CapCut's, key N)
+  const [snapOn, setSnapOn] = useState(true);
+  // How far the timeline is raised over the panels (the divider above it), kept for the next visit.
+  const [timelineGrow, setTimelineGrow] = useState(() => Number(localStorage.getItem(TIMELINE_GROW_KEY)) || 0);
+  const growTimeline = (grow: number) => {
+    setTimelineGrow(grow);
+    localStorage.setItem(TIMELINE_GROW_KEY, String(Math.round(grow)));
+  };
+  const dragFrom = useRef<{ id: string; startMs: number; durationMs: number; points: number[] } | null>(null);
   const drag: ClipDrag = {
     can: (clipId) => {
       const ref = refOf(clipId);
-      if (ref?.kind === "add") return staged.adds[ref.index]?.ambience ? "both" : "move";
-      if (ref?.kind === "subtitle") return "both";
-      if (ref?.kind !== "sfx" && ref?.kind !== "ambience") return null;
-      if (staged.sfx[ref.id]?.remove) return null;
-      return ref.kind === "ambience" ? "both" : "move";
+      if (ref?.kind === "subtitle" || ref?.kind === "overlay" || ref?.kind === "musicAdd") return "both";
+      return edits.soundNow(clipId) ? "both" : null;
     },
-    onDrag: (clipId, mode, deltaSec, done) => {
+    canLane: (clipId, lane) => (lane === "sfx" || lane === "ambience") && !edits.soundNow(clipId)?.copy.music && !!edits.soundNow(clipId),
+    onDrag: (clipId, mode, deltaSec, done, lane) => {
       const ref = refOf(clipId);
       let from = dragFrom.current;
       if (from?.id !== clipId) {
         const span = spans.find((s) => clipIdOf(s.ref) === clipId);
         if (!span) return;
         if (player.playing) toggle();
-        from = dragFrom.current = { id: clipId, startMs: span.startMs, durationMs: span.durationMs };
+        const points = [0, total, playMs, ...spans.filter((s) => s !== span && s.track !== "layer" && s.track !== "text").flatMap((s) => [s.startMs, s.startMs + s.durationMs])];
+        from = dragFrom.current = { id: clipId, startMs: span.startMs, durationMs: span.durationMs, points };
       }
+      // Within 8 px of the screen: as far in ms as the window shows.
+      const reach = (SNAP_PX / (pxPerSecond * VIDEO_SECONDS)) * spanMs;
+      const snapOf = (ms: number) => {
+        if (!snapOn) return 0;
+        let best = 0;
+        for (const p of from.points) if (Math.abs(p - ms) <= reach && (best === 0 || Math.abs(p - ms) < Math.abs(best))) best = p - ms;
+        return best;
+      };
       const deltaMs = (deltaSec / VIDEO_SECONDS) * spanMs;
-      const to = mode === "move" ? { startMs: Math.round(from.startMs + deltaMs) } : { durationMs: Math.round(from.durationMs + deltaMs) };
-      if (ref?.kind === "sfx" || ref?.kind === "ambience") edits.placeSfx(ref.id, to);
-      else if (ref?.kind === "add") edits.placeAdd(ref.index, to);
-      else if (ref?.kind === "subtitle") edits.placeWords(ref.id, to);
-      if (done) dragFrom.current = null;
+      const end = from.startMs + from.durationMs;
+      if (mode === "move") {
+        const start = from.startMs + deltaMs;
+        const a = snapOf(start);
+        const b = snapOf(start + from.durationMs);
+        const startMs = Math.round(start + (a && (!b || Math.abs(a) <= Math.abs(b)) ? a : b));
+        if (ref?.kind === "sfx" || ref?.kind === "ambience" || ref?.kind === "musicClip") edits.placeSfx(ref.id, { startMs });
+        else if (ref?.kind === "add") edits.placeAdd(ref.index, { startMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { startMs });
+        else if (ref?.kind === "subtitle") edits.placeWords(ref.id, { startMs });
+        else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { startMs });
+      } else if (mode === "resize") {
+        const to = end + deltaMs;
+        const durationMs = Math.round(to + snapOf(to) - from.startMs);
+        if (ref?.kind === "sfx" || ref?.kind === "ambience" || ref?.kind === "musicClip") edits.placeSfx(ref.id, { durationMs });
+        else if (ref?.kind === "add") edits.placeAdd(ref.index, { durationMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { durationMs });
+        else if (ref?.kind === "subtitle") edits.placeWords(ref.id, { durationMs });
+        else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { durationMs });
+      } else {
+        const to = from.startMs + deltaMs;
+        const startMs = Math.round(Math.min(end - 100, to + snapOf(to)));
+        if (ref?.kind === "subtitle") edits.placeWords(ref.id, { startMs, durationMs: end - startMs });
+        else if (ref?.kind === "overlay") edits.placeOverlay(ref.id, { startMs, durationMs: end - startMs });
+        else if (ref?.kind === "musicAdd") edits.placeMusicAdd(ref.index, { startMs, durationMs: end - startMs });
+        else edits.trimStart(clipId, startMs);
+      }
+      if (done) {
+        dragFrom.current = null;
+        // Dropped on the other sound lane: it becomes a sound of that lane, where it was let go.
+        if (lane === "sfx" || lane === "ambience") {
+          const id = edits.moveToLane(clipId, lane);
+          if (id) select(id);
+        }
+      }
     },
   };
+  /** Picture files are being dragged in from outside (the monitor shows where to drop them). */
+  const [imageOver, setImageOver] = useState(false);
+  useEffect(() => {
+    if (!film) return;
+    const onEnter = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) setImageOver(true);
+    };
+    const onEnd = () => setImageOver(false);
+    // Out of the window (or the drag given up there).
+    const onLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) setImageOver(false);
+    };
+    window.addEventListener("dragenter", onEnter);
+    window.addEventListener("dragleave", onLeave);
+    window.addEventListener("drop", onEnd);
+    window.addEventListener("dragend", onEnd);
+    return () => {
+      window.removeEventListener("dragenter", onEnter);
+      window.removeEventListener("dragleave", onLeave);
+      window.removeEventListener("drop", onEnd);
+      window.removeEventListener("dragend", onEnd);
+    };
+  }, [film]);
+  /** A sound of the picker's library is being carried to the timeline: the picker steps aside (see-through, not modal) meanwhile. */
+  const [carrying, setCarrying] = useState(false);
+  /** A library sound dropped on the timeline: added there (on the ambience lane: as an ambience to the scene's end). */
+  const dropSound = (soundId: string, displaySec: number, lane: string) => {
+    const sound = edits.sounds.find((s) => s.id === soundId);
+    const at = windowFrom + (displaySec / VIDEO_SECONDS) * spanMs;
+    const anchor = anchorAt(spokenLines(timeline), at);
+    if (!sound || !anchor) return;
+    if (player.playing) toggle();
+    const scene = scenes.find((sc) => at >= sc.startMs && at < sc.startMs + sc.durationMs);
+    const id = lane === "ambience" ? edits.addAmbience(sound, anchor, Math.max(3000, (scene ? scene.startMs + scene.durationMs : total) - at)) : edits.addSound(sound, anchor);
+    select(id);
+    // Taken from the picker: it has done its job.
+    if (carrying) {
+      setCarrying(false);
+      edits.setPicker(null);
+    }
+  };
+
+  // ---- CapCut's basic sound tools on the clip picked: split at the playhead, duplicate, copy / paste, delete, undo
+  const picked = selected && edits.soundNow(selected) ? selected : null;
+  const pickedRef = selected ? refOf(selected) : null;
+  const pickedOverlay = pickedRef?.kind === "overlay" ? pickedRef.id : null;
+  const overlayLook = pickedOverlay ? edits.overlayNow(pickedOverlay) : null;
+  /** Asks for picture files and lays each over the film at the playhead, one after another. */
+  const insertImages = async (files: File[], atMs = playMs) => {
+    if (player.playing) toggle();
+    let at = atMs;
+    for (const file of files.filter((f) => f.type.startsWith("image/"))) {
+      try {
+        const image = await apiClient.editPlan.uploadOverlayImage(videoId, file);
+        const id = edits.addOverlay(image, at);
+        select(id);
+        at += 3000;
+      } catch (err) {
+        edits.setError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+  };
+  const pickImages = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/webp,image/gif";
+    input.multiple = true;
+    input.onchange = () => void insertImages([...(input.files ?? [])]);
+    input.click();
+  };
+  const pickedSound = picked ? edits.soundNow(picked) : null;
+  const canSplit = !!pickedSound && playMs > pickedSound.startMs + 100 && playMs < pickedSound.startMs + pickedSound.durationMs - 100;
+  const soundTools = {
+    split: () => {
+      if (!picked) return;
+      const id = edits.split(picked, playMs);
+      if (id) select(id);
+    },
+    duplicate: () => {
+      if (pickedOverlay) {
+        const copy = edits.duplicateOverlay(pickedOverlay);
+        if (copy) select(copy);
+        return;
+      }
+      if (!picked) return;
+      const id = edits.duplicate(picked);
+      if (id) select(id);
+    },
+    copy: () => {
+      if (picked) edits.copyClip(picked);
+    },
+    cut: () => {
+      if (picked && edits.copyClip(picked)) {
+        edits.removeClip(picked);
+        select(null);
+      }
+    },
+    paste: () => {
+      const id = edits.paste(playMs);
+      if (id) select(id);
+    },
+    remove: () => {
+      if (pickedOverlay) {
+        edits.removeOverlay(pickedOverlay);
+        select(null);
+        return;
+      }
+      if (!picked) return;
+      edits.removeClip(picked);
+      select(null);
+    },
+  };
+  // ---- right click on a clip: CapCut's menu (split, loop, duplicate, copy, cut, paste, delete) for that clip
+  const [clipMenu, setClipMenu] = useState<{ x: number; y: number; clipId: string } | null>(null);
+  const openClipMenu = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-clip]");
+    const clipId = el?.dataset.clip;
+    if (!clipId || !film) return;
+    const ref = refOf(clipId);
+    if (!edits.soundNow(clipId) && ref?.kind !== "overlay") return;
+    e.preventDefault();
+    if (player.playing) toggle();
+    select(clipId);
+    setClipMenu({ x: e.clientX, y: e.clientY, clipId });
+  };
+  useEffect(() => {
+    if (!clipMenu) return;
+    const close = () => setClipMenu(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("wheel", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("wheel", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [clipMenu]);
+  const menuSound = clipMenu ? edits.soundNow(clipMenu.clipId) : null;
+  const clipMenuItems = clipMenu
+    ? [
+        ...(menuSound
+          ? [
+              { key: "split", label: tf("tools.split"), disabled: !canSplit, run: soundTools.split },
+              { key: "loop", label: `${menuSound.loop ? "✓ " : ""}${tf("tools.loop")}`, disabled: false, run: () => edits.setLoop(clipMenu.clipId, !menuSound.loop) },
+            ]
+          : []),
+        { key: "duplicate", label: tf("tools.duplicate"), disabled: false, run: soundTools.duplicate },
+        ...(menuSound
+          ? [
+              { key: "copy", label: tf("tools.copy"), disabled: false, run: soundTools.copy },
+              { key: "cut", label: tf("tools.cut"), disabled: false, run: soundTools.cut },
+            ]
+          : []),
+        { key: "paste", label: tf("tools.paste"), disabled: !edits.canPaste, run: soundTools.paste },
+        { key: "delete", label: tf("tools.delete"), disabled: false, run: soundTools.remove },
+      ]
+    : [];
+  const toolKeys = useRef(soundTools);
+  toolKeys.current = soundTools;
+  const historyKeys = useRef({ undo: edits.undo, redo: edits.redo, save: edits.save, canSave: false });
+  historyKeys.current = { undo: edits.undo, redo: edits.redo, save: edits.save, canSave: !busy && !edits.saving && edits.count > 0 };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typingIn(e.target)) return;
+      if (!stage.current?.matches(":hover") && !stage.current?.contains(document.activeElement)) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const tools = toolKeys.current;
+      const history = historyKeys.current;
+      const run = (action: () => void) => {
+        e.preventDefault();
+        action();
+      };
+      if (ctrl && key === "z" && !e.shiftKey) run(history.undo);
+      else if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) run(history.redo);
+      else if (ctrl && key === "s") run(() => history.canSave && void history.save());
+      else if (ctrl && key === "b") run(tools.split);
+      else if (ctrl && key === "d") run(tools.duplicate);
+      else if (ctrl && key === "c") run(tools.copy);
+      else if (ctrl && key === "x") run(tools.cut);
+      else if (ctrl && key === "v") run(tools.paste);
+      else if (!ctrl && (e.key === "Delete" || e.key === "Backspace")) run(tools.remove);
+      else if (!ctrl && key === "n") run(() => setSnapOn((on) => !on));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const tools = [
+    { key: "split", glyph: "✂", title: tf("tools.split"), disabled: !canSplit, onClick: soundTools.split },
+    { key: "duplicate", glyph: "⧉", title: tf("tools.duplicate"), disabled: !picked && !pickedOverlay, onClick: soundTools.duplicate },
+    { key: "copy", glyph: "⎘", title: tf("tools.copy"), disabled: !picked, onClick: soundTools.copy },
+    { key: "paste", glyph: "⇣", title: tf("tools.paste"), disabled: !edits.canPaste, onClick: soundTools.paste },
+    { key: "delete", glyph: "✕", title: tf("tools.delete"), disabled: !picked && !pickedOverlay, onClick: soundTools.remove },
+    ...(film ? [{ key: "image", glyph: "🖼", title: tf("tools.image"), disabled: false, onClick: pickImages }] : []),
+    { key: "undo", glyph: "↶", title: tf("tools.undo"), disabled: !edits.canUndo, onClick: edits.undo },
+    { key: "redo", glyph: "↷", title: tf("tools.redo"), disabled: !edits.canRedo, onClick: edits.redo },
+  ];
 
   // Drawn at the editor's own size and scaled to the width there is.
   const [width, setWidth] = useState(0);
@@ -389,13 +652,36 @@ export function EditWorkspace({
     totalSec: total / 1000,
     playing,
     level,
-    ...(film ? { drag } : {}),
+    ...(film ? { drag, snap: { on: snapOn, title: tf(snapOn ? "tools.snapOn" : "tools.snapOff"), onToggle: () => setSnapOn((on) => !on) } } : {}),
+    tools,
+    timelineGrow,
+    onTimelineGrow: growTimeline,
+    ...(film ? { onDropSound: dropSound } : {}),
+    dividerTitle: tf("tools.divider"),
     monitor: (
       <>
         {showExport ? (
           <ExportScreen video={player.video!} />
         ) : (
-          <LiveMonitor videoId={videoId} timeline={shownTimeline(filmTimeline ?? timeline, subtitlesOff || !!plan.codeFilm?.pictureHasWords)} ms={playMs} words={textEdits} playing={playing} />
+          <LiveMonitor videoId={videoId} timeline={shownTimeline(filmTimeline ?? laid, subtitlesOff || !!plan.codeFilm?.pictureHasWords)} ms={playMs} words={textEdits} playing={playing} />
+        )}
+        {film && pickedOverlay && overlayLook && !showExport && (
+          <OverlayBox timeline={timeline} image={overlayLook.image} look={overlayLook.look} title={tf("overlayDrag")} onChange={(patch) => edits.placeOverlay(pickedOverlay, patch)} />
+        )}
+        {film && (
+          // Picture files dropped on the monitor are laid over the film at the playhead.
+          <div
+            className="absolute inset-0"
+            style={{ pointerEvents: imageOver ? "auto" : "none" }}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              setImageOver(false);
+              void insertImages([...e.dataTransfer.files]);
+            }}
+          >
+            {imageOver && <div className="absolute inset-2 flex items-center justify-center rounded border-2 border-dashed border-[#4BA3FF] bg-black/40 text-[11px] font-semibold text-white">{tf("dropImage")}</div>}
+          </div>
         )}
         {exportFile && (
           <SourceTag
@@ -555,6 +841,11 @@ export function EditWorkspace({
             + {tf("addAmbience")}
           </button>
         )}
+        {film && (
+          <button type="button" className={binButton} onClick={pickImages}>
+            + {tf("addImage")}
+          </button>
+        )}
         <p className="text-[9.5px] leading-snug text-[#8A8A8A]">
           {sceneNow ? t("binHint", { scene: sceneNow.sceneIndex, time: clock(playMs) }) : ""}
         </p>
@@ -588,13 +879,28 @@ export function EditWorkspace({
       setFromMs((from) => (at < from || at > from + spanMs ? at - spanMs * 0.1 : from));
     },
     onToggle: toggle,
-    onZoom: (direction) => {
-      const steps = ZOOMS.filter((z) => z < total).length;
-      const next = Math.max(-1, Math.min(steps - 1, zoom + direction));
+    zoom: {
+      level: zoom,
+      max: maxZoom(total),
+      title: tf("tools.zoom"),
+      onLevel: (level) => {
+        const next = Math.max(0, Math.min(maxZoom(total), level));
+        setZoom(next);
+        // Around the playhead, as the buttons.
+        setFromMs(playMs - spanAt(total, next) / 2);
+      },
+    },
+    onZoom: (direction, atShare) => {
+      const next = Math.max(0, Math.min(maxZoom(total), zoom + direction));
       if (next === zoom) return;
-      const nextSpan = next < 0 ? total : Math.min(total, ZOOMS.filter((z) => z < total)[next]!);
+      const nextSpan = spanAt(total, next);
       setZoom(next);
-      setFromMs(playMs - nextSpan / 2);
+      // The moment under the pointer stays under it (Ctrl + wheel); the buttons keep the playhead in the middle.
+      if (atShare === undefined) setFromMs(playMs - nextSpan / 2);
+      else {
+        const at = windowFrom + atShare * spanMs;
+        setFromMs(at - atShare * nextSpan);
+      }
     },
     onScroll: (share) => setFromMs(share * total),
   };
@@ -602,9 +908,35 @@ export function EditWorkspace({
   const wantsMusic = edits.picker?.kind === "cue" || edits.picker?.kind === "bed" || edits.picker?.kind === "newMusic";
   return (
     <>
+      {clipMenu && (
+        <div
+          role="menu"
+          className="fixed z-99999 min-w-52 rounded-md border border-[#3A3A3A] bg-[#262626] py-1 text-xs text-[#E5E5E5] shadow-theme-lg"
+          style={{ left: Math.min(clipMenu.x, window.innerWidth - 220), top: Math.min(clipMenu.y, window.innerHeight - 40 * clipMenuItems.length) }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {clipMenuItems.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              disabled={item.disabled}
+              className="block w-full cursor-pointer px-3 py-1.5 text-start hover:bg-[#2F6FB0] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+              onClick={() => {
+                setClipMenu(null);
+                item.run();
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div
         ref={stage}
         tabIndex={-1}
+        onContextMenu={openClipMenu}
         className="relative w-full overflow-hidden rounded-2xl border border-gray-200 bg-[#121212] outline-none dark:border-gray-800"
         style={{ aspectRatio: `${EDITOR_SCREEN.width} / ${EDITOR_SCREEN.height}` }}
       >
@@ -618,8 +950,10 @@ export function EditWorkspace({
           </div>
         )}
       </div>
-      <Dialog open={edits.picker !== null} onOpenChange={(open) => !open && edits.setPicker(null)}>
-        <DialogContent className="sm:max-w-3xl">
+      {/* While a sound is carried out of the picker, its dimmed backdrop lets the timeline be seen and dropped on. */}
+      {carrying && <style>{'[data-slot="dialog-overlay"]{opacity:0!important;pointer-events:none!important}'}</style>}
+      <Dialog open={edits.picker !== null} modal={!carrying} onOpenChange={(open) => !open && !carrying && edits.setPicker(null)}>
+        <DialogContent className={carrying ? "pointer-events-none opacity-0 sm:max-w-3xl" : "sm:max-w-3xl"}>
           <DialogHeader>
             <DialogTitle>{edits.picker?.kind === "replace" ? tp("replace") : edits.picker?.kind === "ambience" ? tf("addAmbience") : wantsMusic ? tp("pickMusicTitle") : tp("pickerTitle")}</DialogTitle>
             <DialogDescription>{edits.picker?.kind === "replace" ? tp("replaceHint") : edits.picker?.kind === "ambience" ? tf("ambienceHint") : wantsMusic ? tp("pickMusicHint") : tp("pickerHint")}</DialogDescription>
@@ -628,12 +962,13 @@ export function EditWorkspace({
           <div className="h-[420px] overflow-hidden rounded-xl bg-[#1a1a1d] text-gray-200">
             <EditorLibrary
               key={wantsMusic ? "music" : "sound"}
-              // The sounds of places are filed under "nature".
-              startCategory={edits.picker?.kind === "ambience" ? "nature" : ""}
+              // The sounds of places are filed under "Âm nền · …" (amb-*); the picker opens on the streets.
+              startCategory={edits.picker?.kind === "ambience" ? "amb-pho" : ""}
               sounds={edits.sounds}
               musicId={staged.music.systemId}
               lockTab={wantsMusic ? "music" : "sound"}
               onAddSound={edits.chosenSound}
+              {...(film ? { onCarry: setCarrying } : {})}
               onUseMusic={edits.chosenMusic}
             />
           </div>

@@ -26,6 +26,8 @@ export interface ExportFile {
   fromScene?: number;
   toScene?: number;
   captions?: EditReviewExport["captions"];
+  /** What the film was when it was drawn (`filmFingerprint`, the file beside it); absent: drawn before this was kept. */
+  madeFrom?: string;
 }
 
 const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -59,6 +61,9 @@ export function exportRange(
 /** The `.srt` beside an export: "<name>.srt". */
 const captionsPath = (videoPath: string) =>
   videoPath.replace(/\.mp4$/i, ".srt");
+/** The fingerprint of the film a code export was drawn from, beside it: "<name>.from". */
+export const madeFromPath = (videoPath: string) =>
+  videoPath.replace(/\.mp4$/i, ".from");
 
 export function parseSrt(text: string): NonNullable<ExportFile["captions"]> {
   const ms = (t: string) => {
@@ -97,9 +102,11 @@ export async function listExports(slug: string): Promise<ExportFile[]> {
         const srt = await readFile(captionsPath(join(dir, name)), "utf8").catch(
           () => "",
         );
+        const madeFrom = (await readFile(madeFromPath(join(dir, name)), "utf8").catch(() => "")).trim();
         if (info.isFile())
           found.set(name, {
             ...(srt ? { captions: parseSrt(srt) } : {}),
+            ...(madeFrom ? { madeFrom } : {}),
             name,
             path: join(dir, name),
             size: info.size,
@@ -133,6 +140,7 @@ export async function deleteExport(
       await unlink(join(dir, name));
       deleted = true;
       await unlink(captionsPath(join(dir, name))).catch(() => undefined);
+      await unlink(madeFromPath(join(dir, name))).catch(() => undefined);
     } catch {
       // Not in this folder.
     }

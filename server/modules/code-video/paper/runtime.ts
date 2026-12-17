@@ -107,9 +107,11 @@ export async function withScene<T>(videoId: string, dir: string, size: { width: 
         if (m.type() === "error") errors.push(m.text());
         else if (m.type() === "warning" && /jump|cut into each other|continuity/i.test(m.text())) warnings.push(m.text().slice(0, 300));
       });
-      await page.goto(`${server.origin}/index.html?capture&size=${size.width}x${size.height}${query}`);
+      // A heavy scene builds its world while the page loads: Playwright's 30 s for "load" is too short, so only the
+      // navigation is waited for here and `ready` (below) is what says the scene is up.
+      await page.goto(`${server.origin}/index.html?capture&size=${size.width}x${size.height}${query}`, { waitUntil: "commit" });
       const ready = () => page.evaluate(() => Boolean(window.__papercraft?.ready));
-      const until = Date.now() + 180_000;
+      const until = Date.now() + 600_000;
       while (!(await ready())) {
         if (errors.length) break;
         if (Date.now() > until) {

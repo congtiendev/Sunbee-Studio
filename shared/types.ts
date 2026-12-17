@@ -1602,6 +1602,11 @@ export interface SystemSound {
   tags: string[];
   /** When to use it ("Dùng khi …"): mainly for the AI that picks sounds, music and ambience. */
   use?: string;
+  /**
+   * What an audio tagger heard in the recording, in words ("chim", "quạt", "xe máy"…), measured, not taken from its
+   * name (`scripts/tag-sounds.py`). A place recording plays only where everything heard in it belongs.
+   */
+  heard?: string[];
 }
 
 export interface SystemSoundLibrary {

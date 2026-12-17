@@ -10,6 +10,8 @@ import {
   memeGapFor,
   MUSIC_UNDER_VOICE_MAX_DB,
   MUSIC_UNDER_VOICE_MIN_DB,
+  NATURE_BED_MIN_MS,
+  NATURE_BED_UNDER_VOICE_DB,
   RISER_BREATH_MS,
   RISER_MAX_MS,
   RISER_MIN_GAP_MS,
@@ -84,6 +86,88 @@ const PAPER_JOIN_REACH_MS = 350;
 const PAPER_JOIN_MAX_MS = 1300;
 /** The page-turning sounds of the library, in the order they take turns (the default for a scene change). */
 const PAPER_LEAVES = ["paper:page-flip", "paper:page-flip-02", "paper:page-turn", "paper:page-flip-03", "paper:page-flip-04", "paper:page-flip-sound-effect-no-copyrhgt-sound-effect-lnc"];
+/** How often one library sound may be heard in a film before another of its meaning stands in. */
+const MAX_SAME = 2;
+/** Meanings a silent paper-world moment may be given from the library when the AI found no exact sound. */
+const FILL_MEANINGS = new Set<string>(["pop", "tap", "paper", "rustle", "thump", "lock", "tick", "tear", "warm", "idea"]);
+/** Moments that are real-world sounds the library may lack: left silent (and reported) rather than faked. */
+const COUNT_WORDS: Record<string, number> = { hai: 2, ba: 3, bốn: 4, năm: 5, sáu: 6, bảy: 7, tám: 8, chín: 9, mười: 10 };
+/** Each beat of a repeated action a little different, so the same sound doesn't sound pasted. */
+const BEAT_GAIN = [1, 0.84, 0.94, 0.8, 0.9];
+
+/**
+ * When a sound note asks for a repeated action ("lặp đều cho T2–T6 tới 2.3 s", "bảy nhịp tới 3.6 s"): the times of its
+ * beats, evenly from the moment to the time it names (seconds into the shot, as the storyboard counts), within the
+ * shot. A note that names no repetition is one beat.
+ */
+export function beatsOf(what: string, atMs: number, shotStartMs: number, shotEndMs: number): number[] {
+  const range = /T(\d)\s*[–-]\s*T(\d)/.exec(what);
+  const counted = /(\d+|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười)\s+nhịp/i.exec(what);
+  const count = counted ? (COUNT_WORDS[counted[1]!.toLowerCase()] ?? Number(counted[1])) : range ? Number(range[2]) - Number(range[1]) + 1 : 1;
+  const until = /tới\s*(\d+(?:[.,]\d+)?)\s*s\b/i.exec(what);
+  if (count < 2 || !until || !/lặp|nhịp|mỗi|từng/i.test(what)) return [atMs];
+  const endMs = Math.min(shotEndMs - 150, shotStartMs + Number(until[1]!.replace(",", ".")) * 1000);
+  if (endMs <= atMs) return [atMs];
+  const step = Math.max(200, (endMs - atMs) / (count - 1));
+  return Array.from({ length: Math.min(count, 12) }, (_, n) => Math.round(atMs + n * step)).filter((t) => t <= endMs + 1);
+}
+
+/** The longest run of steps one walking moment gets (a few steps, ~2 a second). */
+const FOOTSTEPS_MAX_MS = 3000;
+const REAL_ONLY = /xe|máy|động cơ|còi|phanh|ga\b|ve sầu|chim|lá cây|lá sấu|xào xạc|gió|xích|giày|dép|bước chân|cửa sắt|thở|hít|phố|nắng/i;
+/** A motion sound: short, and under the planned effects. */
+const MOTION_MAX_MS = 700;
+const MOTION_LEVEL = 0.7;
+
+/** A slot for a missing sound: this long, silent. */
+const SLOT_MS = 1500;
+/** What a slot asks for, short enough to read on the timeline. */
+const slotLabel = (what: string) => {
+  const head = what.split(/\s+[—–-]\s+|[,;(]/)[0]!.replace(/["'“”]/g, "").trim();
+  return head.length > 48 ? `${head.slice(0, 47).trim()}…` : head;
+};
+/** The silent file of a slot, named by what it asks for (the editor shows a sound by its file name). */
+async function slotFile(workDir: string, name: string): Promise<string> {
+  const dir = join(workDir, "sounds", "slots");
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${name.replace(/[\\/:*?"<>|]/g, "").slice(0, 90)}.wav`);
+  if (!existsSync(file)) await ffmpeg(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", String(SLOT_MS / 1000), "-c:a", "pcm_s16le", file]);
+  return file;
+}
+
+/**
+ * Where the picture moves (measured, not guessed): the mean frame-to-frame difference of a small copy of the film. A
+ * one-frame jump is a cut; a stretch rising clearly above the second before it is something starting to move.
+ */
+async function motionEvents(picture: string, workDir: string): Promise<{ atMs: number; cut: boolean }[]> {
+  const out = join(workDir, "motion.txt");
+  const file = relative(process.cwd(), out).split("\\").join("/");
+  try {
+    await ffmpeg(["-i", picture, "-vf", `scale=108:192,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=${file}`, "-f", "null", "-"]);
+  } catch {
+    return [];
+  }
+  const v = [...(await readFile(out, "utf8").catch(() => "")).matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
+  const ms = (frame: number) => Math.round(((frame + 1) * 1000) / PAPER_FPS);
+  const cuts: number[] = [];
+  for (let i = 1; i < v.length - 1; i++) if (v[i]! > 18 && v[i]! > 3 * Math.max(v[i - 1]!, v[i + 1]!, 2)) cuts.push(i);
+  const masked = new Set(cuts.flatMap((i) => [i - 1, i, i + 1]));
+  const mean = (from: number, to: number) => {
+    const s = v.slice(Math.max(0, from), to).filter((_, k) => !masked.has(Math.max(0, from) + k));
+    return s.length ? s.reduce((a, b) => a + b, 0) / s.length : 0;
+  };
+  const starts: number[] = [];
+  for (let i = 30, lastAt = -99; i < v.length - 9; i++) {
+    const now = mean(i, i + 9);
+    const before = mean(i - 24, i - 3);
+    if (now > Math.max(5, before * 1.8) && now - before > 2.5 && i - lastAt > 45) {
+      starts.push(i);
+      lastAt = i;
+    }
+  }
+  return [...cuts.map((i) => ({ atMs: ms(i), cut: true })), ...starts.map((i) => ({ atMs: ms(i), cut: false }))].sort((a, b) => a.atMs - b.atMs);
+}
+
 const HEAD_FRAMES = 5;
 const OVERLAP_FRAMES = 7;
 const KEEP_TAIL_FRAMES = 11;
@@ -223,7 +307,7 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
   const genre = setup.video.videoGenre;
 
   // ---- effects: the moments the storyboard named, each given a library sound by the app's sound step
-  const moments: (SoundMomentItem & { atMs: number; scene: number })[] = run.flatMap((s) =>
+  const moments: (SoundMomentItem & { atMs: number; scene: number; shotEndMs: number; sceneEndMs: number; shotStartMs: number })[] = run.flatMap((s) =>
     s.state.shots.flatMap((shot) =>
       shot.sounds.map((sound, n) => {
         const atMs = Math.max(s.startMs, Math.round(s.startMs + shot.startMs + Math.min(Math.max(0, sound.at * 1000), Math.max(0, shot.durationMs - 100)) - (s.shiftMs ?? 0)));
@@ -236,6 +320,9 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
           sceneRole: setup.version.scenes.find((v) => v.index === s.index)?.narrativeRole ?? "",
           atMs,
           scene: s.index,
+          shotEndMs: Math.round(s.startMs + shot.startMs + shot.durationMs - (s.shiftMs ?? 0)),
+          sceneEndMs: s.startMs + s.durationMs,
+          shotStartMs: Math.round(s.startMs + shot.startMs - (s.shiftMs ?? 0)),
         };
       }),
     ),
@@ -245,7 +332,7 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
     const library = await soundLibrary();
     const chosen = await soundPicksFor(
       user,
-      moments.map(({ atMs: _atMs, scene: _scene, ...m }) => m),
+      moments.map(({ atMs: _atMs, scene: _scene, shotEndMs: _end, sceneEndMs: _sceneEnd, shotStartMs: _shotStart, ...m }) => m),
       library,
       new Map(moments.map((m) => [m.id, { sceneIndex: m.scene, startSec: (run.find((s) => s.index === m.scene)?.startMs ?? 0) / 1000 }])),
       genre ? VIDEO_GENRE_WORDS[genre] : undefined,
@@ -256,21 +343,51 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
     if (chosen.wanted.length) notes.push(`Thư viện âm còn thiếu: ${chosen.wanted.join("; ")}`);
     const byId = new Map(library.map((sound) => [sound.id, sound]));
     const paperAt: number[] = [];
-    const place = async (sound: LibrarySound, scene: number, atMs: number, inMs: number, length: number, fadeInMs: number, fadeOutMs: number) => {
+    const place = async (sound: LibrarySound, scene: number, atMs: number, inMs: number, length: number, fadeInMs: number, fadeOutMs: number, bed = false) => {
       const level = await soundLevel(sound.path, inMs, length);
       const over = speaking(atMs, atMs + Math.min(length, 800));
       if (sound.id.startsWith("paper:")) paperAt.push(atMs);
+      const under = bed ? NATURE_BED_UNDER_VOICE_DB : over ? SFX_UNDER_VOICE_DB : SFX_IN_PAUSE_UNDER_DB;
       sounds.push({
         kind: "sfx", scene, file: await keep(workDir, sound.path), atMs, inMs, durationMs: length, fileMs: sound.durationMs, fadeInMs, fadeOutMs,
-        volume: level === null ? 0.3 : sfxVolume(level, VOICE_PEAK_CEILING_DB, over ? SFX_UNDER_VOICE_DB : SFX_IN_PAUSE_UNDER_DB, over ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB),
+        volume: level === null ? 0.3 : sfxVolume(level, VOICE_PEAK_CEILING_DB, under, bed || over ? SFX_PEAK_UNDER_VOICE_PEAK_DB : SFX_PEAK_IN_PAUSE_UNDER_DB),
       });
     };
+    // Variety (the user, 16/12/2026: "sound effect chọn chán quá"): one sound is heard at most MAX_SAME times a film,
+    // then the least-used library sound of the same meaning stands in.
+    const used = new Map<string, number>();
+    const alternative = (meaning: string, avoid?: string): LibrarySound | undefined =>
+      library
+        .filter((s) => s.meanings.includes(meaning as never) && !s.meme && s.id !== avoid && !PAPER_LEAVES.includes(s.id))
+        .sort((a, b) => (used.get(a.id) ?? 0) - (used.get(b.id) ?? 0) || a.id.localeCompare(b.id))[0];
+    const fresh = (sound: LibrarySound, meaning: string): LibrarySound => {
+      if ((used.get(sound.id) ?? 0) < MAX_SAME) return sound;
+      const other = alternative(meaning, sound.id);
+      return other && (used.get(other.id) ?? 0) < (used.get(sound.id) ?? 0) ? other : sound;
+    };
+    const take = (sound: LibrarySound) => used.set(sound.id, (used.get(sound.id) ?? 0) + 1);
+    let filled = 0;
+    const missing: { scene: number; atMs: number; what: string }[] = [];
     let last = -Infinity;
     let lastRiser = -Infinity;
     for (const moment of [...moments].sort((a, b) => a.atMs - b.atMs)) {
       const pick = chosen.picks.get(moment.id);
-      const sound = pick?.soundId ? byId.get(pick.soundId) : undefined;
-      if (!pick || !sound) continue;
+      if (!pick) continue;
+      let sound = pick.soundId ? byId.get(pick.soundId) : undefined;
+      // A moment the AI left silent only because the library lacks the real sound gets the library's sound of the same
+      // meaning when it is a paper-world action (a card snapping up, cloth set down, a tick) — never for real things
+      // the library doesn't have (engines, horns, birds, steps, breath): those are reported as missing instead. A
+      // silence the AI chose (no `need`: audio-mix §7 "chọn cả chỗ im", e.g. the pocket before a main moment) or one the
+      // skill review dropped stays silent.
+      if (!sound && pick.lacking && FILL_MEANINGS.has(pick.meaning) && !REAL_ONLY.test(moment.what)) {
+        sound = alternative(pick.meaning);
+        if (sound) filled++;
+      }
+      if (!sound) {
+        if (pick.lacking) missing.push({ scene: moment.scene, atMs: moment.atMs, what: moment.what });
+        continue;
+      }
+      sound = fresh(sound, pick.meaning);
       const comedy = SOUND_MEANINGS[pick.meaning].comedy;
       let atMs = moment.atMs;
       // A comic accent answers the words, it doesn't talk over them (audio-mix: it lands after the line).
@@ -278,7 +395,16 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
         const over = speaking(atMs, atMs + 300);
         if (over) atMs = over.endMs;
       }
-      if (atMs - last < SFX_MIN_GAP_MS || atMs >= durationMs - 200) continue;
+      // A nature bed (a far cicada chorus) runs under the scene, not as an accent: the gap between accents doesn't
+      // drop it, and it doesn't push the next accent away (Khẩu trang V16: the chorus lost to the scene's first "ting").
+      const bed = pick.meaning === "nature" && sound.activeMs >= NATURE_BED_MIN_MS;
+      if ((!bed && atMs - last < SFX_MIN_GAP_MS) || atMs >= durationMs - 200) continue;
+      if (bed) {
+        const length = Math.min(sound.durationMs - sound.startMs, moment.sceneEndMs - atMs, durationMs - atMs);
+        if (length >= 400) await place(sound, moment.scene, atMs, sound.startMs, length, 600, Math.min(800, Math.floor(length / 3)), true);
+        take(sound);
+        continue;
+      }
       const lead = pick.leadInId ? byId.get(pick.leadInId) : undefined;
       if (lead && atMs - lastRiser >= RISER_MIN_GAP_MS) {
         const end = atMs - RISER_BREATH_MS;
@@ -289,10 +415,72 @@ export async function composeFilm(opts: ComposeOptions): Promise<{ scenes: numbe
         }
       }
       const whole = Math.min(sound.activeMs + SFX_TAIL_MS, sound.durationMs - sound.startMs, comedy ? COMEDY_MAX_MS : SOUND_PLAYOUT_MAX_MS);
-      const length = Math.min(whole, durationMs - atMs);
-      await place(sound, moment.scene, atMs, sound.startMs, length, 0, length < whole ? Math.min(300, Math.floor(length / 3)) : 0);
-      last = atMs;
+      // Steps sound only while someone walks in the picture (audio-mix §7, the user 16/12/2026: "tiếng giày bước đi như
+      // trong phim"): a walking or pedalling file is a long loop, so it stops with the shot that shows it, a few steps
+      // at most; the place's nature (cicadas, leaves) stops with its scene. Never carried into the next scene.
+      const walk =
+        pick.meaning === "footsteps" || pick.meaning === "bicycle"
+          ? Math.max(400, Math.min(FOOTSTEPS_MAX_MS, moment.shotEndMs - atMs))
+          : pick.meaning === "nature"
+            ? Math.max(400, moment.sceneEndMs - atMs)
+            : Infinity;
+      const length = Math.min(whole, walk, durationMs - atMs);
+      // An action done again and again (each weekday ticked off, each colour shown): one sound on every beat, the same
+      // sound a little quieter or louder each time (audio-mix §7; the user 16/12/2026: "nhiều hành động nên lồng sound
+      // vào mỗi hành động"). One beat: the moment alone.
+      const at = beatsOf(moment.what, atMs, moment.shotStartMs, moment.shotEndMs);
+      for (const [n, beat] of at.entries()) {
+        if (beat >= durationMs - 200) break;
+        const beatLength = Math.min(length, durationMs - beat, at.length > 1 ? Math.max(200, (at[n + 1] ?? beat + length) - beat + SFX_TAIL_MS) : length);
+        await place(sound, moment.scene, beat, sound.startMs, beatLength, 0, beatLength < whole ? Math.min(300, Math.floor(beatLength / 3)) : 0);
+        const laid = sounds[sounds.length - 1]!;
+        laid.volume = Math.round(laid.volume * BEAT_GAIN[n % BEAT_GAIN.length]! * 1000) / 1000;
+        last = beat;
+      }
+      take(sound);
     }
+    if (filled) notes.push(`Âm: điền ${filled} chỗ AI để trống bằng âm cùng nghĩa trong thư viện.`);
+
+    // A moment the library has no sound for gets a silent, named slot on the effects track (the user, 16/12/2026: "chỗ
+    // nào thiếu âm thanh thì báo lại và chèn sẵn khung chèn sound vào đó"): Dựng shows it as "CHÈN ÂM – …", and its
+    // "replace" puts the real sound in. Two asks alike within 1.5 s of one scene are one slot.
+    const slots: typeof missing = [];
+    for (const m of missing.sort((a, b) => a.atMs - b.atMs)) {
+      const label = slotLabel(m.what);
+      if (slots.some((s) => s.scene === m.scene && Math.abs(s.atMs - m.atMs) < 1500 && slotLabel(s.what) === label)) continue;
+      slots.push(m);
+    }
+    for (const m of slots) {
+      const file = await slotFile(workDir, `CHÈN ÂM c${m.scene} – ${slotLabel(m.what)}`);
+      const length = Math.min(SLOT_MS, Math.max(300, durationMs - m.atMs));
+      sounds.push({ kind: "sfx", scene: m.scene, file: rel(file), atMs: m.atMs, inMs: 0, durationMs: length, fileMs: SLOT_MS, fadeInMs: 0, fadeOutMs: 0, volume: 1 });
+    }
+    if (slots.length) {
+      notes.push(
+        `Thiếu âm ở ${slots.length} chỗ — đã đặt khung "CHÈN ÂM" trên dòng hiệu ứng ở bước Dựng, bấm vào khung rồi thay bằng âm thật: ` +
+          slots.map((m) => `cảnh ${m.scene} ${(m.atMs / 1000).toFixed(1)} s: ${slotLabel(m.what)}`).join("; "),
+      );
+    }
+
+    // What moves on screen with no sound under it (a shot cut inside a scene, cards popping, a person moving), found
+    // by measuring the picture: a soft paper sound there. Scene joins have their page turn below.
+    const joinsAt = run.slice(1).map((s) => s.startMs);
+    const heard = () => sounds.map((s) => s.atMs);
+    let added = 0;
+    for (const event of await motionEvents(picture, workDir)) {
+      if (joinsAt.some((j) => Math.abs(j - event.atMs) < 600)) continue;
+      if (heard().some((at) => Math.abs(at - event.atMs) < (event.cut ? 700 : 1000))) continue;
+      if (event.atMs >= durationMs - 400) continue;
+      const scene = [...run].reverse().find((s) => s.startMs <= event.atMs)?.index ?? run[0]!.index;
+      const sound = alternative(event.cut ? "whoosh" : added % 2 ? "rustle" : "pop");
+      if (!sound) continue;
+      const length = Math.min(sound.activeMs + SFX_TAIL_MS, sound.durationMs - sound.startMs, MOTION_MAX_MS);
+      await place(sound, scene, Math.max(0, event.atMs - (event.cut ? 80 : 0)), sound.startMs, length, 0, 40);
+      sounds[sounds.length - 1]!.volume = Math.round(sounds[sounds.length - 1]!.volume * MOTION_LEVEL * 1000) / 1000;
+      take(sound);
+      added++;
+    }
+    if (added) notes.push(`Âm: thêm ${added} tiếng giấy nhỏ ở chỗ hình chuyển động/cắt shot mà chưa có âm.`);
 
     // Paper: every scene change is a page turning, so it always has a paper sound (the default), whatever else the sound
     // step put there (its own sounds stay). One already there within the join's reach is not doubled. The leaves rotate.

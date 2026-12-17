@@ -451,13 +451,15 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
     setAiDescribed(false);
   };
 
+  /** The video's saved script has been read (until then the step shows that it is loading, not an empty script). */
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   useEffect(() => {
     let active = true;
     apiClient.script
       .history(videoId)
-      .then((data) => {
+      .then(async (data) => {
         if (!active) return;
-        if (data.length > 0) void loadVersion(data[0]!);
+        if (data.length > 0) await loadVersion(data[0]!);
         else {
           setCurrentVersionId(null);
           setScriptTextRaw("");
@@ -469,6 +471,9 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
       })
       .catch(() => {
         // Non-critical: start from a blank script for this video.
+      })
+      .finally(() => {
+        if (active) setHistoryLoaded(true);
       });
     return () => {
       active = false;
@@ -785,6 +790,7 @@ export function useScriptStep(videoId: string, onAnalyzed?: () => void) {
 
   return {
     videoId,
+    historyLoaded,
     mode,
     setMode,
     url,

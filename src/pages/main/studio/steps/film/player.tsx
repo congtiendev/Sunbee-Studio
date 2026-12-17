@@ -99,6 +99,7 @@ export default function Player({
   captionsOn,
   onToggleCaptions,
   onTime,
+  portrait = false,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
@@ -109,6 +110,8 @@ export default function Player({
   captionsOn: boolean;
   onToggleCaptions: () => void;
   onTime: (ms: number) => void;
+  /** A tall film shown on a phone's screen: the player fills its parent and keeps only the controls that fit. */
+  portrait?: boolean;
 }) {
   const t = useTranslations("videoStudio.filmViewer.player");
   const box = useRef<HTMLDivElement>(null);
@@ -297,13 +300,16 @@ export default function Player({
       onPointerMove={wake}
       onPointerLeave={() => playing && setActive(false)}
       className={cn(
-        "@container relative aspect-video max-h-[calc(100dvh-14rem)] w-full overflow-hidden rounded-xl bg-black outline-hidden select-none [&:fullscreen]:aspect-auto [&:fullscreen]:max-h-none [&:fullscreen]:rounded-none",
+        "@container overflow-hidden bg-black outline-hidden select-none [&:fullscreen]:aspect-auto [&:fullscreen]:max-h-none [&:fullscreen]:rounded-none",
+        portrait
+          ? "absolute inset-0"
+          : "relative aspect-video max-h-[calc(100dvh-14rem)] w-full rounded-xl",
         !shownControls && "cursor-none",
       )}
     >
       <video
         ref={videoRef as Ref<HTMLVideoElement>}
-        className="size-full"
+        className="size-full object-contain"
         src={src}
         preload="metadata"
         onClick={() => {
@@ -338,7 +344,13 @@ export default function Player({
         <p
           className={cn(
             "pointer-events-none absolute inset-x-0 px-[4cqw] text-center text-[clamp(13px,2.4cqw,40px)] leading-snug font-medium text-white transition-[bottom] duration-200",
-            shownControls ? "bottom-20" : "bottom-[4%]",
+            shownControls
+              ? portrait
+                ? "bottom-28"
+                : "bottom-20"
+              : portrait
+                ? "bottom-[12%]"
+                : "bottom-[4%]",
           )}
         >
           <span className="rounded bg-black/70 box-decoration-clone px-2 py-0.5 whitespace-pre-line">
@@ -361,7 +373,8 @@ export default function Player({
 
       <div
         className={cn(
-          "absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent px-3 pt-10 pb-1.5 text-white transition-opacity duration-200",
+          "absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent text-white transition-opacity duration-200",
+          portrait ? "px-2.5 pt-12 pb-5" : "px-3 pt-10 pb-1.5",
           !shownControls && "pointer-events-none opacity-0",
         )}
       >
@@ -426,19 +439,27 @@ export default function Player({
           />
           {hover !== null && duration > 0 && (
             <span
-              className="pointer-events-none absolute bottom-6 flex w-44 -translate-x-1/2 flex-col items-center gap-1"
+              className={cn(
+                "pointer-events-none absolute bottom-6 flex -translate-x-1/2 flex-col items-center gap-1",
+                portrait ? "w-24" : "w-44",
+              )}
               style={{
-                left: `clamp(5.5rem, ${(hover / duration) * 100}%, calc(100% - 5.5rem))`,
+                left: portrait
+                  ? `clamp(3rem, ${(hover / duration) * 100}%, calc(100% - 3rem))`
+                  : `clamp(5.5rem, ${(hover / duration) * 100}%, calc(100% - 5.5rem))`,
               }}
             >
               {preview && (
                 <img
                   src={preview.still}
                   alt=""
-                  className="aspect-video w-full rounded-lg border-2 border-white object-cover"
+                  className={cn(
+                    "w-full rounded-lg border-2 border-white object-cover",
+                    portrait ? "aspect-[9/16]" : "aspect-video",
+                  )}
                 />
               )}
-              <span className="rounded-md bg-black/80 px-2 py-0.5 text-xs tabular-nums">
+              <span className="rounded-md bg-black/80 px-2 py-0.5 text-xs whitespace-nowrap tabular-nums">
                 {chapters.length > 0 &&
                   `${lastAt(chapters, hover * 1000).label} · `}
                 {clock(hover)}
@@ -455,18 +476,22 @@ export default function Player({
               <PlayGlyph className="size-6" />
             )}
           </ControlButton>
-          <ControlButton
-            label={t("back", { n: STEP_S })}
-            onClick={() => skip(-STEP_S)}
-          >
-            <BackGlyph className="size-5" />
-          </ControlButton>
-          <ControlButton
-            label={t("forward", { n: STEP_S })}
-            onClick={() => skip(STEP_S)}
-          >
-            <ForwardGlyph className="size-5" />
-          </ControlButton>
+          {!portrait && (
+            <>
+              <ControlButton
+                label={t("back", { n: STEP_S })}
+                onClick={() => skip(-STEP_S)}
+              >
+                <BackGlyph className="size-5" />
+              </ControlButton>
+              <ControlButton
+                label={t("forward", { n: STEP_S })}
+                onClick={() => skip(STEP_S)}
+              >
+                <ForwardGlyph className="size-5" />
+              </ControlButton>
+            </>
+          )}
           <div className="group/volume flex items-center">
             <ControlButton
               label={t(muted ? "unmute" : "mute")}
@@ -491,14 +516,24 @@ export default function Player({
                 video.volume = Number(e.target.value);
                 video.muted = false;
               }}
-              className="h-1 w-0 cursor-pointer accent-white opacity-0 transition-all group-focus-within/volume:w-20 group-focus-within/volume:opacity-100 group-hover/volume:w-20 group-hover/volume:opacity-100"
+              className={cn(
+                "h-1 w-0 cursor-pointer accent-white opacity-0 transition-all group-focus-within/volume:opacity-100 group-hover/volume:opacity-100",
+                portrait
+                  ? "group-focus-within/volume:w-14 group-hover/volume:w-14"
+                  : "group-focus-within/volume:w-20 group-hover/volume:w-20",
+              )}
             />
           </div>
-          <span className="ms-2 shrink-0 text-xs tabular-nums">
+          <span
+            className={cn(
+              "shrink-0 tabular-nums",
+              portrait ? "ms-1 text-[11px]" : "ms-2 text-xs",
+            )}
+          >
             {clock(time)} / {clock(duration)}
           </span>
           <span className="ms-2 min-w-0 flex-1 truncate text-xs text-white/75">
-            {chapter && `• ${chapter.label}`}
+            {!portrait && chapter && `• ${chapter.label}`}
           </span>
 
           {captions.length > 0 && (
@@ -548,7 +583,7 @@ export default function Player({
               </div>
             )}
           </div>
-          {document.pictureInPictureEnabled && (
+          {!portrait && document.pictureInPictureEnabled && (
             <ControlButton
               label={t("pip")}
               onClick={() =>

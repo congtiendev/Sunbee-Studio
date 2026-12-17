@@ -6,7 +6,7 @@ import type { EditPlanResponse, EditPlanScene } from "../../../../shared/edit-pl
 import type { AudioClip, SubtitleCue, Timeline, TimelineMedia, VisualClip } from "../../../../shared/timeline.js";
 import { dataDir, isInsideDir } from "../../../env.js";
 import { ambienceClips, situationAmbience } from "../ambience.js";
-import { AMBIENCE_UNDER_VOICE_DB, VOICE_TARGET_LUFS } from "../audio-levels.js";
+import { AMBIENCE_NEAR_UNDER_VOICE_DB, AMBIENCE_UNDER_VOICE_DB, VOICE_TARGET_LUFS } from "../audio-levels.js";
 import type { PlanSetup } from "../plan-setup.js";
 import { loadSavedPlan } from "../saved-plans.js";
 
@@ -209,11 +209,23 @@ const TIME_WORDS: Record<string, string> = {
   night: "ban đêm",
 };
 
+/** Words that put a place's sound source close and crowded in the picture (audio-mix §10 "nguồn âm gần"). */
+const NEAR_SOURCE = /giờ cao điểm|kẹt xe|tắc đường|chờ đèn|đèn đỏ|dòng xe|đoàn xe|chợ đông|đông nghịt|chen chúc/i;
+
 /**
  * The film with the place sound the app's rule gives each scene (`audio-mix` §10) instead of the beds the film's
  * exporter laid: its effects and voice stay. A place the library has no recording of is reported.
  */
 async function withPlaceSound(plan: EditPlanResponse, setup: Pick<PlanSetup, "version">): Promise<EditPlanResponse> {
+  // Scenes whose place or picture puts its sound source close and crowded in the frame: their place sound is heard plainly.
+  const near = new Set(
+    plan.scenes
+      .filter((s) => {
+        const scene = setup.version.scenes.find((v) => v.index === s.sceneIndex);
+        return NEAR_SOURCE.test(`${scene?.place ?? ""} ${scene?.visualDescription ?? ""}`);
+      })
+      .map((s) => s.sceneIndex),
+  );
   const { segments, wanted, recordings } = await situationAmbience(
     plan.scenes.map((s) => {
       const scene = setup.version.scenes.find((v) => v.index === s.sceneIndex);
@@ -235,7 +247,7 @@ async function withPlaceSound(plan: EditPlanResponse, setup: Pick<PlanSetup, "ve
       ids.set(segment.path, mediaId);
       media.push({ id: mediaId, kind: "audio", path: segment.path, durationMs: segment.durationMs });
     }
-    const clips = ambienceClips(segment, mediaId, VOICE_TARGET_LUFS - AMBIENCE_UNDER_VOICE_DB, segment.scene);
+    const clips = ambienceClips(segment, mediaId, VOICE_TARGET_LUFS - (near.has(segment.scene) ? AMBIENCE_NEAR_UNDER_VOICE_DB : AMBIENCE_UNDER_VOICE_DB), segment.scene);
     audio.push(...clips.map((clip) => ({ ...clip, origin: { sceneIndex: segment.scene } })));
   }
   const diagnostics: EditPlanResponse["diagnostics"] = [

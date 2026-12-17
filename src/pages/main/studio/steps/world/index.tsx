@@ -1,7 +1,7 @@
+import { StepLoading } from "../step-loading";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { useTranslations } from "@/i18n";
 import {
   CheckIcon,
@@ -206,7 +206,7 @@ export default function WorldStep({ videoId }: StepComponentProps) {
     setCopied(true);
   };
 
-  if (loading) return <Spinner className="mx-auto my-10 size-6" />;
+  if (loading) return <StepLoading />;
   if (error)
     return (
       <Alert variant="destructive">

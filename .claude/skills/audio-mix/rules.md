@@ -16,27 +16,35 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
   - máy lỗi, ký ức chập chờn: glitch;
   - quy mô lớn, cảnh toàn mở ra: braam;
   - áp lực thời gian, hạn chót: tích tắc.
-- Âm của hành động ghi đủ: chức năng, chất liệu, cỡ, chuyển động, cảm xúc; hành động không phát ra tiếng thì không có âm.
+- Âm của hành động ghi đủ: chức năng, chất liệu, cỡ và độ nặng, chuyển động và tốc độ, cảm xúc; hành động không phát ra tiếng thì không có âm.
+- Không tin tên file: chọn theo mô tả/số đo (độ dài, chỗ kêu, trầm/bổng) khớp chuyển động.
 - Đồ vật đang kêu trong lời hay hình (điện thoại rung, gà gáy, chuông) phải nghe đúng tiếng đó lúc được nhắc, không thay bằng ping, pop.
 - Điện thoại đã rung mà shot sau vẫn thấy nó nằm đó, chưa ai cầm, thì vẫn nghe nó rung.
 - Độ lớn âm theo độ lớn sự việc: việc nhỏ âm nhỏ, ngắn; icon nhỏ không bao giờ có tiếng nổ; impact, braam chỉ cho việc lớn.
 - Âm thật trước (tiếng của đúng hành động trong hình: chất liệu, cỡ, chuyển động), âm nhấn sau, im lặng khi không có cảm giác cần nhấn. Âm đi theo hành động trong hình, không theo nhịp cắt.
 - Một âm cho một nghĩa: không chồng nhiều âm cho một việc. Chuỗi mà mỗi tiếng một việc thì được: riser → im 1 nhịp → hit; whoosh + hit cho chữ chốt; suck-back → im 0,5–0,7 s → cú dọa. Riser kết thúc 120 ms trước khoảnh khắc (dài 0,6–3 s).
 - Cùng âm chỉ lặp khi cùng nghĩa; cùng tình huống cùng họ âm; lặp nhiều thì đổi 2–3 biến thể cùng nghĩa.
+- Cùng hành động lặp lại (từng món hiện ra, gõ phím): mỗi nhịp một tiếng, cùng một âm, chỉ đổi biến thể nhỏ (cao độ, mức).
+- Ngoại lệ: khoảnh khắc chính (≤ 3/video: cú lật, sản phẩm lộ diện) được ghép lớp trầm + giữa + bổng, mỗi lớp một dải, tính là một âm nhấn, có túi im 4–8 frame ngay trước.
+- Tiếng động người, xe (foley) chỉ cho cái đang thấy:
+  - Bước chân: chỉ khi nhân vật đang đi trong hình; mỗi bước một tiếng lúc chân chạm đất (~2 bước/s, vội ~3); đúng mặt đất (gạch, gỗ, cỏ, sỏi) và giày (cao gót chỉ khi thấy cao gót, dép lẹt xẹt, giày thể thao êm). Đám đông đi là âm nền.
+  - Xe máy: chạy ngang khung → lướt qua, đỉnh lúc xe giữa khung; lên xe → đề máy; không mô tô đua. Xe xa là âm nền.
+  - Còi xe máy chỉ khi có lý do (kẹt xe, bị chắn), ≤ 1 lần mỗi cảnh, không đè lời; không còi ô tô cho xe máy.
 - Video hài: meme là lựa chọn đầu cho mọi phản ứng, cảm xúc và câu chốt, đúng sắc thái: ngượng → awkward; toát mồ hôi/sợ → nervous; liếc/nghi → alert; bối rối → confused; thất vọng → fail; câu đùa → gag. Âm thật chỉ cho đồ vật/thao tác không mang cảm xúc.
 - Meme và âm hài rơi SAU từ cuối câu chốt, không đè lời.
 - Không mang âm của thể loại này sang cảm xúc khác: bộ kinh dị không dùng cho cảnh nghiêm túc hay lưu ý. Tài liệu, doanh nghiệp: tránh meme, âm kịch.
-- Mức dày theo loại: giải thích/slide thưa–vừa, không âm kịch; hướng dẫn, phỏng vấn rất thưa; quảng cáo gọn, whoosh + hit ở chữ chốt; vlog bám hành động; hài dày nhưng meme vẫn giữ khoảng cách.
+- Mức dày theo loại: giải thích/slide thưa–vừa, không âm kịch; hướng dẫn, phỏng vấn rất thưa; quảng cáo gọn, whoosh + hit ở chữ chốt; vlog bám hành động; hài dày nhưng meme vẫn giữ khoảng cách. Đoạn suy ngẫm: không foley nghĩa đen, chỉ một swell nhẹ ở chỗ chuyển ý.
 - Mỗi shot câm có ít nhất một âm thật của việc đang thấy.
 - Không bao giờ có âm: cú cắt thẳng; chữ chỉ vì có hiệu ứng (chữ chỉ có âm khi là cú chốt); hình đứng sẵn từ cú cắt; lớp trang trí người dùng bật.
-- Âm mạnh càng hiếm: braam ≤ 1 lần/video; riser dẫn vào cách ≥ 20 s; âm nặng cách ≥ 30 s; meme theo §2.
+- Chọn cả chỗ im: cú cắt thẳng, chữ nhấn giọng, ngay trước khoảnh khắc chính. Hai sự việc cách < 0,12 s chỉ một âm.
+- Âm mạnh càng hiếm (braam, riser, âm nặng, meme: khoảng cách ở §2).
 - Âm vi phạm các giới hạn trên thì bỏ, không thay bằng âm khác cho có.
 - Thư viện không có âm khớp nghĩa thì để trống và báo, không lấy âm gần giống.
 
 ## 8. Mức âm, mật độ, canh thời điểm, mix
 
 - Giọng là chủ thể, to nhất; mọi lớp khác nhường giọng (mức ở §2). Đo SFX theo mức trung bình phần đang kêu, không chỉ theo đỉnh.
-- Âm nhỏ (pop, tap) ≤ 1 lần/5 s; số âm mỗi phút có giới hạn; video có lời thưa SFX hơn video không lời.
+- Âm nhỏ (pop, tap) thưa (§2); số âm mỗi phút có giới hạn; video có lời thưa SFX hơn video không lời.
 - Cặp ghép (whoosh sớm hơn hit ~80 ms, riser kết đúng lúc hit) và các lớp foley của cùng một hành động tính là một âm nhấn.
 - Canh thời điểm: chạm, UI đúng frame ±1; whoosh sớm 2–3 frame; hit đúng khung va chạm; riser kết thúc tại sự kiện; âm không đè phụ âm đầu câu.
 - Âm có chữ gọi nó tìm chữ trong cả cảnh (từ 0,4 s trước shot); âm hài/meme rơi sau chữ cuối, không trước đầu shot; âm hành động nằm trong shot của nó; shot bị bỏ thì âm chuyển sang shot giữ lại trước nó.
@@ -64,11 +72,14 @@ Bộ luật âm thanh chung cho mọi dạng video Sunbee; app đọc lúc chạ
 
 - Dựng cảnh ghi nơi chốn và nơi đó nghe ra sao ("trừu tượng" hoặc rỗng = không có âm nền).
 - Chọn bản theo TÌNH HUỐNG: nơi nào, giờ nào; bản thu chỉ được phát ở đúng tình huống của nó.
-  - Gà gáy, chim hót: buổi sáng ở nhà (tiếng ngoài cửa sổ), ngõ, sân vườn; ban ngày chỉ ở ngõ, sân vườn khi nơi chốn ghi có chim. Không phát ở phố đông, quán, văn phòng, buổi chiều, tối, đêm.
+  - Gà gáy, chim hót: làng quê, sân vườn, ngõ yên buổi sáng; trong nhà chỉ lúc rạng sáng (tiếng ngoài cửa sổ). Thành phố (phố, nhà ống, chung cư, đầu ngõ ra phố, giờ cao điểm) không có chim trừ khi nơi chốn ghi có chim; đầu ngõ là phố. Không phát ở quán, văn phòng, buổi chiều, tối, đêm.
   - Trong nhà: room tone đúng giờ (ban ngày, buổi tối, ban đêm).
   - Phố, quán, văn phòng, mưa: chỉ bản thu đúng nơi đó.
+  - Bản thu có thứ không thuộc nơi đó thì không phát dù tên đúng nơi: app nghe đo từng bản (chim, quạt, chó, nhạc, trẻ em); chim trong bản phố, quạt khi cảnh không có quạt là sai.
 - Một nơi giữ một bản. Các cảnh liền nhau cùng nơi nối liền một bản; cảnh ngắn (< 8 s) kẹp giữa hai cảnh cùng bản thì lấy bản đó, không đổi qua lại hay để hở.
 - Rất nhỏ (20 dB dưới giọng): người xem không nhận ra, tắt đi mới thấy thiếu.
+- Nguồn âm gần, đông, đầy khung (dòng xe chờ đèn, chợ đông): 12 dB dưới giọng.
+- Không dùng bản một con kêu nhịp đều, cao (ve thu gần): nghe như còi.
 - Video mở đầu bằng toàn cảnh buổi sáng: nghe tiếng nơi đó (gà gáy, chim) khoảng 2 s rồi giọng mới đọc.
 - Có thể đặt MỘT tiếng nhận ra ngay nơi chốn (tiếng rao, còi tàu) dưới tiêu đề mở cảnh, nếu kế hoạch ghi.
 - Video quay thật có sẵn tiếng hiện trường thì giữ và làm sạch, không chồng âm nền mới lên.

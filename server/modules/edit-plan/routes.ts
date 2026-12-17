@@ -3,6 +3,10 @@ import { exportToCapcut, ExportRefusedError } from "./capcut-export.js";
 import { exportCodeMp4 } from "./code-export.js";
 import { MP4_RESOLUTIONS } from "../../../shared/edit-plan.js";
 import { Router } from "express";
+import multer from "multer";
+import type { OverlayImage } from "../../../shared/film-overlays.js";
+import { getFileForUser, saveFile } from "../../services/storage/files.js";
+import { probeMedia } from "../../services/capcut/probe.js";
 import type {
   EditPlanResponse,
   EditReviewPictureNote,
@@ -45,7 +49,8 @@ import { EDITED_MARK, editOf } from "../image-tools/service.js";
 import { isSurfacePart } from "../../../shared/image-tools.js";
 import { pictureCheckProblems } from "../assets/picture-check.js";
 import { earlierPicksOf, listSceneResources } from "../assets/repo.js";
-import { deleteExport, exportSlug, findExport, listExports } from "./review/export-files.js";
+import { filmFingerprint } from "./code-film/export.js";
+import { deleteExport, exportSlug, findExport, listExports, type ExportFile } from "./review/export-files.js";
 import { liveExportLookOf } from "./review/export-review-live.js";
 import { reviewExport } from "./review/export-review.js";
 import { fixExportIssues } from "./review/export-fix.js";
@@ -439,6 +444,17 @@ async function exportSlugOf(user: User, videoId: string): Promise<string | null>
 }
 
 /**
+ * Whether a code video's newest export no longer shows the film as it is now: drawn from another fingerprint, or —
+ * drawn before fingerprints were kept — older than the last saved hand edit.
+ */
+async function newestOutdated(user: User, videoId: string, newest: ExportFile | undefined): Promise<boolean> {
+  if (!newest || !newest.name.endsWith("_code.mp4") || getVideo(user.id, user.role === "admin", videoId)?.videoFormat !== "code") return false;
+  if (newest.madeFrom) return newest.madeFrom !== (await filmFingerprint(user, videoId).catch(() => newest.madeFrom));
+  const lastEdit = listEditOps(videoId).at(-1)?.createdAt;
+  return !!lastEdit && lastEdit > newest.modifiedAt;
+}
+
+/**
  * GET /api/edit-plan/review/exports?videoId= — the videos exported from CapCut for this video (named like its
  * projects, "V<n>_…mp4", in the project's videos/ folder or CapCut's own), newest first.
  */
@@ -456,8 +472,9 @@ router.get(
       const saved = await loadSavedPlan(videoId);
       const slug = await exportSlugOf(req.user! as User, videoId);
       const found = slug ? await listExports(slug) : [];
+      const outdated = await newestOutdated(req.user! as User, videoId, found[0]);
       res.json({
-        exports: found.map(({ path: _path, ...file }) => file),
+        exports: found.map(({ path: _path, madeFrom: _madeFrom, ...file }, i) => ({ ...file, ...(i === 0 && outdated ? { outdated: true } : {}) })),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
       } satisfies EditReviewExportsResponse);
     } catch (err) {
@@ -493,7 +510,7 @@ router.delete(
       }
       await deleteExport(slug, name);
       res.json({
-        exports: (await listExports(slug)).map(({ path: _path, ...file }) => file),
+        exports: (await listExports(slug)).map(({ path: _path, madeFrom: _madeFrom, ...file }) => file),
         ...(saved?.plan.builtAt ? { planBuiltAt: saved.plan.builtAt } : {}),
       } satisfies EditReviewExportsResponse);
     } catch (err) {
@@ -1003,11 +1020,48 @@ router.post("/overrides", requireAuth, requireVideoAccess, async (req, res) => {
   try {
     const parsed = await prepareOps(ops);
     assertDataPaths(parsed);
+    // A picture laid over the film is one of the caller's own uploads (never another person's file).
+    const own = join(resolve(dataDir()), "files", req.user!.role === "admin" ? "" : req.user!.id);
+    if (parsed.some((op) => op.kind === "overlay.add" && !isInsideDir(resolve(op.image.path), own))) throw new Error("Chỉ dùng được ảnh bạn đã tải lên.");
     res.json(addEditOps(req.user!.id, videoId, parsed, "sunbee"));
   } catch (err) {
     res.status(400).json({ error: errorMessage(err) });
   }
 });
+
+const overlayUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+/** POST /api/edit-plan/overlay-image — a picture to lay over the film (Dựng → "Chèn ảnh"): stored, measured, given back. */
+router.post(
+  "/overlay-image",
+  requireAuth,
+  (req, res, next) => {
+    overlayUpload.single("file")(req, res, (err: unknown) => {
+      if (err) {
+        res.status(400).json({ error: errorMessage(err) });
+        return;
+      }
+      next();
+    });
+  },
+  requireVideoAccess,
+  async (req, res) => {
+    const file = req.file;
+    if (!file || !/^image\/(png|jpeg|webp|gif)$/.test(file.mimetype)) {
+      res.status(400).json({ error: "Chỉ nhận ảnh PNG, JPG, WEBP hoặc GIF." });
+      return;
+    }
+    const stored = await saveFile(req.user!.id, "asset", file.buffer, file.originalname, file.mimetype);
+    const saved = getFileForUser(req.user!.id, req.user!.role === "admin", stored.id);
+    const size = saved ? await probeMedia(saved.absolutePath).catch(() => null) : null;
+    if (!saved || !size?.width || !size.height) {
+      res.status(400).json({ error: "Không đọc được kích thước ảnh." });
+      return;
+    }
+    const image: OverlayImage = { path: saved.absolutePath, name: file.originalname.replace(/\.[^.]+$/, ""), width: size.width, height: size.height };
+    res.json(image);
+  },
+);
 
 /** DELETE /api/edit-plan/overrides/:id?videoId= — forgets one hand edit. */
 router.delete("/overrides/:id", requireAuth, requireVideoAccess, (req, res) => {

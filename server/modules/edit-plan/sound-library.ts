@@ -35,6 +35,22 @@ export const SOUND_MEANINGS = {
     comedy: false,
   },
   rooster: { vi: "gà gáy — trời vừa sáng (chỉ cảnh sáng sớm)", comedy: false },
+  footsteps: {
+    vi: "bước chân của nhân vật ĐANG ĐI trong hình — đúng mặt đất và đúng giày (cao gót chỉ khi thấy cao gót); đứng, ngồi: không",
+    comedy: false,
+  },
+  motorbike: {
+    vi: "xe máy TRONG HÌNH: lướt ngang khung, đề máy chạy đi, giảm ga dừng — không mô tô đua; xe xa ngoài hình là âm nền, không đặt",
+    comedy: false,
+  },
+  bicycle: { vi: "xe đạp TRONG HÌNH: đạp, xích lạch cạch, bánh lăn", comedy: false },
+  door: { vi: "cửa thật đang mở/đóng trong hình: cửa sắt kéo, cửa cuốn, cửa gỗ", comedy: false },
+  breath: { vi: "nhân vật thở ra, thở dài, hít vào khi hình/lời cho thấy (mệt, nhẹ nhõm) — đúng tuổi, giới", comedy: false },
+  nature: { vi: "thiên nhiên đang thấy trong hình: chim vỗ cánh bay, lá khô xào xạc, ve sầu trưa hè", comedy: false },
+  horn: {
+    vi: "còi xe máy bíp ngắn khi có lý do trong hình/lời (kẹt xe, bị chắn, giật mình), ≤ 1 lần mỗi cảnh, không đè lời",
+    comedy: false,
+  },
   tap: { vi: "chạm/mở màn hình, nút UI (click khô)", comedy: false },
   tick: {
     vi: "xác nhận trung tính, hiện thông tin, đánh dấu (tick nhỏ)",
@@ -123,6 +139,10 @@ export const BED_MEANINGS = new Set<SoundMeaning>(["drone", "clock"]);
 export const ONCE_PER_VIDEO = new Set<SoundMeaning>(["braam"]);
 /** Meanings a file longer than an accent (> MAX_ACCENT_SEC) can have. */
 const LONG_MEANINGS = new Set<SoundMeaning>([
+  "footsteps",
+  "motorbike",
+  "bicycle",
+  "nature",
   "riser",
   "braam",
   "drone",

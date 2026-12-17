@@ -105,7 +105,7 @@ export const paperSceneTask = defineTask<PaperSceneInput, PaperSceneOutput>({
     const result = await providerFor(ctx, "claude").generateStructured<PaperSceneOutput>({
       maxTokens: PAINTER_SCRIPT_OUTPUT_TOKENS,
       model: writingModelFor("claude"),
-      effort: "high",
+      effort: process.env.PAPER_FAST === "1" ? "medium" : "high",
       system:
         promptOf(ctx, this, "system") +
         (inline ? `\n\nAPI của harness (đầu file harness.js):\n${harnessApi()}` : "") +

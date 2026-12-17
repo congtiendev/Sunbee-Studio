@@ -23,6 +23,7 @@ const MUTED = "text-xs text-gray-500 dark:text-gray-400";
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
+
 /**
  * Step "Giấy pop-up", of a code video in that drawing style: each scene is storyboarded, written and filmed by the skill
  * papercraft. Nothing starts by itself.
@@ -161,7 +162,7 @@ export default function PaperStep({ videoId }: StepComponentProps) {
       </div>
 
       {state.scenes.map((scene) => (
-        <SceneCard key={scene.index} videoId={videoId} scene={scene} running={running} onBuild={build} />
+        <SceneCard key={scene.index} videoId={videoId} scene={scene} ratio={state.ratio} running={running} onBuild={build} />
       ))}
     </div>
   );
@@ -170,11 +171,13 @@ export default function PaperStep({ videoId }: StepComponentProps) {
 function SceneCard({
   videoId,
   scene,
+  ratio,
   running,
   onBuild,
 }: {
   videoId: string;
   scene: PaperScene;
+  ratio: FrameRatio;
   running: boolean;
   onBuild: (request: Omit<PaperBuildRequest, "videoId">) => void;
 }) {
@@ -182,6 +185,8 @@ function SceneCard({
   const [note, setNote] = useState("");
   const built = scene.status === "built";
   const version = scene.builtAt ?? "";
+  /** A tall film sits beside its words and shots, never in a wide box; other shapes keep the wide layout (the user, 17/12/2026). */
+  const tall = ratio === "9:16";
 
   return (
     <div className={`${CARD} space-y-3`}>
@@ -194,84 +199,104 @@ function SceneCard({
           {t(`status.${built && scene.problems.length ? "flawed" : scene.status}`)}
         </Badge>
         {scene.durationMs > 0 && <span className={MUTED}>{seconds(scene.durationMs)}</span>}
+        {!built && (
+          <Button size="sm" variant="outline" className="ms-auto" disabled={running} onClick={() => onBuild({ scenes: [scene.index] })}>
+            {t("buildScene")}
+          </Button>
+        )}
       </div>
-      {scene.narration && <p className="text-sm text-gray-700 dark:text-gray-300">{scene.narration}</p>}
 
-      {built && (
-        <video
-          className="aspect-video w-full max-w-3xl rounded-lg bg-black"
-          controls
-          preload="none"
-          poster={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, scene.shots[0]?.order ?? 1, version)}
-          src={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, "clip", version)}
-        />
-      )}
+      <div className={tall ? "flex flex-col gap-4 md:flex-row md:items-start" : "space-y-3"}>
+        {built && (
+          <video
+            className={cn(
+              "rounded-lg bg-black",
+              tall ? "aspect-[9/16] w-52 shrink-0 self-center sm:w-60 md:self-start" : "aspect-video w-full max-w-3xl",
+            )}
+            controls
+            preload="none"
+            poster={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, scene.shots[0]?.order ?? 1, version)}
+            src={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, "clip", version)}
+          />
+        )}
 
-      {scene.shots.length > 0 && (
-        <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {scene.shots.map((shot) => (
-            <li key={shot.order} className="space-y-1">
-              {built && (
-                <img
-                  className="aspect-video w-full rounded-lg object-cover"
-                  loading="lazy"
-                  alt={shot.what}
-                  src={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, shot.order, version)}
-                />
-              )}
-              <p className="text-xs font-medium text-gray-800 dark:text-white/90">
-                {t("shot", { n: shot.order, time: seconds(shot.durationMs) })}
-              </p>
-              <p className={MUTED}>{shot.what}</p>
-              <p className="text-xs text-gray-400 dark:text-gray-500">{shot.camera}</p>
-            </li>
-          ))}
-        </ol>
-      )}
+        <div className="min-w-0 flex-1 space-y-3">
+          {scene.narration && <p className="text-sm text-gray-700 dark:text-gray-300">{scene.narration}</p>}
 
-      {scene.problems.length > 0 && (
-        <ul className="list-disc space-y-1 ps-5 text-xs text-amber-600 dark:text-amber-400">
-          {scene.problems.map((problem) => (
-            <li key={problem}>{problem}</li>
-          ))}
-        </ul>
-      )}
+          {scene.shots.length > 0 && (
+            <ol
+              className={
+                tall
+                  ? "divide-y divide-gray-100 rounded-lg border border-gray-100 dark:divide-gray-800 dark:border-gray-800"
+                  : "grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+              }
+            >
+              {scene.shots.map((shot) => (
+                <li key={shot.order} className={tall ? "flex gap-3 p-2" : "space-y-1"}>
+                  {built && (
+                    <img
+                      className={cn(
+                        "object-cover",
+                        tall ? "aspect-[9/16] w-14 shrink-0 self-start rounded-md bg-black" : "aspect-video w-full rounded-lg",
+                      )}
+                      loading="lazy"
+                      alt={shot.what}
+                      src={apiClient.codeVideo.paperMediaUrl(videoId, scene.index, shot.order, version)}
+                    />
+                  )}
+                  <div className="min-w-0 space-y-0.5">
+                    <p className="text-xs font-medium text-gray-800 dark:text-white/90">
+                      {t("shot", { n: shot.order, time: seconds(shot.durationMs) })}
+                    </p>
+                    <p className={MUTED}>{shot.what}</p>
+                    <p className="text-xs text-gray-400 dark:text-gray-500">{shot.camera}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
 
-      {scene.checks && (
-        <details className={MUTED}>
-          <summary className="cursor-pointer">{t("checks", { done: scene.checks.done.length, skipped: scene.checks.skipped.length })}</summary>
-          <div className="mt-2 grid gap-3 sm:grid-cols-2">
-            {(["done", "skipped"] as const).map((key) => (
-              <div key={key} className="space-y-1">
-                <p className="font-medium text-gray-800 dark:text-white/90">{t(`checked.${key}`)}</p>
-                <ul className="list-disc space-y-1 ps-5">
-                  {scene.checks![key].map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
+          {scene.problems.length > 0 && (
+            <ul className="list-disc space-y-1 ps-5 text-xs text-amber-600 dark:text-amber-400">
+              {scene.problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          )}
+
+          {scene.checks && (
+            <details className={MUTED}>
+              <summary className="cursor-pointer">{t("checks", { done: scene.checks.done.length, skipped: scene.checks.skipped.length })}</summary>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                {(["done", "skipped"] as const).map((key) => (
+                  <div key={key} className="space-y-1">
+                    <p className="font-medium text-gray-800 dark:text-white/90">{t(`checked.${key}`)}</p>
+                    <ul className="list-disc space-y-1 ps-5">
+                      {scene.checks![key].map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </details>
-      )}
+            </details>
+          )}
 
-      {built ? (
-        <div className="space-y-2">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("notePlaceholder")} rows={2} />
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={running || !note.trim()} onClick={() => onBuild({ scenes: [scene.index], redo: true, note })}>
-              {t("fix")}
-            </Button>
-            <Button size="sm" variant="ghost" disabled={running} onClick={() => onBuild({ scenes: [scene.index], redo: true })}>
-              {t("redo")}
-            </Button>
-          </div>
+          {built && (
+            <div className="space-y-2">
+              <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder={t("notePlaceholder")} rows={2} />
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={running || !note.trim()} onClick={() => onBuild({ scenes: [scene.index], redo: true, note })}>
+                  {t("fix")}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={running} onClick={() => onBuild({ scenes: [scene.index], redo: true })}>
+                  {t("redo")}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-      ) : (
-        <Button size="sm" variant="outline" disabled={running} onClick={() => onBuild({ scenes: [scene.index] })}>
-          {t("buildScene")}
-        </Button>
-      )}
+      </div>
     </div>
   );
 }

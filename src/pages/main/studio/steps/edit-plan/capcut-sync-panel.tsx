@@ -52,6 +52,8 @@ function opCover(op: StoredEditOp): {
       return { gradient: "from-brand-400 to-brand-600", Icon: MusicIcon };
     case "visual.trim":
     case "visual.remove":
+    case "overlay.add":
+    case "overlay.set":
       return { gradient: "from-amber-300 to-orange-400", Icon: CameraIcon };
     case "text.edit":
     case "text.style":
@@ -102,6 +104,10 @@ function describe(op: StoredEditOp): string {
       return `▭ cảnh ${op.sceneIndex} shot ${op.shotOrder}: ${Math.round(op.box.left * 100)},${Math.round(op.box.top * 100)} ${Math.round(op.box.width * 100)}×${Math.round(op.box.height * 100)}%`;
     case "layer.flip":
       return `⇋ cảnh ${op.sceneIndex} shot ${op.shotOrder}: ${op.flip ? "lật ngang" : "bỏ lật"}`;
+    case "overlay.add":
+      return `🖼+ ${op.image.name} ${(op.look.startMs / 1000).toFixed(1)}–${((op.look.startMs + op.look.durationMs) / 1000).toFixed(1)} s`;
+    case "overlay.set":
+      return op.remove ? `🖼− ${op.clipId}` : `🖼 ${op.clipId} ${((op.look?.startMs ?? 0) / 1000).toFixed(1)} s`;
   }
 }
 

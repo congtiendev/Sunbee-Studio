@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Level, MusicLevel, PanelButton } from "./clip-inspector";
 import { cueKey, spokenLines } from "./edit-staging";
 import { mediaUrl } from "./editor-audio";
-import { isAmbience } from "./editor-playback";
+import { addUrl, isAmbience } from "./editor-playback";
 import { clock, listenTo, stopListening } from "./listen";
 import SceneFrames from "./scene-frames";
 import type { SoundEdits } from "./use-sound-edits";
@@ -105,7 +105,7 @@ export function SceneInspector({
   const addRow = ({ a, i, at: atMs }: (typeof added)[number]) => (
     <li key={`add-${i}`} className={cn(row, "space-y-1.5")}>
       <div className="flex items-center gap-2">
-        {play(`add:${i}`, () => listen(`add:${i}`, apiClient.assets.systemSounds.audioUrl(a.systemId), 0, PREVIEW_MS, a.volume))}
+        {play(`add:${i}`, () => listen(`add:${i}`, addUrl(videoId, a), 0, PREVIEW_MS, a.volume))}
         <div className="min-w-0 flex-1">
           <p className="truncate text-[10.5px] font-semibold text-[#F2F2F2]">
             <span className="me-1 text-[#3FB950]">+</span>
@@ -166,7 +166,7 @@ export function SceneInspector({
         <div className="flex items-center gap-2">
           {play(`sfx:${clip.id}`, () =>
             swapped
-              ? listen(`sfx:${clip.id}`, apiClient.assets.systemSounds.audioUrl(swapped.systemId), 0, PREVIEW_MS, level)
+              ? listen(`sfx:${clip.id}`, addUrl(videoId, swapped), 0, PREVIEW_MS, level)
               : listen(`sfx:${clip.id}`, mediaUrl(videoId, media.get(clip.mediaId) ?? ""), clip.sourceStartMs, Math.min(PREVIEW_MS, clip.durationMs + 200), level),
           )}
           <div className="min-w-0 flex-1">

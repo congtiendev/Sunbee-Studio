@@ -50,6 +50,8 @@ export function SubtitleStyleFields({ timeline, edits }: { timeline: Timeline; e
   const style = timeline.subtitleStyle;
   const font = edits.staged.style?.font?.id ?? style.font?.resourceId ?? "";
   const size = edits.staged.style?.size ?? style.size;
+  /** Shown as the share of the frame from its top (CapCut's position slider reads the same way). */
+  const y = edits.staged.style?.y ?? style.y;
   const ready = useFilmFonts(SUBTITLE_FONTS.map((f) => f.resourceId));
   return (
     <section className="space-y-1.5 border-t border-[#333] pt-2.5">
@@ -57,6 +59,7 @@ export function SubtitleStyleFields({ timeline, edits }: { timeline: Timeline; e
         <p className="me-auto text-[9px] font-semibold tracking-wide text-[#8A8A8A] uppercase">{t("subtitleStyle")}</p>
         {edits.staged.style && <PanelButton onClick={edits.undoStyle}>{t("reset")}</PanelButton>}
       </div>
+      <p className="text-[10px] leading-snug text-[#8A8A8A]">{t("subtitleStyleAll", { count: timeline.subtitles.length })}</p>
       <Row label={t("size")}>
         <input
           type="range"
@@ -69,6 +72,20 @@ export function SubtitleStyleFields({ timeline, edits }: { timeline: Timeline; e
           className="h-1 flex-1 cursor-pointer accent-[#4BA3FF]"
         />
         <span className="w-7 text-end text-[#4BA3FF] tabular-nums">{Math.round(size * timeline.canvas.height)}</span>
+      </Row>
+      <Row label={t("position")}>
+        <input
+          type="range"
+          min={5}
+          max={95}
+          step={1}
+          aria-label={t("position")}
+          title={t("positionHint")}
+          value={Math.round(((y + 1) / 2) * 100)}
+          onChange={(e) => edits.setStyle({ y: (Number(e.target.value) / 100) * 2 - 1 })}
+          className="h-1 flex-1 cursor-pointer accent-[#4BA3FF]"
+        />
+        <span className="w-7 text-end text-[#4BA3FF] tabular-nums">{Math.round(((y + 1) / 2) * 100)}%</span>
       </Row>
       <ul className="max-h-40 custom-scrollbar space-y-0.5 overflow-y-auto rounded-[3px] bg-[#151515] p-1" aria-label={t("font")}>
         {SUBTITLE_FONTS.filter((f) => ready.has(f.resourceId)).map((f) => (

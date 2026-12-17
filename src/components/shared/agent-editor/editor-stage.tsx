@@ -2,7 +2,7 @@ import {
   BIN,
   clipAt,
   controlsAt,
-  EDITOR_LAYOUT as L,
+  EDITOR_LAYOUT,
   EDITOR_SCREEN,
   editorCursorAt,
   playheadAt,
@@ -11,10 +11,9 @@ import {
   stageProgress,
   timeX,
   TRACK_CODE,
-  trackHeight,
   TRACKS,
-  trackY,
   VIDEO_SECONDS,
+  type Box,
   type ClipTiming,
   type EditorPlan,
   type TrackKey,
@@ -35,6 +34,56 @@ const DIM = "#8A8A8A";
 const BLUE = "#2D8CEB";
 const TC = "#4BA3FF";
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+/** How far the timeline can be raised over the panels above it (editor pixels): the monitor keeps a usable picture. */
+export const TIMELINE_GROW_MAX = 200;
+/** Where the room the timeline takes goes: to the sound lanes, the effects most. */
+const GROW_SHARE: Partial<Record<TrackKey, number>> = { voice: 0.2, sfx: 0.35, music: 0.2, ambience: 0.25 };
+
+/** The editor's layout with its timeline raised `grow` pixels (CapCut's divider dragged up): panels shorter, sound lanes taller. */
+interface StageLayout {
+  topBar: { h: number };
+  exportButton: { x: number; y: number };
+  bin: Box;
+  /** In the bin: where the scenes end and the sound buttons start. */
+  binSplit: number;
+  program: Box;
+  programBottom: number;
+  preview: Box;
+  side: Box;
+  timeline: { x: number; y: number; w: number; h: number; rulerY: number; left: number; right: number };
+  trackTop: number;
+  trackY: (track: TrackKey) => number;
+  trackHeight: (track: TrackKey) => number;
+}
+const layouts = new Map<number, StageLayout>();
+function layoutOf(raise: number): StageLayout {
+  const grow = Math.round(Math.max(0, Math.min(TIMELINE_GROW_MAX, raise)));
+  const known = layouts.get(grow);
+  if (known) return known;
+  const B = EDITOR_LAYOUT;
+  const heights = Object.fromEntries(TRACKS.map((t) => [t, B.trackHeights[t] + Math.round(grow * (GROW_SHARE[t] ?? 0))])) as Record<TrackKey, number>;
+  const trackTop = B.trackTop - grow;
+  const previewH = B.preview.h - grow;
+  const previewW = (previewH * B.preview.w) / B.preview.h;
+  const scenesEnd = BIN.audioRow(0).y - Math.round(grow * 0.65);
+  const layout: StageLayout = {
+    topBar: B.topBar,
+    exportButton: B.exportButton,
+    bin: { ...B.bin, h: B.bin.h - grow },
+    binSplit: scenesEnd,
+    program: { ...B.program, h: B.program.h - grow },
+    programBottom: B.program.y + B.program.h - grow,
+    preview: { x: B.program.x + (B.program.w - previewW) / 2, y: B.preview.y, w: previewW, h: previewH },
+    side: { ...B.side, h: B.side.h - grow },
+    timeline: { ...B.timeline, y: B.timeline.y - grow, h: B.timeline.h + grow, rulerY: B.timeline.rulerY - grow },
+    trackTop,
+    trackHeight: (t) => heights[t],
+    trackY: (t) => trackTop + TRACKS.slice(0, TRACKS.indexOf(t)).reduce((sum, x) => sum + heights[x] + B.trackGap, 0),
+  };
+  layouts.set(grow, layout);
+  return layout;
+}
 
 /** Scene pictures when none of one's own are given. */
 const STOCK = [
@@ -238,22 +287,59 @@ export interface EditorEditMode {
   /** To a share of the whole video. */
   onSeekShare: (share: number) => void;
   onToggle: () => void;
-  onZoom: (direction: 1 | -1) => void;
+  /** `atShare`: where the pointer is across the timeline's width (0–1), kept in place; absent: around the playhead. */
+  onZoom: (direction: 1 | -1, atShare?: number) => void;
   /** The window's start, as a share of the video. */
   onScroll: (share: number) => void;
   /** Clips moved (and lengthened) by hand on the timeline. */
   drag?: ClipDrag;
+  /** The magnet at the ruler: dragged edges snap to the playhead and to other clips' edges while it is on. */
+  snap?: { on: boolean; title: string; onToggle: () => void };
+  /** How far the timeline is raised over the panels (editor pixels, 0 – `TIMELINE_GROW_MAX`); the divider above it drags it. */
+  timelineGrow?: number;
+  onTimelineGrow?: (grow: number) => void;
+  /** The divider's hint on hover. */
+  dividerTitle?: string;
+  /** The zoom slider between − and + (CapCut's): its level 0 (whole video) to `max`. */
+  zoom?: { level: number; max: number; title: string; onLevel: (level: number) => void };
+  /** A library sound dropped on the timeline: at this display second, on this lane (effects or ambience). */
+  onDropSound?: (soundId: string, displaySec: number, lane: TrackKey) => void;
+  /** Buttons of the timeline's tool column (split, duplicate, delete, undo…), under the pointer tool. */
+  tools?: { key: string; glyph: ReactNode; title: string; disabled?: boolean; onClick: () => void }[];
 }
 
 export interface ClipDrag {
-  /** "move": the clip can be dragged along; "both": its right edge changes its length too. */
+  /** "move": the clip can be dragged along; "both": its edges cut or stretch it too (right: its end, left: its start). */
   can: (clipId: string) => "move" | "both" | null;
-  /** `deltaSec`: display seconds from where the press began; `done` on release. */
-  onDrag: (clipId: string, mode: "move" | "resize", deltaSec: number, done: boolean) => void;
+  /**
+   * `deltaSec`: display seconds from where the press began; `done` on release. `lane`: released over another lane the
+   * clip may go to (`canLane`), it goes there. Let go anywhere it can't land, the clip goes back where it was (delta 0).
+   */
+  onDrag: (clipId: string, mode: ClipDragMode, deltaSec: number, done: boolean, lane?: TrackKey) => void;
+  /** Whether the clip may be dropped on this other lane (a sound from the effects onto the ambience, and back). */
+  canLane?: (clipId: string, lane: TrackKey) => boolean;
 }
+
+/** A sound of the library dragged onto the timeline carries its id under this type. */
+export const SOUND_DRAG_TYPE = "application/x-sunbee-sound";
+
+/** The lane at a height of the stage, if any. */
+const laneAt = (layout: StageLayout, y: number): TrackKey | undefined => TRACKS.find((t) => y >= layout.trackY(t) && y < layout.trackY(t) + layout.trackHeight(t));
+
+/** Where a lifted clip would land: a box on its lane (shown dashed while it is carried). */
+interface DropGhost {
+  left: number;
+  width: number;
+  lane: TrackKey;
+}
+
+/** What a drag on a clip does: moves it, or moves its right edge (`resize`) or its left edge (`trimStart`). */
+export type ClipDragMode = "move" | "resize" | "trimStart";
 
 /** A press this near a clip's right edge (screen pixels) takes the edge. */
 const EDGE_GRAB_PX = 6;
+/** Clips narrower than this (editor pixels) have no edges to take: only moved. */
+const MIN_EDGE_CLIP_PX = 36;
 
 /** How far a press has to travel before it drags rather than picks. */
 const DRAG_FROM_PX = 3;
@@ -261,15 +347,25 @@ const DRAG_FROM_PX = 3;
 const clipAtPointer = (target: EventTarget | null) => (target as HTMLElement | null)?.closest<HTMLElement>("[data-clip]") ?? null;
 
 /** What a press at `x` on a clip would do. */
-function grabOf(drag: ClipDrag, el: HTMLElement, x: number): "move" | "resize" | null {
+function grabOf(drag: ClipDrag, el: HTMLElement, x: number): ClipDragMode | null {
   const can = drag.can(el.dataset.clip ?? "");
   if (!can) return null;
   const box = el.getBoundingClientRect();
-  return can === "both" && box.right - x <= Math.min(EDGE_GRAB_PX, box.width / 3) ? "resize" : "move";
+  // A narrow clip (a short sound at a wide zoom) is all body: taken, it is lifted, never cut by mistake (zoom in to cut it).
+  const scale = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1;
+  if (can !== "both" || el.offsetWidth < MIN_EDGE_CLIP_PX) return "move";
+  const edge = Math.min(EDGE_GRAB_PX * scale, box.width / 5);
+  if (box.right - x <= edge) return "resize";
+  if (x - box.left <= edge) return "trimStart";
+  return "move";
 }
 
-/** Follows a press on a clip until it is let go; `dragged` is told once it really moved (it was not a click). */
-function pressClip(e: PointerEvent<HTMLDivElement>, edit: EditorEditMode, dragged: () => void) {
+/**
+ * Follows a press on a clip until it is let go; `dragged` is told once it really moved (it was not a click). A clip
+ * carried (moved, not cut) is lifted: over its own lane it moves along, over another lane it may go to a dashed box
+ * shows where it lands, and anywhere else it waits at home — let go there, it stays where it was.
+ */
+function pressClip(e: PointerEvent<HTMLDivElement>, edit: EditorEditMode, layout: StageLayout, dragged: () => void, setGhost: (ghost: DropGhost | null) => void) {
   const drag = edit.drag;
   const el = clipAtPointer(e.target);
   if (!drag || !el || e.button !== 0) return;
@@ -277,24 +373,60 @@ function pressClip(e: PointerEvent<HTMLDivElement>, edit: EditorEditMode, dragge
   if (!mode) return;
   const id = el.dataset.clip!;
   const startX = e.clientX;
+  const startY = e.clientY;
   // The stage is drawn at its own size and scaled: screen pixels back to the stage's.
-  const scale = el.offsetWidth > 0 ? el.getBoundingClientRect().width / el.offsetWidth : 1;
+  const box = el.getBoundingClientRect();
+  const scale = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1;
+  const homeY = el.offsetTop + (startY - box.top) / scale;
+  const home = laneAt(layout, homeY);
   let moving = false;
   const seconds = (x: number) => (x - startX) / scale / pxPerSecond;
+  /** Where the pointer is now: its own lane, another it may go to, or nowhere (back home). */
+  const target = (event: globalThis.PointerEvent): { lane?: TrackKey; away: boolean } => {
+    if (mode !== "move") return { away: false };
+    const x = el.offsetLeft + (event.clientX - box.left) / scale;
+    const lane = laneAt(layout, homeY + (event.clientY - startY) / scale);
+    const inside = x >= layout.timeline.left - 40 && x <= layout.timeline.right + 40;
+    if (inside && lane === home) return { away: false };
+    if (inside && lane && drag.canLane?.(id, lane)) return { lane, away: false };
+    return { away: true };
+  };
+  /** The clip lifted off its lane: it floats under the pointer (up and down too), over everything, with a shadow. */
+  // (Its own look is put back as it was on landing: React does not set again a style it thinks unchanged.)
+  const before = { zIndex: el.style.zIndex, cursor: el.style.cursor, boxShadow: el.style.boxShadow, transform: el.style.transform, opacity: el.style.opacity };
+  const lift = (on: boolean) => {
+    if (on) {
+      el.style.zIndex = "30";
+      el.style.cursor = "grabbing";
+      el.style.boxShadow = "0 6px 16px rgba(0,0,0,0.6), 0 0 0 1px #fff";
+    } else Object.assign(el.style, before);
+  };
   const move = (event: globalThis.PointerEvent) => {
     if (!moving) {
-      if (Math.abs(event.clientX - startX) < DRAG_FROM_PX) return;
+      if (Math.abs(event.clientX - startX) < DRAG_FROM_PX && Math.abs(event.clientY - startY) < DRAG_FROM_PX) return;
       moving = true;
       dragged();
       edit.onSelect(id);
+      if (mode === "move") lift(true);
     }
+    const where = target(event);
+    // It follows the pointer along the time; where it can't land it is faded (let go there, it goes back).
     drag.onDrag(id, mode, seconds(event.clientX), false);
+    if (mode === "move") {
+      el.style.transform = `translateY(${(event.clientY - startY) / scale}px) scale(1.04)`;
+      el.style.opacity = where.away ? "0.45" : "0.9";
+    }
+    setGhost(where.lane ? { lane: where.lane, left: el.offsetLeft, width: el.offsetWidth } : null);
   };
   const end = (event: globalThis.PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
-    if (moving) drag.onDrag(id, mode, seconds(event.clientX), true);
+    lift(false);
+    setGhost(null);
+    if (!moving) return;
+    const where = event.type === "pointercancel" ? { away: true } : target(event);
+    drag.onDrag(id, mode, where.away ? 0 : seconds(event.clientX), true, where.lane);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", end);
@@ -303,6 +435,41 @@ function pressClip(e: PointerEvent<HTMLDivElement>, edit: EditorEditMode, dragge
 
 /** How a clip shows an edit not saved yet. */
 export type ClipMark = "edited" | "removed" | "added";
+
+/** The bar between the panels and the timeline: dragged up, the timeline grows (CapCut's); a double click puts it back. */
+function Divider({ y, grow, title, onGrow }: { y: number; grow: number; title?: string; onGrow: (grow: number) => void }) {
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      title={title}
+      className="group absolute z-20 flex cursor-row-resize items-center justify-center"
+      style={{ left: 4, top: y - 3, width: EDITOR_SCREEN.width - 8, height: 8 }}
+      onDoubleClick={() => onGrow(0)}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        const scale = el.offsetHeight > 0 ? el.getBoundingClientRect().height / el.offsetHeight : 1;
+        const startY = e.clientY;
+        const move = (ev: globalThis.PointerEvent) => onGrow(Math.max(0, Math.min(TIMELINE_GROW_MAX, grow + (startY - ev.clientY) / scale)));
+        const end = () => {
+          el.removeEventListener("pointermove", move);
+          el.removeEventListener("pointerup", end);
+          el.removeEventListener("pointercancel", end);
+        };
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", end);
+        el.addEventListener("pointercancel", end);
+      }}
+    >
+      <span className="absolute inset-x-0 top-1/2 block h-[2px] -translate-y-1/2 rounded-full bg-transparent transition-colors group-hover:bg-[#2D8CEB] group-active:bg-[#2D8CEB]" />
+      {/* The grip, always seen: where to take the divider */}
+      <span className="relative block h-[4px] w-14 rounded-full bg-[#5A5A5A] transition-colors group-hover:bg-[#4BA3FF]" />
+    </div>
+  );
+}
 
 /** A strip that follows the pointer while it is pressed: its share (0–1) of the strip's width. */
 function Scrub({ x, y, w, h, onShare }: { x: number; y: number; w: number; h: number; onShare: (share: number) => void }) {
@@ -400,6 +567,47 @@ export function EditorStage({
   edit?: EditorEditMode;
 }) {
   const wasDragged = useRef(false);
+  const L = layoutOf(edit?.timelineGrow ?? 0);
+  const { trackY, trackHeight } = L;
+  /** Where a clip carried (or a library sound dragged in) would land. */
+  const [ghost, setGhost] = useState<DropGhost | null>(null);
+  /** A library sound held over the timeline: the stage point under it, or null. */
+  const dropAt = (e: { clientX: number; clientY: number; currentTarget: HTMLElement }) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const scale = e.currentTarget.offsetWidth > 0 ? box.width / e.currentTarget.offsetWidth : 1;
+    const x = (e.clientX - box.left) / scale;
+    const lane = laneAt(L, (e.clientY - box.top) / scale);
+    if (!lane || (lane !== "sfx" && lane !== "ambience") || x < L.timeline.left || x > L.timeline.right) return null;
+    return { x, lane };
+  };
+  // Over the timeline the wheel works as in CapCut: Ctrl + wheel zooms where the pointer is, the wheel alone scrolls along.
+  const root = useRef<HTMLDivElement>(null);
+  const wheelState = useRef({ edit, L });
+  wheelState.current = { edit, L };
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const { edit: now, L: at } = wheelState.current;
+      if (!now) return;
+      const box = el.getBoundingClientRect();
+      const scale = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1;
+      const x = (e.clientX - box.left) / scale;
+      const y = (e.clientY - box.top) / scale;
+      if (y < at.timeline.rulerY || y > at.timeline.y + at.timeline.h || x < at.timeline.left || x > at.timeline.right) return;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        now.onZoom(e.deltaY < 0 ? 1 : -1, clamp01((x - at.timeline.left) / (at.timeline.right - at.timeline.left)));
+      } else if (now.window.span < 1) {
+        const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+        if (!delta) return;
+        e.preventDefault();
+        now.onScroll(Math.max(0, Math.min(1 - now.window.span, now.window.from + Math.sign(delta) * now.window.span * 0.12)));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
   const tc = (sec: number) => timecode(sec, plan.timeScale, plan.timeOffset ?? 0);
   const sprites = binSprites(media);
   const sceneShown = previewSceneAt(plan, ms);
@@ -447,7 +655,38 @@ export function EditorStage({
       : 0.04;
 
   return (
-    <div className="absolute inset-0 overflow-hidden select-none" style={{ background: APP, font: `500 10.5px ${FONT}`, color: TEXT, opacity: edit ? 1 : clamp01(ms / 400) }}>
+    <div
+      ref={root}
+      onDragOver={
+        edit?.onDropSound
+          ? (e) => {
+              if (!e.dataTransfer.types.includes(SOUND_DRAG_TYPE)) return;
+              const at = dropAt(e);
+              if (!at) {
+                setGhost(null);
+                return;
+              }
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setGhost({ lane: at.lane, left: at.x, width: 1.5 * pxPerSecond });
+            }
+          : undefined
+      }
+      onDragLeave={edit?.onDropSound ? (e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setGhost(null) : undefined}
+      onDrop={
+        edit?.onDropSound
+          ? (e) => {
+              const id = e.dataTransfer.getData(SOUND_DRAG_TYPE);
+              const at = dropAt(e);
+              setGhost(null);
+              if (!id || !at) return;
+              e.preventDefault();
+              edit.onDropSound!(id, (at.x - L.timeline.left) / pxPerSecond, at.lane);
+            }
+          : undefined
+      }
+      className="absolute inset-0 overflow-hidden select-none"
+      style={{ background: APP, font: `500 10.5px ${FONT}`, color: TEXT, opacity: edit ? 1 : clamp01(ms / 400) }}>
       {/* Workspaces bar */}
       <div className="absolute flex items-center" style={{ left: 0, top: 0, width: EDITOR_SCREEN.width, height: L.topBar.h, padding: "0 12px", gap: 4 }}>
         <img src="/images/logo/logo-icon.png" alt="" style={{ width: 16, height: 16, marginInlineEnd: 10 }} />
@@ -535,7 +774,7 @@ export function EditorStage({
         </div>
       )}
       {edit?.binScenes && (
-        <div className="absolute" style={{ left: L.bin.x, top: 88, width: L.bin.w, height: BIN.audioRow(0).y - 4 - 88 }}>
+        <div className="absolute" style={{ left: L.bin.x, top: 88, width: L.bin.w, height: L.binSplit - 4 - 88 }}>
           {edit.binScenes}
         </div>
       )}
@@ -577,7 +816,7 @@ export function EditorStage({
         );
       })}
       {edit?.bin ? (
-        <div className="absolute overflow-y-auto" style={{ left: L.bin.x, top: BIN.audioRow(0).y, width: L.bin.w, height: L.bin.y + L.bin.h - 22 - BIN.audioRow(0).y }}>
+        <div className="absolute overflow-y-auto" style={{ left: L.bin.x, top: L.binSplit, width: L.bin.w, height: L.bin.y + L.bin.h - 22 - L.binSplit }}>
           {edit.bin}
         </div>
       ) : labels.audio.map((name, i) => {
@@ -679,7 +918,7 @@ export function EditorStage({
           </>
         )}
       </div>
-      <div className="absolute flex items-center" style={{ left: L.program.x + 10, top: 360, width: L.program.w - 20, height: 16, fontSize: 10 }}>
+      <div className="absolute flex items-center" style={{ left: L.program.x + 10, top: L.programBottom - 54, width: L.program.w - 20, height: 16, fontSize: 10 }}>
         <span style={{ color: TC, fontVariantNumeric: "tabular-nums", fontWeight: 600 }}>{tc(playhead)}</span>
         <span style={{ marginInlineStart: 14, color: TEXT }}>{labels.fit} ▾</span>
         {edit?.monitorSwitch && (
@@ -707,11 +946,11 @@ export function EditorStage({
         </span>
         <span style={{ marginInlineStart: 14, color: TEXT, fontVariantNumeric: "tabular-nums" }}>{edit ? timecode(edit.totalSec) : tc(VIDEO_SECONDS)}</span>
       </div>
-      <div className="absolute" style={{ left: L.program.x + 10, top: 381, width: L.program.w - 20, height: 2, background: "#3A3A3A" }}>
+      <div className="absolute" style={{ left: L.program.x + 10, top: L.programBottom - 33, width: L.program.w - 20, height: 2, background: "#3A3A3A" }}>
         <span className="absolute" style={{ left: `${(edit ? edit.progress : playhead / VIDEO_SECONDS) * 100}%`, top: -4, width: 9, height: 9, marginLeft: -4.5, background: TC, clipPath: "polygon(50% 100%, 0 0, 100% 0)" }} />
       </div>
-      {edit && <Scrub x={L.program.x + 10} y={375} w={L.program.w - 20} h={13} onShare={edit.onSeekShare} />}
-      <div className="absolute flex items-center justify-center" style={{ left: L.program.x, top: 389, width: L.program.w, height: 20, gap: 16, color: TEXT, fontSize: 10 }}>
+      {edit && <Scrub x={L.program.x + 10} y={L.programBottom - 39} w={L.program.w - 20} h={13} onShare={edit.onSeekShare} />}
+      <div className="absolute flex items-center justify-center" style={{ left: L.program.x, top: L.programBottom - 25, width: L.program.w, height: 20, gap: 16, color: TEXT, fontSize: 10 }}>
         {["{", "}", "⇤", "◂|"].map((g) => (
           <span key={g}>{g}</span>
         ))}
@@ -813,6 +1052,7 @@ export function EditorStage({
       )}
 
       {/* Timeline */}
+      {edit?.onTimelineGrow && <Divider y={L.timeline.y - 4} grow={edit.timelineGrow ?? 0} {...(edit.dividerTitle ? { title: edit.dividerTitle } : {})} onGrow={edit.onTimelineGrow} />}
       <div className="absolute" style={{ left: L.timeline.x, top: L.timeline.y, width: L.timeline.w, height: L.timeline.h, background: PANEL, borderRadius: 4, boxShadow: `0 0 0 1px ${LINE}` }} />
       <div className="absolute flex items-center" style={{ left: L.timeline.x, top: L.timeline.y, width: L.timeline.w, height: 18, background: HEAD, borderBottom: `1px solid ${LINE}`, fontSize: 10 }}>
         {tab(labels.timelineTab, true, "tl")}
@@ -820,10 +1060,45 @@ export function EditorStage({
       <span className="absolute" style={{ left: 40, top: L.timeline.rulerY, fontSize: 15, color: TC, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
         {tc(playhead)}
       </span>
-      <div className="absolute flex" style={{ left: 152, top: L.timeline.rulerY + 4, gap: 6, color: DIM }}>
-        <MagnetIcon size={10} />
-      </div>
-      {/* Tools */}
+      {edit?.snap ? (
+        <button
+          type="button"
+          onClick={edit.snap.onToggle}
+          title={edit.snap.title}
+          aria-label={edit.snap.title}
+          aria-pressed={edit.snap.on}
+          className="absolute flex cursor-pointer items-center justify-center"
+          style={{ left: 148, top: L.timeline.rulerY + 1, width: 18, height: 16, borderRadius: 3, background: edit.snap.on ? "#1F3A57" : "transparent", color: edit.snap.on ? "#4BA3FF" : DIM }}
+        >
+          <MagnetIcon size={10} />
+        </button>
+      ) : (
+        <div className="absolute flex" style={{ left: 152, top: L.timeline.rulerY + 4, gap: 6, color: DIM }}>
+          <MagnetIcon size={10} />
+        </div>
+      )}
+      {/* Tools: the editor's own (split, duplicate, delete, undo…) after the build, else the look of them */}
+      {edit?.tools ? (
+        <div className="absolute flex flex-col items-center" style={{ left: L.timeline.x + 4, top: L.trackTop, width: 26, gap: 5, color: DIM, fontSize: 11 }}>
+          <span className="flex items-center justify-center" style={{ width: 22, height: 20, borderRadius: 3, background: "#3A3A3A", color: TC }}>
+            ↖
+          </span>
+          {edit.tools.map((tool) => (
+            <button
+              key={tool.key}
+              type="button"
+              title={tool.title}
+              aria-label={tool.title}
+              disabled={tool.disabled}
+              onClick={tool.onClick}
+              className="flex cursor-pointer items-center justify-center hover:bg-[#333] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+              style={{ width: 22, height: 22, borderRadius: 3, color: TC, fontSize: 12 }}
+            >
+              {tool.glyph}
+            </button>
+          ))}
+        </div>
+      ) : (
       <div className="absolute flex flex-col items-center" style={{ left: L.timeline.x + 4, top: L.trackTop, width: 26, gap: 9, color: DIM, fontSize: 11 }}>
         {["↖", "⇥", "⇔", "✎", "✋"].map((g, i) => (
           <span key={g} className="flex items-center justify-center" style={{ width: 22, height: 20, borderRadius: 3, background: i === 0 ? "#3A3A3A" : undefined, color: i === 0 ? TC : DIM }}>
@@ -837,6 +1112,7 @@ export function EditorStage({
           <TextIcon size={12} />
         </span>
       </div>
+      )}
       {/* Ruler (after the build: press or drag on it to move the playhead) */}
       <div className="absolute" style={{ left: L.timeline.left, top: L.timeline.rulerY, width: L.timeline.right - L.timeline.left, height: 18, borderBottom: `1px solid ${LINE}` }}>
         {Array.from({ length: Math.floor(VIDEO_SECONDS * 2) + 1 }, (_, k) => (
@@ -902,7 +1178,7 @@ export function EditorStage({
           edit?.drag
             ? (e) => {
                 wasDragged.current = false;
-                pressClip(e, edit, () => (wasDragged.current = true));
+                pressClip(e, edit, L, () => (wasDragged.current = true), setGhost);
               }
             : undefined
         }
@@ -919,7 +1195,7 @@ export function EditorStage({
             ? (e) => {
                 const el = clipAtPointer(e.target);
                 const grab = el ? grabOf(edit.drag!, el, e.clientX) : null;
-                if (el && grab) el.style.cursor = grab === "resize" ? "ew-resize" : "grab";
+                if (el && grab) el.style.cursor = grab === "move" ? "grab" : "ew-resize";
               }
             : undefined
         }
@@ -937,7 +1213,13 @@ export function EditorStage({
             : undefined
         }
       >
-        <ClipsLayer clips={plan.clips} media={media} ms={ms} frameKey={clipsFrameKey(plan.clips, ms)} selectedId={edit?.selected ?? ""} marks={edit?.marks} interactive={!!edit} />
+        {ghost && (
+          <div
+            className="pointer-events-none absolute"
+            style={{ left: ghost.left, top: L.trackY(ghost.lane) + 1, width: Math.max(6, ghost.width), height: L.trackHeight(ghost.lane) - 2, borderRadius: 2, border: `1.5px dashed ${BRIGHT}`, background: "rgba(75,163,255,0.18)", zIndex: 6 }}
+          />
+        )}
+        <ClipsLayer clips={plan.clips} media={media} ms={ms} frameKey={clipsFrameKey(plan.clips, ms)} selectedId={edit?.selected ?? ""} marks={edit?.marks} interactive={!!edit} layout={L} />
       </div>
       {plan.transitions
         .filter((t) => t.at <= ms)
@@ -969,8 +1251,23 @@ export function EditorStage({
         <Scrub x={L.timeline.left} y={L.timeline.y + L.timeline.h - 15} w={L.timeline.right - L.timeline.left} h={13} onShare={(share) => edit.onScroll(share - edit.window.span / 2)} />
       )}
       {edit ? (
-        <div className="absolute flex items-center" style={{ left: L.timeline.right - 64, top: L.timeline.rulerY - 17, gap: 4 }}>
-          {([-1, 1] as const).map((d) => (
+        <div className="absolute flex items-center" style={{ left: L.timeline.right - (edit.zoom ? 184 : 64), top: L.timeline.rulerY - 17, gap: 4 }}>
+          {([-1, 1] as const).map((d) => [
+            d > 0 && edit.zoom ? (
+              <input
+                key="zoom"
+                type="range"
+                min={0}
+                max={edit.zoom.max}
+                step={1}
+                value={edit.zoom.level}
+                onChange={(e) => edit.zoom!.onLevel(Number(e.target.value))}
+                aria-label={edit.zoom.title}
+                title={edit.zoom.title}
+                className="cursor-pointer accent-[#4BA3FF]"
+                style={{ width: 112, height: 4 }}
+              />
+            ) : null,
             <button
               key={d}
               type="button"
@@ -981,8 +1278,8 @@ export function EditorStage({
               style={{ width: 26, height: 15, borderRadius: 3, background: "#2C2C2C", color: TEXT, fontSize: 11, fontWeight: 700 }}
             >
               {d > 0 ? "+" : "−"}
-            </button>
-          ))}
+            </button>,
+          ])}
         </div>
       ) : (
         <div className="absolute flex" style={{ left: L.timeline.right - 18, top: L.timeline.rulerY - 15, color: DIM }}>
@@ -992,7 +1289,7 @@ export function EditorStage({
 
       {/* The build done: the team circles the monitor round this */}
       {plan.finale && ms >= plan.finale.from && ms < plan.finale.to && (
-        <FinaleBadge text={labels.buildDone ?? labels.done} age={ms - plan.finale.from} left={plan.finale.to - ms} />
+        <FinaleBadge preview={L.preview} text={labels.buildDone ?? labels.done} age={ms - plan.finale.from} left={plan.finale.to - ms} />
       )}
 
       {/* The CapCut draft written */}
@@ -1079,11 +1376,11 @@ function Carried({ kind, refIndex, x, y, media }: { kind: string; refIndex: numb
 }
 
 /** "Done", big in the middle of the monitor, the picture dimmed behind it. */
-function FinaleBadge({ text, age, left }: { text: string; age: number; left: number }) {
+function FinaleBadge({ preview, text, age, left }: { preview: Box; text: string; age: number; left: number }) {
   const shown = Math.min(clamp01(age / 300), clamp01(left / 400));
   const pop = 0.85 + 0.15 * clamp01(age / 300);
   return (
-    <div className="absolute flex items-center justify-center" style={{ left: L.preview.x, top: L.preview.y, width: L.preview.w, height: L.preview.h, background: `rgba(0,0,0,${0.45 * shown})` }}>
+    <div className="absolute flex items-center justify-center" style={{ left: preview.x, top: preview.y, width: preview.w, height: preview.h, background: `rgba(0,0,0,${0.45 * shown})` }}>
       <span
         className="flex items-center"
         style={{
@@ -1167,6 +1464,7 @@ const ClipsLayer = memo(
     selectedId,
     marks,
     interactive,
+    layout,
   }: {
     clips: ClipTiming[];
     media: EditorMedia;
@@ -1175,16 +1473,17 @@ const ClipsLayer = memo(
     selectedId: string;
     marks?: Record<string, ClipMark>;
     interactive: boolean;
+    layout: StageLayout;
   }) {
     return (
       <>
         {clips.map((c) => (
-          <Clip key={c.clip.id} timing={c} ms={ms} media={media} picked={c.clip.id === selectedId} mark={marks?.[c.clip.id]} interactive={interactive} />
+          <Clip key={c.clip.id} timing={c} ms={ms} media={media} picked={c.clip.id === selectedId} mark={marks?.[c.clip.id]} interactive={interactive} layout={layout} />
         ))}
       </>
     );
   },
-  (a, b) => a.clips === b.clips && a.media === b.media && a.frameKey === b.frameKey && a.selectedId === b.selectedId && a.marks === b.marks && a.interactive === b.interactive,
+  (a, b) => a.clips === b.clips && a.media === b.media && a.frameKey === b.frameKey && a.selectedId === b.selectedId && a.marks === b.marks && a.interactive === b.interactive && a.layout === b.layout,
 );
 
 /**
@@ -1192,7 +1491,7 @@ const ClipsLayer = memo(
  * values to `ClipBody`, which redraws only when one of them changes — a long video's hundreds of resting clips cost
  * nothing per frame.
  */
-function Clip({ timing, ms, media, picked, mark, interactive }: { timing: ClipTiming; ms: number; media: EditorMedia; picked: boolean; mark?: ClipMark; interactive: boolean }) {
+function Clip({ timing, ms, media, picked, mark, interactive, layout }: { timing: ClipTiming; ms: number; media: EditorMedia; picked: boolean; mark?: ClipMark; interactive: boolean; layout: StageLayout }) {
   const f = clipAt(timing, ms);
   if (!f.visible) return null;
   const { clip } = timing;
@@ -1206,6 +1505,8 @@ function Clip({ timing, ms, media, picked, mark, interactive }: { timing: ClipTi
     <ClipBody
       id={clip.id}
       track={clip.track}
+      laneTop={layout.trackY(clip.track)}
+      laneHeight={layout.trackHeight(clip.track)}
       x={Math.round(x * 2) / 2}
       w={w}
       fullW={Math.round(fullW * 2) / 2}
@@ -1226,6 +1527,8 @@ function Clip({ timing, ms, media, picked, mark, interactive }: { timing: ClipTi
 const ClipBody = memo(function ClipBody({
   id,
   track,
+  laneTop,
+  laneHeight,
   x,
   w,
   fullW,
@@ -1244,6 +1547,8 @@ const ClipBody = memo(function ClipBody({
   mark: ClipMark | "";
   interactive: boolean;
   track: TrackKey;
+  laneTop: number;
+  laneHeight: number;
   x: number;
   w: number;
   fullW: number;
@@ -1256,7 +1561,7 @@ const ClipBody = memo(function ClipBody({
   keyframes: string;
   levels: string;
 }) {
-  const h = trackHeight(track) - 2;
+  const h = laneHeight - 2;
   const color = CLIP_COLOR[track];
   const audio = track === "voice" || track === "music" || track === "sfx" || track === "ambience";
   const top = 10;
@@ -1279,7 +1584,7 @@ const ClipBody = memo(function ClipBody({
       className="absolute overflow-hidden"
       style={{
         left: x + 0.5,
-        top: trackY(track) + 1,
+        top: laneTop + 1,
         width: Math.max(0, w - 1),
         height: h,
         borderRadius: 2,

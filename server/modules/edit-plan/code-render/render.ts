@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { createFrameAt } from "../../../../shared/frame-at.js";
 import type { Timeline } from "../../../../shared/timeline.js";
 import { vietnameseFonts } from "../../../services/capcut/fonts.js";
-import { soundGraph } from "./audio.js";
+import { loopEndsOf, soundGraph } from "./audio.js";
 import { framesBetween, splitSegments, type Segment } from "./segments.js";
 import { wordItems, type FontFiles } from "./text.js";
 
@@ -202,7 +202,7 @@ export async function renderTimeline(timeline: Timeline, asked: CodeRenderOption
   const picturesSeconds = (performance.now() - picturesBegan) / 1000;
 
   // The sound, mixed once and kept by what it is made of.
-  const sound = soundGraph(timeline, fromMs, toMs, 1);
+  const sound = soundGraph(timeline, fromMs, toMs, 1, undefined, await loopEndsOf(timeline));
   let soundFile: string | undefined;
   if (sound.count > 0) {
     soundFile = join(options.cacheDir, "sound", `${sha([sound.filter, String((toMs - fromMs) / 1000), sound.files.map(stampOf).join("\n")])}.m4a`);
