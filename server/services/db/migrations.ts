@@ -1655,6 +1655,43 @@ const MIGRATIONS: Migration[] = [
       db.exec(`ALTER TABLE video_product_images ADD COLUMN reference INTEGER NOT NULL DEFAULT 0;`);
     },
   },
+  {
+    id: 90,
+    name: "portable_paths",
+    up: (db) => {
+      // Paths kept in rows become relative to data/ ("system-sounds/x.mp3"), so a database copied to another machine needs no
+      // rewrite. Rows written before hold the absolute path of the machine that wrote them; the part after ".../data/" is what stays.
+      const foreign = /^(?:[A-Za-z]:)?\/(?:.*?\/)?(?:Sunbee-Studio\/)?data\/(.+)$/i;
+      const relative = (file: string): string => {
+        const slashed = file.replace(/\\/g, "/");
+        const match = foreign.exec(slashed);
+        return match ? match[1] : file;
+      };
+      const mapPaths = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(mapPaths);
+        if (value && typeof value === "object") {
+          return Object.fromEntries(
+            Object.entries(value).map(([key, item]) => [key, key === "path" && typeof item === "string" ? relative(item) : mapPaths(item)]),
+          );
+        }
+        return value;
+      };
+      db.transaction(() => {
+        const ops = db.prepare("SELECT id, op_json FROM edit_overrides").all() as { id: string; op_json: string }[];
+        const setOp = db.prepare("UPDATE edit_overrides SET op_json = ? WHERE id = ?");
+        for (const row of ops) {
+          const next = JSON.stringify(mapPaths(JSON.parse(row.op_json)));
+          if (next !== row.op_json) setOp.run(next, row.id);
+        }
+        const frames = db.prepare("SELECT id, frame_path FROM review_issues WHERE frame_path IS NOT NULL").all() as { id: string; frame_path: string }[];
+        const setFrame = db.prepare("UPDATE review_issues SET frame_path = ? WHERE id = ?");
+        for (const row of frames) if (relative(row.frame_path) !== row.frame_path) setFrame.run(relative(row.frame_path), row.id);
+        const builds = db.prepare("SELECT id, video_path FROM capcut_auto_builds WHERE video_path IS NOT NULL").all() as { id: string; video_path: string }[];
+        const setVideo = db.prepare("UPDATE capcut_auto_builds SET video_path = ? WHERE id = ?");
+        for (const row of builds) if (relative(row.video_path) !== row.video_path) setVideo.run(relative(row.video_path), row.id);
+      })();
+    },
+  },
 ];
 
 export function runNumberedMigrations(db: Database.Database): void {

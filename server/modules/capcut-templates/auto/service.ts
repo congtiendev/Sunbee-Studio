@@ -28,6 +28,7 @@ import {
 import type { User } from "../../../../shared/types.js";
 import { dataDir } from "../../../env.js";
 import { getDb } from "../../../services/db/client.js";
+import { loadedPath, storedPath } from "../../../services/storage/portable-path.js";
 import { capcutExportDir } from "../../../services/capcut/video-sync.js";
 import { getFileForUser } from "../../../services/storage/files.js";
 import { openDraftInCapcut } from "../../edit-plan/capcut-launch.js";
@@ -171,15 +172,17 @@ export function listBuilds(user: User): AutoTemplateBuild[] {
       "SELECT * FROM capcut_auto_builds WHERE user_id = ? ORDER BY created_at DESC",
     )
     .all(user.id) as Row[];
-  return rows.map(toBuild);
+  return rows.map((row) => toBuild(onThisMachine(row)));
 }
 
+/** The row with its video as a file of this machine (the database keeps it relative to data/). */
+const onThisMachine = (row: Row): Row => ({ ...row, video_path: row.video_path ? loadedPath(row.video_path) : null });
+
 function rowOf(user: User, id: string): Row | null {
-  return (
-    (getDb()
-      .prepare("SELECT * FROM capcut_auto_builds WHERE id = ? AND user_id = ?")
-      .get(id, user.id) as Row | undefined) ?? null
-  );
+  const row = getDb()
+    .prepare("SELECT * FROM capcut_auto_builds WHERE id = ? AND user_id = ?")
+    .get(id, user.id) as Row | undefined;
+  return row ? onThisMachine(row) : null;
 }
 
 export function buildVideo(user: User, id: string): string | null {
@@ -227,9 +230,9 @@ export function deleteBuild(user: User, id: string): Promise<boolean> {
 export async function ensureMadeTemplates(user: User): Promise<void> {
   const root = defaultCapcutDraftsRoot();
   if (!root) return;
-  const rows = getDb()
+  const rows = (getDb()
     .prepare("SELECT * FROM capcut_auto_builds WHERE user_id = ?")
-    .all(user.id) as Row[];
+    .all(user.id) as Row[]).map(onThisMachine);
   for (const row of rows) {
     const info = JSON.parse(row.info_json) as Info;
     if (info.templateRowId) {
@@ -390,7 +393,7 @@ export function exportBuild(
       .prepare(
         "UPDATE capcut_auto_builds SET video_path = ?, info_json = ? WHERE id = ?",
       )
-      .run(videoPath, JSON.stringify(info), row.id);
+      .run(storedPath(videoPath), JSON.stringify(info), row.id);
     // Its template plays it in the editor.
     if (info.templateRowId)
       await giveExport(info.templateRowId, videoPath).catch(() => undefined);

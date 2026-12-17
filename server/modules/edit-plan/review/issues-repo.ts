@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EditReviewIssue } from "../../../../shared/edit-plan.js";
 import { getDb } from "../../../services/db/client.js";
+import { loadedPath, storedPath } from "../../../services/storage/portable-path.js";
 import { redoMarksOf, setRedoMarks } from "./redo-marks-repo.js";
 
 /**
@@ -79,7 +80,7 @@ const toIssue = (row: Row): EditReviewIssue => ({
   problem: row.problem,
   tried: row.tried,
   rules: JSON.parse(row.rules_json) as string[],
-  ...(row.frame_path ? { framePath: row.frame_path } : {}),
+  ...(row.frame_path ? { framePath: loadedPath(row.frame_path) } : {}),
   status: row.status,
   occurrences: row.occurrences,
   createdAt: row.created_at,
@@ -136,7 +137,7 @@ export function upsertIssue(
       issue.problem,
       issue.tried,
       JSON.stringify(issue.rules),
-      issue.framePath ?? null,
+      issue.framePath ? storedPath(issue.framePath) : null,
       rulesVersion,
       now,
       now,
