@@ -1692,6 +1692,22 @@ const MIGRATIONS: Migration[] = [
       })();
     },
   },
+  {
+    id: 91,
+    name: "video_captions",
+    up: (db) => {
+      // The post text (caption + hashtags) of a video, to copy under it on TikTok / Reels / Shorts (`script.caption`),
+      // with the script version it was written from. One row per video: a re-run replaces it.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS video_captions (
+          video_id TEXT PRIMARY KEY,
+          version_id TEXT NOT NULL,
+          result_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export function runNumberedMigrations(db: Database.Database): void {

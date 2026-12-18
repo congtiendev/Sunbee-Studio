@@ -4,6 +4,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "no
 import { join } from "node:path";
 import type { PaperScene, PaperShot, PaperStage } from "../../../../shared/paper-film.js";
 import type { ScriptScene, User } from "../../../../shared/types.js";
+import { paperEditionOf, type PaperEdition } from "../../../../shared/code-styles.js";
 import { VIDEO_GENRE_WORDS } from "../../../../shared/video-format.js";
 import { runTask, taskContextFor } from "../../../services/ai/task.js";
 import { logger } from "../../../services/logger.js";
@@ -13,13 +14,13 @@ import { python } from "../../edit-plan/code-render/render.js";
 import { loadPlanSetup, type PlanSetup } from "../../edit-plan/plan-setup.js";
 import { voiceMissing } from "../../edit-plan/build-inputs.js";
 import { listVoiceoverLines, sceneVoiceHash } from "../../voiceover/narration.js";
-import { paperPlanTask, type PaperPlanScene, type PlannedShot } from "../tasks/paper-plan.js";
-import { paperReviewTask, type PaperProblem } from "../tasks/paper-review.js";
-import { paperSceneTask } from "../tasks/paper-scene.js";
+import { paperPlanTask, paperV2PlanTask, type PaperPlanScene, type PlannedShot } from "../tasks/paper-plan.js";
+import { paperReviewTask, paperV2ReviewTask, type PaperProblem } from "../tasks/paper-review.js";
+import { paperSceneTask, paperV2SceneTask } from "../tasks/paper-scene.js";
 import { galleryFiles, kitDir, paperDir, sceneDir, skillDir } from "./kit.js";
 import { photosOfScene, productPhotosInto } from "./products.js";
 import { checkClip, contactSheet, dataUrl, ffmpeg, filmScene, framesAt, heroClips, shootAt, withScene, zoomCrop } from "./runtime.js";
-import { runFaults } from "./scene-preview.js";
+import { runFaults, TEST_CARD_SCENE } from "./scene-preview.js";
 import { layShots, paletteOf, sceneData, sceneMs } from "./timing.js";
 
 /**
@@ -35,9 +36,14 @@ import { layShots, paletteOf, sceneData, sceneMs } from "./timing.js";
  * looked at once and not mended, its program written at medium effort. The test card, which every scene copies, still
  * gets one mend.
  */
-const FAST = process.env.PAPER_FAST === "1";
+const FAST_LEVEL = Number(process.env.PAPER_FAST) || 0;
+const FAST = FAST_LEVEL >= 1;
+/**
+ * `PAPER_FAST=2` (the user, 18/12/2026: "xem 1 lần và sửa 1 lần"): like 1, but what the one look finds is mended once
+ * and the mended program is looked at again (two rounds).
+ */
 /** Looking and mending rounds (skill: "repeat at most three rounds"). */
-const ROUNDS = Math.max(1, Number(process.env.PAPER_ROUNDS) || (FAST ? 1 : 3));
+const ROUNDS = Math.max(1, Number(process.env.PAPER_ROUNDS) || (FAST_LEVEL >= 2 ? 2 : FAST ? 1 : 3));
 const CARD_ROUNDS = FAST ? Math.max(2, ROUNDS) : ROUNDS;
 /** Tries to get a program that runs at all. */
 const RUN_TRIES = 3;
@@ -78,6 +84,11 @@ export interface SceneReady {
 /** Which scenes the report is about and what is being done to them (`stage` null = done with them); a step of "" only moves stages. */
 export type Staged = { scenes: number[]; stage: PaperStage | null };
 export type Report = (step: string, staged?: Staged) => void;
+
+/** The copy of the skill a video is filmed by (its style), and the tasks that go with it. */
+const editionOf = (setup: PlanSetup): PaperEdition => paperEditionOf(setup.video.codeStyle);
+const tasksOf = (edition: PaperEdition) =>
+  edition === 2 ? { plan: paperV2PlanTask, scene: paperV2SceneTask, review: paperV2ReviewTask } : { plan: paperPlanTask, scene: paperSceneTask, review: paperReviewTask };
 
 const json = <T>(file: string): Promise<T | null> =>
   readFile(file, "utf8")
@@ -147,9 +158,9 @@ async function voiced(user: User, videoId: string, scenes: ScriptScene[]): Promi
 const record = (videoId: string, entry: string) => appendFile(join(paperDir(videoId), "log.md"), `- ${new Date().toISOString()} ${entry}\n`);
 
 /** The skill's gallery on one sheet (skill §2, §5.1), made once per video. "" when the kit has no pictures. */
-async function gallerySheet(videoId: string): Promise<string> {
+async function gallerySheet(videoId: string, edition: PaperEdition): Promise<string> {
   const out = join(paperDir(videoId), "gallery.jpg");
-  const files = galleryFiles();
+  const files = galleryFiles(edition);
   if (files.length === 0) return "";
   if (!existsSync(out)) {
     await mkdir(paperDir(videoId), { recursive: true });
@@ -158,7 +169,9 @@ async function gallerySheet(videoId: string): Promise<string> {
       const small: Buffer[] = [];
       for (const [i, file] of files.entries()) {
         const tile = join(dir, `${i}.jpg`);
-        await ffmpeg(["-i", file, "-vf", "scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2", "-q:v", "3", tile]);
+        // One pixel format for every tile: a picture in another one (skill 0.8.0's railway-rising.jpg is 4:4:4) restarts
+        // ffmpeg's tile filter half-way and the sheet came out with 3 pictures of 27 (18/12/2026).
+        await ffmpeg(["-i", file, "-vf", "scale=384:216:force_original_aspect_ratio=decrease,pad=384:216:(ow-iw)/2:(oh-ih)/2,format=yuvj420p", "-q:v", "3", tile]);
         small.push(await readFile(tile));
       }
       await contactSheet(small, dir, out);
@@ -197,9 +210,10 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
   plan.frame = frameWords(setup);
   const todo = ready.filter((r) => redo || plan.scenes[r.scene.index]?.voiceHash !== r.voiceHash);
   const ctx = taskContextFor(user.id);
+  const edition = editionOf(setup);
   for (let from = 0; from < todo.length; from += PLAN_BATCH) {
     const batch = todo.slice(from, from + PLAN_BATCH);
-    report(`Phân cảnh (skill papercraft): cảnh ${batch.map((r) => r.scene.index).join(", ")}`, { scenes: batch.map((r) => r.scene.index), stage: "plan" });
+    report(`Phân cảnh (skill ${edition === 2 ? "papercraft-v2" : "papercraft"}): cảnh ${batch.map((r) => r.scene.index).join(", ")}`, { scenes: batch.map((r) => r.scene.index), stage: "plan" });
     const scenes: PaperPlanScene[] = batch.map((r) => ({
       index: r.scene.index,
       place: r.scene.place ?? "",
@@ -211,14 +225,14 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
       ...(isSalesEnding(setup, r.scene) ? { salesEnding: true } : {}),
     }));
     const answer = await runTask(
-      paperPlanTask,
+      tasksOf(edition).plan,
       {
         title: setup.video.name,
         ...(setup.video.videoGenre ? { genre: VIDEO_GENRE_WORDS[setup.video.videoGenre] } : {}),
         frame: frameWords(setup),
         scenes,
         ...(plan.spec ? { spec: plan.spec } : {}),
-        gallery: (await gallerySheet(videoId)) || undefined,
+        gallery: (await gallerySheet(videoId, edition)) || undefined,
       },
       ctx,
     );
@@ -236,10 +250,10 @@ async function storyboard(setup: PlanSetup, user: User, ready: SceneReady[], red
 }
 
 /** `measure.py` of the skill on these stills, against the spec's palette: its own words, or nothing when it can't run. */
-function measure(files: string[], profile: string, palette: string[]): Promise<string> {
+function measure(files: string[], profile: string, palette: string[], edition: PaperEdition): Promise<string> {
   return new Promise((done) => {
     const against = palette.length > 1 ? ["--palette", palette.join(",")] : [];
-    const child = spawn(python(), ["-I", join(skillDir(), "scripts", "measure.py"), "--compact", "--profile", profile, ...against, ...files], { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(python(), ["-I", join(skillDir(edition), "scripts", "measure.py"), "--compact", "--profile", profile, ...against, ...files], { stdio: ["ignore", "pipe", "ignore"] });
     let out = "";
     child.stdout.on("data", (c: Buffer) => (out += c.toString("utf8")));
     child.on("error", () => done(""));
@@ -305,7 +319,7 @@ async function look(setup: PlanSetup, index: number, shots: SceneState["shots"],
         ...settled.map((p) => `Shot ${p.shot.order} phóng 3 lần (phần giữa khung)`),
         "Tấm liên hoàn 2 hình/giây (trái sang phải, trên xuống dưới)",
       ],
-      measures: await measure(stills, profileOf(time), palette),
+      measures: await measure(stills, profileOf(time), palette, editionOf(setup)),
       facts: [
         `Tấm bìa đứng trong khung theo shot: ${settled.map((p) => `shot ${p.shot.order}: ${p.cards < 0 ? "?" : p.cards}`).join(", ")} (skill luật 8: cả thế giới mô hình, 100–250 mảnh).`,
         clips.length ? "Nhân vật đi lại có mảnh xuyên nhau." : "Kiểm mảnh nhân vật đi lại: không xuyên nhau (hoặc cảnh không có nhân vật đi lại).",
@@ -317,6 +331,7 @@ async function look(setup: PlanSetup, index: number, shots: SceneState["shots"],
 }
 
 const isSalesEnding = (setup: PlanSetup, scene: ScriptScene) =>
+  editionOf(setup) === 1 &&
   setup.video.videoGenre === "sales" && scene.index === Math.max(...setup.version.scenes.map((s) => s.index));
 
 const briefOf = (scene: ScriptScene, salesEnding = false) =>
@@ -351,9 +366,10 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
   await writeFile(join(dir, "data.js"), data);
   const ctx = taskContextFor(user.id);
   const products = await productPhotosInto(user, videoId, dir);
-  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(ready.scene), data, testCard: true, preview: { videoId, scene: 0 }, ...(products.length ? { products } : {}) };
+  const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(ready.scene), data, testCard: true, preview: { videoId, scene: TEST_CARD_SCENE }, ...(products.length ? { products } : {}) };
+  const edition = editionOf(setup);
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }) =>
-    (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}) }, ctx)).code;
+    (await runTask(tasksOf(edition).scene, { ...base, ...(previous ? { previous } : {}) }, ctx)).code;
 
   // A card from a run that stopped half-way is looked at again, not thrown away.
   const draft = await readFile(code_, "utf8").catch(() => null);
@@ -381,13 +397,13 @@ async function testCard(setup: PlanSetup, user: User, ready: SceneReady, plan: P
     await writeFile(still, lit.frame!);
     const images = [lit.frame!, await zoomCrop(lit.frame!, dir), ...(key.frame ? [key.frame] : [])].map(dataUrl);
     const review = await runTask(
-      paperReviewTask,
+      tasksOf(edition).review,
       {
         spec: plan.spec,
         shots: [],
         images,
         labels: ["Tấm bìa thử", "Tấm bìa thử phóng 3 lần", ...(key.frame ? ["Chỉ còn đèn chính (diag=key): soát bóng"] : [])],
-        measures: await measure([still], profileOf(ready.scene.time), paletteOf(plan.spec)),
+        measures: await measure([still], profileOf(ready.scene.time), paletteOf(plan.spec), edition),
         testCard: true,
       },
       ctx,
@@ -431,8 +447,9 @@ async function filmOne(
   const ctx = taskContextFor(user.id);
   const products = photosOfScene(await productPhotosInto(user, setup.videoId, dir), index);
   const base = { spec: plan.spec, frame: setup.canvas, brief: briefOf(scene, isSalesEnding(setup, scene)), data, card, preview: { videoId: setup.videoId, scene: index }, ...(reference ? { reference } : {}), ...(products.length ? { products } : {}) };
+  const edition = editionOf(setup);
   const write = async (previous?: { code: string; problems: string[]; stills: string[] }, note?: string) =>
-    (await runTask(paperSceneTask, { ...base, ...(previous ? { previous } : {}), ...(note ? { note } : {}) }, ctx)).code;
+    (await runTask(tasksOf(edition).scene, { ...base, ...(previous ? { previous } : {}), ...(note ? { note } : {}) }, ctx)).code;
 
   // A program from before is mended (a change the person asked for, or a run that stopped half-way), not thrown away.
   const kept = before?.voiceHash === ready.voiceHash ? await readFile(codeFile(setup.videoId, index), "utf8").catch(() => null) : null;
@@ -462,7 +479,7 @@ async function filmOne(
     }
     report(`Cảnh ${index}: AI soát khung hình (vòng ${round}/${ROUNDS})`, { scenes: [index], stage: "look" });
     const review = await runTask(
-      paperReviewTask,
+      tasksOf(edition).review,
       { spec: plan.spec, shots: shots.map((s) => ({ order: s.order, from: s.startMs / 1000, to: (s.startMs + s.durationMs) / 1000, what: s.what, camera: s.camera })), images: seen.images, labels: seen.labels, measures: seen.measures, facts: seen.facts },
       ctx,
     );
@@ -490,7 +507,9 @@ async function filmOne(
     const stills = await framesAt(page, times);
     for (const [i, still] of stills.entries()) await writeFile(stillFile(setup.videoId, index, shots[i]!.order), still);
     const clip = clipFile(setup.videoId, index);
-    await filmScene(page, sceneMs(shots), clip, (share) => report(`Cảnh ${index}: quay phim ${Math.round(share * 100)}%`));
+    const progress = (share: number) => report(`Cảnh ${index}: quay phim ${Math.round(share * 100)}%`);
+    // Both editions are filmed as a silent picture: the sound is the app's, laid when the film is put together.
+    await filmScene(page, sceneMs(shots), clip, progress);
     if (errors.length) {
       await rm(clip, { force: true });
       throw new Error(`Cảnh ${index}: lỗi khi quay — ${errors[0]}`);
@@ -517,7 +536,9 @@ async function filmOne(
       ...(best.measured ? [] : ["measure.py không chạy được trên máy này: chưa đo"]),
       "So mù A/B với ảnh đích (process.md mục 7): video này không có ảnh đích",
       "Mảnh xuyên nhau ở công trình chuyển động ngoài nhân vật đi lại (cardClips): chưa kiểm tự động",
-      "Phần âm của bộ kit: bỏ theo yêu cầu (âm do Sunbee)",
+      ...(edition === 2
+        ? ["Luật nhà và âm của Sunbee: không dùng theo yêu cầu (thêm tay ở bước Dựng)", "Quay bằng Chrome của app thay vì Playwright của capture.py (khung PNG trên cùng đồng hồ, cùng bộ mã hoá)"]
+        : ["Phần âm của bộ kit: bỏ theo yêu cầu (âm do Sunbee)"]),
       "Người duyệt (process.md mục 8): chờ bạn xem clip",
       ...(FAST && best.problems.length ? ["Bản nhanh: lỗi soát thấy chưa được tự sửa"] : []),
     ],
@@ -576,8 +597,9 @@ export async function planPaperShots(user: User, videoId: string, scenesAsked: n
  * Returns what the person should know.
  */
 export async function filmScenes(user: User, videoId: string, request: FilmRequest, report: Report, progress: (done: number, total: number) => void): Promise<string[]> {
-  if (!existsSync(kitDir())) throw new Error("Thiếu skill papercraft (.claude/skills/papercraft).");
   const setup = loadPlanSetup(user, videoId);
+  const edition = editionOf(setup);
+  if (!existsSync(kitDir(edition))) throw new Error(`Thiếu skill ${edition === 2 ? "papercraft-v2 (.claude/skills/papercraft-v2)" : "papercraft (.claude/skills/papercraft)"}.`);
   const all = setup.version.scenes;
   const asked = request.scenes?.length ? all.filter((s) => request.scenes!.includes(s.index)) : all;
   const wanted: ScriptScene[] = [];

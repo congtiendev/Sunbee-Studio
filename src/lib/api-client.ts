@@ -133,7 +133,10 @@ import type {
   ScriptFromTemplateRequest,
   ScriptFromTemplateResponse,
   ScriptSaveTextRequest,
+  ScriptCaptionRequest,
   ScriptPackageRequest,
+  VideoCaption,
+  VideoCaptionsResponse,
   VideoPackaging,
   SceneResource,
   PickBackupsResponse,
@@ -605,6 +608,15 @@ export const apiClient = {
     /** The video's latest packaging (null: never made). */
     packaging: (videoId: string): Promise<VideoPackaging | null> =>
       request(`/api/script/package?videoId=${encodeURIComponent(videoId)}`),
+    /** "Caption + hashtag" of the video, from its whole live script (replaces the last). */
+    captionVideo: (req: ScriptCaptionRequest): Promise<VideoCaption> =>
+      request("/api/script/caption", { method: "POST", body: JSON.stringify(req) }),
+    /** The saved captions of these videos; the missing ones are written in the background (`pending`). */
+    captions: (videoIds: string[]): Promise<VideoCaptionsResponse> =>
+      request(`/api/script/captions?videoIds=${encodeURIComponent(videoIds.join(","))}`),
+    /** The video's latest caption (null: never made). */
+    caption: (videoId: string): Promise<VideoCaption | null> =>
+      request(`/api/script/caption?videoId=${encodeURIComponent(videoId)}`),
     /** A character/object roster entry's reference photo; returns its file id to save into `characterRoster`/`objectRoster` via approve/saveText. */
     uploadRosterImage: (file: File): Promise<{ fileId: string }> => {
       const formData = new FormData();

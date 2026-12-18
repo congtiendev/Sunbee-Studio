@@ -16,7 +16,7 @@ import ItemActionsMenu from "@/pages/main/projects/item-actions-menu";
 import NewVideoDialog from "@/pages/main/projects/new-video-dialog";
 import SearchField from "@/pages/main/projects/search-field";
 import VideoRow from "@/pages/main/projects/video-row";
-import type { Category, Project, VideoSummary } from "@shared/types";
+import type { Category, Project, VideoCaptionsResponse, VideoSummary } from "@shared/types";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 const ALL = "all";
@@ -96,6 +96,31 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
       active = false;
     };
   }, [projectId]);
+
+  // Each video's caption + hashtags, shown under its row. The server writes the missing ones in the background:
+  // ask again every few seconds while some are still being written.
+  const [captions, setCaptions] = useState<VideoCaptionsResponse>({ captions: {}, pending: [] });
+  const videoIds = (data?.videos ?? []).map((v) => v.id).join(",");
+  useEffect(() => {
+    if (!videoIds) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      apiClient.script
+        .captions(videoIds.split(","))
+        .then((res) => {
+          if (!active) return;
+          setCaptions(res);
+          if (res.pending.length) timer = setTimeout(load, 5000);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [videoIds]);
 
   if (!projectId || error) {
     return (
@@ -381,6 +406,8 @@ function ProjectDetail({ projectId }: { projectId: string | null }) {
                         <VideoRow
                           key={video.id}
                           video={video}
+                          caption={captions.captions[video.id]}
+                          captionPending={captions.pending.includes(video.id)}
                           onRename={() => setDialog({ kind: "renameVideo", video })}
                           onDuplicate={() => setDialog({ kind: "duplicateVideo", video })}
                           onDelete={() => setDialog({ kind: "deleteVideo", video })}

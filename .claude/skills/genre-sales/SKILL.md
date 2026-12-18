@@ -7,8 +7,8 @@ sunbee-format: any
 
 # Bán hàng
 
-Video bán hàng KHÔNG mở bằng sản phẩm. Nó mở bằng một thói quen người xem đang có, cho thấy thói quen đó hại thế nào, rồi sản phẩm xuất hiện như cách sửa. Người xem phải thấy mình bị nói trúng trước khi nghe tên món hàng.
+Video bán hàng KHÔNG mở bằng sản phẩm. Nó mở bằng một thói quen (biến thể A) hoặc một câu hỏi người xem muốn biết đáp án (biến thể B, xem `script.md`) người xem đang có, cho thấy thói quen đó hại thế nào, rồi sản phẩm xuất hiện như cách sửa. Người xem phải thấy mình bị nói trúng trước khi nghe tên món hàng.
 
-Viết kịch bản: đọc `script.md` (cấu trúc 7 phần, nhịp, giọng, điều không làm). Dựng cảnh / edit: đọc `edit.md`. Một kịch bản mẫu nguyên văn đã đo nằm ở `references/mau-day-sac.md`.
+Viết kịch bản: đọc `script.md` (cấu trúc 7 phần, nhịp, giọng, điều không làm). Dựng cảnh / edit: đọc `edit.md`. Hai kịch bản mẫu nguyên văn đã đo: `references/mau-day-sac.md` (biến thể A: thói quen → hậu quả → cách miễn phí → sản phẩm) và `references/mau-chieu-cao.md` (biến thể B: câu hỏi → công cụ tự tính → cầu nối → sản phẩm, cho thực phẩm bổ sung/sức khoẻ, không dọa).
 
 Phần chung (quy trình, luật nhà, âm thanh, chữ, chuyển cảnh, chuyển động) ở skill `capcut-editing`, `video-craft`, `audio-mix`.

@@ -2,7 +2,7 @@ import { writingModelFor } from "../../../../shared/script-cost-estimate.js";
 import { PAINTER_SCRIPT_OUTPUT_TOKENS } from "../../../services/ai/limits.js";
 import { defineTask, promptOf, providerFor } from "../../../services/ai/task.js";
 import type { ProductPhoto } from "../paper/products.js";
-import { harnessApi, readingOf, SCENE_READING } from "../paper/kit.js";
+import { harnessApi, READING_V2, readingOf, SCENE_READING, type PaperEdition } from "../paper/kit.js";
 import "../paper/scene-preview.js";
 import type { PreviewData } from "../paper/scene-preview.js";
 import { SKILL_FIRST } from "./paper-rules.js";
@@ -59,78 +59,105 @@ const DEFAULT_SYSTEM_PROMPT =
   "- Phim có lời đọc: nhân vật DIỄN bằng các mảnh có khớp (đầu, thân, tay chân — motion.md mục 8), không phải một tấm bìa đứng yên.\n" +
   "Nếu được cho bản mã trước và các lỗi: sửa đúng các lỗi đó (tối đa ba lỗi nặng nhất trước), giữ phần đã đúng, trả về TOÀN BỘ file.";
 
-export const paperSceneTask = defineTask<PaperSceneInput, PaperSceneOutput>({
-  key: "codeVideo.paperScene",
-  module: "world",
-  label: { en: "Paper film: write a scene", vi: "Phim giấy: viết mã một cảnh" },
-  description: {
-    en: "Writes the three.js program of one pop-up paper scene by the skill papercraft, or mends it from what was seen.",
-    vi: "Viết chương trình three.js của một cảnh giấy pop-up theo skill papercraft, hoặc sửa theo lỗi đã thấy.",
-  },
-  prompts: [{ key: "system", label: { en: "Main instructions", vi: "Hướng dẫn chính" }, default: DEFAULT_SYSTEM_PROMPT }],
+/**
+ * Edition 2 (style "Giấy pop-up v2", the user 18/12/2026): the skill `papercraft-v2` for the PICTURE alone (no house
+ * rule, no Sunbee kit or rooms); the sound is Sunbee's, laid when the film is put together (the user 18/12/2026: "v2 chỉ lấy đồ họa"). What is stated is only the contract the app films by (the page, the clock, data.js).
+ */
+const V2_SYSTEM_PROMPT =
+  "Bạn làm phim giấy pop-up theo skill `papercraft-v2`, bước VIẾT MÃ một cảnh. Trả về toàn bộ file `scene.js` trong `code`.\n" +
+  "Skill là luật DUY NHẤT về hình, giấy, ánh sáng, ống kính, máy quay, chuyển động và quy trình: làm đúng và đủ như skill viết (mọi luật SKILL.md mục 1, workflow mục 5, checklist mục 8, look.md mục 12, motion.md mục 11). App không thêm luật hình nào của nhà; âm thanh không phải việc của cảnh.\n\n" +
+  "HỢP ĐỒNG KỸ THUẬT (chỉ là cách app chạy và quay file này, không phải luật hình):\n" +
+  "- Một ES module, chạy trong Chrome không màn hình. Chỉ import từ 'three', 'papercraft/…' (thư mục assets của skill papercraft-v2) và './data.js'. Không fetch, không mạng; ảnh duy nhất được tải là các ảnh `./product-N.png` nếu đề bài liệt kê (nạp ở đầu module bằng `await img.decode()`, dùng theo skill: media-generation.md, image-gen.md, structures.md).\n" +
+  "- `import { createHarness } from 'papercraft/templates/popup-3d/harness.js';` — harness giữ nguyên như skill dặn.\n" +
+  "- `import { DURATION, SHOTS, LINES } from './data.js';` — DURATION (giây), SHOTS [{order, from, to, what, camera}], LINES [{from, to, text}] là lời đang đọc (app đặt giọng đọc lên sau, cảnh không phát lời). Mỗi shot hiện đúng việc của nó trong khoảng from–to, cắt đúng ở `from`.\n" +
+  "- Đường phim theo motion.md mục 11 (`autoOpen: false`, `H.cue` / `H.fold`, `H.setCameraController`, `checkContinuity(…, { cuts })`); nếu `checkContinuity` không ok thì `console.warn('the camera path jumps', check.issues)`.\n" +
+  "- Mọi chuyển động là hàm của đồng hồ harness: không `Date`, `performance.now`, `requestAnimationFrame`, `setTimeout`, `Math.random` (ngẫu nhiên có seed). Chạy lại từ 0 phải ra y hệt. Gọi `H.start()` ở cuối.\n" +
+  "- ÂM THANH: cảnh KHÔNG tạo âm (không `renderAudio`, không nhạc, không `H.setMusicRenderer`); app quay hình im lặng rồi đặt âm của Sunbee sau. `H.fold`/`H.cue` vẫn dùng bình thường để dựng chuyển động.\n" +
+  "Nếu được cho bản mã trước và các lỗi: sửa đúng các lỗi đó, giữ phần đã đúng, trả về TOÀN BỘ file.";
 
-  async run(input, ctx) {
-    const inline = ctx.aiSource === "api";
-    const schema = {
-      type: "object",
-      properties: { code: { type: "string" }, notes: { type: "string" } },
-      required: ["code", "notes"],
-      additionalProperties: false,
-    } as const;
-    const text = [
-      ...(!inline && input.preview
-        ? [
-            "XEM THỬ KHI NỘP (app làm, bạn không cần tự dựng bộ xem): khi bạn gọi nộp, app chạy mã trong Chrome, kiểm lỗi chạy, đường máy, mảnh nhân vật xuyên nhau, hai lần chạy có ra cùng khung không, rồi gửi lại MỘT KHUNG MỖI SHOT cùng tấm 2 hình/giây. Việc đầu tiên sau khi viết mã là nộp để xem; xem ảnh, đối chiếu từng shot với việc trên hình; sai thì sửa ĐÚNG chỗ sai rồi nộp lại, đúng thì nộp lại y nguyên. Nộp lại mã đã chạy sạch và đã được xem thì mới được nhận. Muốn xem nháp trước khi nộp: `npx tsx scripts/paper-preview.ts <đường dẫn file mã> --video " + input.preview.videoId + " --scene " + input.preview.scene + "`.",
-            "",
-          ]
-        : []),
-      "PAPER SPEC của video:",
-      input.spec,
-      "",
-      `Khung hình: ${input.frame.width}x${input.frame.height} (app mở trang với ?size= đúng cỡ này; soạn view cho 16:9, khung khác theo formats.md).`,
-      "",
-      input.brief,
-      "",
-      "data.js của cảnh:",
-      input.data,
-      ...(input.products?.length
-        ? [
-            "",
-            "ẢNH SẢN PHẨM THẬT (PNG nền trong, nằm cạnh scene.js; dùng đúng như luật ẢNH SẢN PHẨM THẬT):",
-            ...input.products.map((p) => `- ./${p.file}: ${p.label} — ${p.width}x${p.height} px (rộng/cao = ${(p.width / p.height).toFixed(3)})${p.scenes.length ? `, dành cho cảnh ${p.scenes.join(", ")}` : ""}${p.transparent ? "" : ", CHƯA tách nền"}`),
-          ]
-        : []),
-      ...(input.testCard
-        ? [
-            "",
-            "BƯỚC NÀY CHỈ LÀ TẤM BÌA THỬ (SKILL.md mục 5 bước 2–3, process.md mục 3): CHƯA dựng cảnh. Viết scene.js chỉ gồm mặt giấy in của nơi này, một tấm bìa in đứng trên đó và 2–3 loại mảnh chính theo spec, dưới đúng ánh sáng và ống kính sẽ dùng cho phim. App mở trang với ?test (H.flags.TEST) và ?test&diag=key: đặt `testView` cho đủ gần để soi mép cắt, thớ giấy, bóng và độ mờ. Vẫn dùng createHarness và H.start().",
-          ]
-        : []),
-      ...(input.card ? ["", "TẤM BÌA THỬ ĐÃ DUYỆT — giữ đúng chất liệu, mép cắt, ánh sáng, ống kính và cách làm các mảnh đã chứng minh:", input.card] : []),
-      ...(input.reference ? ["", "CẢNH ĐÃ QUAY của cùng phim (cùng nhân vật, cùng cách in; cùng nơi thì dùng lại thế giới):", input.reference] : []),
-      ...(input.previous
-        ? ["", "BẢN MÃ TRƯỚC:", input.previous.code, "", "LỖI CẦN SỬA:", ...input.previous.problems.map((p) => `- ${p}`)]
-        : []),
-      ...(input.note ? ["", `NGƯỜI DÙNG YÊU CẦU: ${input.note}`] : []),
-    ].join("\n");
-    const result = await providerFor(ctx, "claude").generateStructured<PaperSceneOutput>({
-      maxTokens: PAINTER_SCRIPT_OUTPUT_TOKENS,
-      model: writingModelFor("claude"),
-      effort: process.env.PAPER_FAST === "1" ? "medium" : "high",
-      system:
-        promptOf(ctx, this, "system") +
-        (inline ? `\n\nAPI của harness (đầu file harness.js):\n${harnessApi()}` : "") +
-        readingOf(SCENE_READING, inline),
-      text,
-      ...(input.previous?.stills.length ? { images: input.previous.stills } : {}),
-      schema,
-      schemaName: "paper_scene",
-      ...(!inline && input.preview
-        ? { check: { kind: "codeVideo.paperScene", data: { videoId: input.preview.videoId, scene: input.preview.scene, frame: input.frame } satisfies PreviewData } }
-        : {}),
-      cacheSystem: true,
-    });
-    if (!result?.code) throw new Error("AI không trả về mã cảnh.");
-    return result;
-  },
-});
+function paperSceneTaskOf(edition: PaperEdition) {
+  const v2 = edition === 2;
+  return defineTask<PaperSceneInput, PaperSceneOutput>({
+    key: v2 ? "codeVideo.paperV2Scene" : "codeVideo.paperScene",
+    module: "world",
+    label: v2 ? { en: "Paper film v2: write a scene", vi: "Phim giấy v2: viết mã một cảnh" } : { en: "Paper film: write a scene", vi: "Phim giấy: viết mã một cảnh" },
+    description: v2
+      ? {
+          en: "Pop-up paper v2: one scene's three.js program by the skill papercraft-v2 alone (picture only; the sound is Sunbee's), or its mend.",
+          vi: "Giấy pop-up v2: chương trình three.js của một cảnh chỉ theo skill papercraft-v2 (chỉ phần hình; âm là của Sunbee), hoặc bản sửa.",
+        }
+      : {
+          en: "Writes the three.js program of one pop-up paper scene by the skill papercraft, or mends it from what was seen.",
+          vi: "Viết chương trình three.js của một cảnh giấy pop-up theo skill papercraft, hoặc sửa theo lỗi đã thấy.",
+        },
+    prompts: [{ key: "system", label: { en: "Main instructions", vi: "Hướng dẫn chính" }, default: v2 ? V2_SYSTEM_PROMPT : DEFAULT_SYSTEM_PROMPT }],
+
+    async run(input, ctx) {
+      const inline = ctx.aiSource === "api";
+      const schema = {
+        type: "object",
+        properties: { code: { type: "string" }, notes: { type: "string" } },
+        required: ["code", "notes"],
+        additionalProperties: false,
+      } as const;
+      const text = [
+        ...(!inline && input.preview
+          ? [
+              "XEM THỬ KHI NỘP (app làm, bạn không cần tự dựng bộ xem): khi bạn gọi nộp, app chạy mã trong Chrome, kiểm lỗi chạy, đường máy, mảnh nhân vật xuyên nhau, hai lần chạy có ra cùng khung không, rồi gửi lại MỘT KHUNG MỖI SHOT cùng tấm 2 hình/giây. Việc đầu tiên sau khi viết mã là nộp để xem; xem ảnh, đối chiếu từng shot với việc trên hình; sai thì sửa ĐÚNG chỗ sai rồi nộp lại, đúng thì nộp lại y nguyên. Nộp lại mã đã chạy sạch và đã được xem thì mới được nhận. Muốn xem nháp trước khi nộp: `npx tsx scripts/paper-preview.ts <đường dẫn file mã> --video " + input.preview.videoId + " --scene " + input.preview.scene + "`.",
+              "",
+            ]
+          : []),
+        "PAPER SPEC của video:",
+        input.spec,
+        "",
+        `Khung hình: ${input.frame.width}x${input.frame.height} (app mở trang với ?size= đúng cỡ này; soạn view cho 16:9, khung khác theo formats.md).`,
+        "",
+        input.brief,
+        "",
+        "data.js của cảnh:",
+        input.data,
+        ...(input.products?.length
+          ? [
+              "",
+              v2 ? "ẢNH SẢN PHẨM do người dùng đưa (PNG, nằm cạnh scene.js; dùng theo skill):" : "ẢNH SẢN PHẨM THẬT (PNG nền trong, nằm cạnh scene.js; dùng đúng như luật ẢNH SẢN PHẨM THẬT):",
+              ...input.products.map((p) => `- ./${p.file}: ${p.label} — ${p.width}x${p.height} px (rộng/cao = ${(p.width / p.height).toFixed(3)})${p.scenes.length ? `, dành cho cảnh ${p.scenes.join(", ")}` : ""}${p.transparent ? "" : ", CHƯA tách nền"}`),
+            ]
+          : []),
+        ...(input.testCard
+          ? [
+              "",
+              "BƯỚC NÀY CHỈ LÀ TẤM BÌA THỬ (SKILL.md mục 5 bước 2–3, process.md mục 3): CHƯA dựng cảnh. Viết scene.js chỉ gồm mặt giấy in của nơi này, một tấm bìa in đứng trên đó và 2–3 loại mảnh chính theo spec, dưới đúng ánh sáng và ống kính sẽ dùng cho phim. App mở trang với ?test (H.flags.TEST) và ?test&diag=key: đặt `testView` cho đủ gần để soi mép cắt, thớ giấy, bóng và độ mờ. Vẫn dùng createHarness và H.start().",
+            ]
+          : []),
+        ...(input.card ? ["", "TẤM BÌA THỬ ĐÃ DUYỆT — giữ đúng chất liệu, mép cắt, ánh sáng, ống kính và cách làm các mảnh đã chứng minh:", input.card] : []),
+        ...(input.reference ? ["", "CẢNH ĐÃ QUAY của cùng phim (cùng nhân vật, cùng cách in; cùng nơi thì dùng lại thế giới):", input.reference] : []),
+        ...(input.previous
+          ? ["", "BẢN MÃ TRƯỚC:", input.previous.code, "", "LỖI CẦN SỬA:", ...input.previous.problems.map((p) => `- ${p}`)]
+          : []),
+        ...(input.note ? ["", `NGƯỜI DÙNG YÊU CẦU: ${input.note}`] : []),
+      ].join("\n");
+      const result = await providerFor(ctx, "claude").generateStructured<PaperSceneOutput>({
+        maxTokens: PAINTER_SCRIPT_OUTPUT_TOKENS,
+        model: writingModelFor("claude"),
+        effort: Number(process.env.PAPER_FAST) >= 1 ? "medium" : "high",
+        system:
+          promptOf(ctx, this, "system") +
+          (inline ? `\n\nAPI của harness (đầu file harness.js):\n${harnessApi(edition)}` : "") +
+          readingOf(v2 ? READING_V2.scene : SCENE_READING, inline, edition),
+        text,
+        ...(input.previous?.stills.length ? { images: input.previous.stills } : {}),
+        schema,
+        schemaName: "paper_scene",
+        ...(!inline && input.preview
+          ? { check: { kind: "codeVideo.paperScene", data: { videoId: input.preview.videoId, scene: input.preview.scene, frame: input.frame } satisfies PreviewData } }
+          : {}),
+        cacheSystem: true,
+      });
+      if (!result?.code) throw new Error("AI không trả về mã cảnh.");
+      return result;
+    },
+  });
+}
+
+export const paperSceneTask = paperSceneTaskOf(1);
+export const paperV2SceneTask = paperSceneTaskOf(2);

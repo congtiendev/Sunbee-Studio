@@ -2110,6 +2110,34 @@ export interface VideoPackaging extends PackageResult {
   createdAt: string;
 }
 
+/** What `script.caption` answers: the post text to copy under a video, and its hashtags (each starts with "#"). */
+export interface CaptionResult {
+  caption: string;
+  hashtags: string[];
+}
+
+/** The latest caption + hashtags of a video (a re-run replaces it). */
+export interface VideoCaption extends CaptionResult {
+  videoId: string;
+  /** The script version it was written from. */
+  versionId: string;
+  createdAt: string;
+}
+
+/** GET /api/script/captions?videoIds= — the saved captions, and the videos whose caption is being written. */
+export interface VideoCaptionsResponse {
+  captions: Record<string, VideoCaption>;
+  /** Written in the background now (ask again in a few seconds). */
+  pending: string[];
+}
+
+/** POST /api/script/caption — the live script of the video is read when no version is given. */
+export interface ScriptCaptionRequest {
+  videoId: string;
+  versionId?: string;
+  provider?: "openai" | "claude";
+}
+
 /** POST /api/script/package */
 export interface ScriptPackageRequest {
   videoId: string;

@@ -19,6 +19,7 @@ import type {
   ScriptPlanSharedRequest,
   ScriptPlanShotsRequest,
   ScriptPlanAmbienceRequest,
+  ScriptCaptionRequest,
   ScriptPackageRequest,
 } from "../../../shared/types.js";
 import {
@@ -33,6 +34,7 @@ import {
 import { analyzeScriptForUser, approveScriptVersion, extractNarrationForVersion } from "./service.js";
 import { liveAnalysisOf, liveWritingOf, withLiveAnalysis, withLiveWriting } from "../../services/live-writing.js";
 import { planEditForVideo } from "./plan-edit-service.js";
+import { captionsFor, captionVideo, getCaption } from "./caption-service.js";
 import { getPackaging, packageVideo } from "./packaging-service.js";
 import { applyRealBackgroundsForVideo, swapAssetSourceForVideo } from "./real-backgrounds-service.js";
 import { planSharedForVersion, planShotsForRange } from "./shot-plan-service.js";
@@ -519,6 +521,36 @@ router.get("/package", requireAuth, requireVideoAccess, (req, res) => {
     return;
   }
   res.json(getPackaging(videoId));
+});
+
+/** "Caption + hashtag" of the video from its whole live script; replaces the last. */
+router.post("/caption", requireAuth, requireVideoAccess, async (req, res) => {
+  const body = req.body as Partial<ScriptCaptionRequest>;
+  if (!body.videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  try {
+    res.json(await captionVideo(req.user!, { videoId: body.videoId, versionId: body.versionId, provider: body.provider }));
+  } catch (err) {
+    res.status(400).json({ error: errorMessage(err) });
+  }
+});
+
+/** GET /api/script/captions?videoIds=a,b — the saved captions; the missing ones are written in the background. */
+router.get("/captions", requireAuth, (req, res) => {
+  const ids = typeof req.query.videoIds === "string" ? req.query.videoIds.split(",").filter(Boolean).slice(0, 200) : [];
+  res.json(captionsFor(req.user!, ids));
+});
+
+/** GET /api/script/caption?videoId= — the video's latest caption (null: never made). */
+router.get("/caption", requireAuth, requireVideoAccess, (req, res) => {
+  const videoId = typeof req.query.videoId === "string" ? req.query.videoId : "";
+  if (!videoId) {
+    res.status(400).json({ error: "Thiếu video." });
+    return;
+  }
+  res.json(getCaption(videoId));
 });
 
 export default router;

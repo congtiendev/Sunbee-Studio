@@ -38,6 +38,8 @@ export interface FilmManifest {
   version: 1;
   /** Which film maker wrote it (absent: a film made by hand with its own exporter). */
   engine?: "papercraft" | "cartoon";
+  /** The film keeps only its own sound ("Giấy pop-up v2"): no place sound is added when the plan is made. */
+  ownSound?: boolean;
   /** Background music on the stretches that need it: its files (relative to the data folder) and its clips as laid. */
   music?: { media: { id: string; file: string; durationMs: number }[]; clips: AudioClip[]; bed?: { name: string; lufs: number | null; targetLufs: number } };
   videoId: string;
@@ -271,5 +273,5 @@ export async function buildCodePlan(setup: PlanSetup): Promise<EditPlanResponse>
   // Named as the saved plan is, so the exports are listed with the ones made before.
   const plan = filmPlan(manifest, saved?.plan.timeline.name ?? setup.video.name, setup, art);
   const made = statSync(join(filmDir(setup.videoId), "manifest.json")).mtime.toISOString();
-  return { ...(await withPlaceSound(plan, setup)), builtAt: made };
+  return { ...(manifest.ownSound ? plan : await withPlaceSound(plan, setup)), builtAt: made };
 }

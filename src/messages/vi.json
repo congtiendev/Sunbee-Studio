@@ -3869,6 +3869,10 @@
       "details": "Thông tin video",
       "look": "Cách dựng",
       "namePlaceholder": "Ví dụ: Ngày cưới của Lan"
+    },
+    "caption": {
+      "writing": "Đang viết caption…",
+      "copy": "Copy caption và hashtag"
     }
   },
   "overview": {

@@ -181,6 +181,12 @@ export function getVideo(
   return queryVideos(userId, isAdmin, "AND v.id = ?", [id])[0] ?? null;
 }
 
+/** A video's saved drawing style (null: not a code video, or no such video). No access check: callers have one. */
+export function getVideoCodeStyle(id: string): string | null {
+  const row = getDb().prepare("SELECT code_style FROM videos WHERE id = ? AND video_format = 'code'").get(id) as { code_style: string | null } | undefined;
+  return row?.code_style ?? null;
+}
+
 /**
  * Whether the user may work on this video: their own (or any, for admins), and
  * not soft-deleted along with its category/project. Same rule as `getVideo`.

@@ -160,6 +160,9 @@ export async function addSystemSound(input: {
   filename: string;
   data: Buffer;
   measure: (path: string) => Promise<number | undefined>;
+  /** Tags and the "Dùng khi …" line for a track added by a script (the upload form sets neither: its tag is "tải lên"). */
+  tags?: string[];
+  use?: string;
 }): Promise<SystemSound> {
   const ext = extname(input.filename).toLowerCase();
   const mime = UPLOAD_TYPES[ext];
@@ -182,7 +185,7 @@ export async function addSystemSound(input: {
   }
   // Read again: another change may have landed while the file was measured.
   const fresh = readForEdit();
-  const sound: CatalogSound = { id: `${input.category}:${slug}`, name, category: input.category, file, mime, duration: Math.round(duration * 10) / 10, tags: ["tải lên"] };
+  const sound: CatalogSound = { id: `${input.category}:${slug}`, name, category: input.category, file, mime, duration: Math.round(duration * 10) / 10, tags: input.tags?.length ? input.tags : ["tải lên"], ...(input.use ? { use: input.use } : {}) };
   fresh.sounds.push(sound);
   writeCatalog(fresh);
   return toPublic(sound);

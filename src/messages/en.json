@@ -3876,6 +3876,10 @@
       "details": "Video details",
       "look": "How it is built",
       "namePlaceholder": "e.g. Lan's wedding day"
+    },
+    "caption": {
+      "writing": "Writing caption…",
+      "copy": "Copy caption and hashtags"
     }
   },
   "videoKind": {

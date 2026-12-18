@@ -40,6 +40,7 @@ const TASKS: Record<string, RulesKind[] | string> = {
   "script.fromTemplate": "kịch bản theo skill kịch bản của video (buildContext)",
   "script.fromDocument": "kịch bản theo skill kịch bản của video (buildContext)",
   "script.package": "tiêu đề, ảnh bìa: luật cứng ở shared/packaging.ts",
+  "script.caption": "caption + hashtag đăng bài: luật cứng ở shared/caption.ts",
   // Reading what is there, not deciding how the video is made.
   "script.cleanCaptions": "làm sạch phụ đề nguồn",
   "script.describeCharacters": "tả nhân vật từ nguồn",
@@ -60,6 +61,10 @@ const TASKS: Record<string, RulesKind[] | string> = {
   "codeVideo.paperPlan": "skill papercraft, đọc trực tiếp",
   "codeVideo.paperScene": "skill papercraft, đọc trực tiếp",
   "codeVideo.paperReview": "skill papercraft, đọc trực tiếp",
+  // "Giấy pop-up v2": the published skill alone (papercraft-v2), no house rules.
+  "codeVideo.paperV2Plan": "skill papercraft-v2, đọc trực tiếp, không luật nhà",
+  "codeVideo.paperV2Scene": "skill papercraft-v2, đọc trực tiếp, không luật nhà",
+  "codeVideo.paperV2Review": "skill papercraft-v2, đọc trực tiếp, không luật nhà",
   "codeVideo.cartoonPlan": "liệt kê nền/đồ vật/nhân vật theo luật trong prompt (không có skill)",
   "codeVideo.cartoonScene": "GUIDE.md của bộ vẽ Hoạt hình (cartoon/kit), đưa nguyên văn vào lời nhắc",
   "codeVideo.cartoonReview": "soát khung hình theo luật trong prompt",
@@ -81,7 +86,7 @@ const TASKS: Record<string, RulesKind[] | string> = {
 };
 
 /** Third-party skills a feature reads whole, file by file, instead of by numbered rule sections. */
-const READ_WHOLE = new Set(["papercraft"]); // the paper film: code-video/paper/kit.ts
+const READ_WHOLE = new Set(["papercraft", "papercraft-v2"]); // the paper film: code-video/paper/kit.ts
 
 /** Rule sections no AI step is handed, and who holds them instead. */
 const ELSEWHERE: Record<string, string> = {
@@ -104,7 +109,10 @@ function sourceFiles(dir: string): string[] {
 
 const server = join(import.meta.dirname, "..", "..");
 const sources = sourceFiles(server).map((path) => ({ path: relative(server, path), text: readFileSync(path, "utf8") }));
-const tasks = sources.flatMap((s) => [...s.text.matchAll(/defineTask[\s\S]{0,200}?\bkey:\s*"([\w.-]+)"/g)].map((m) => ({ key: m[1]!, file: s })));
+// A task factory may pick its key by a condition (`key: v2 ? "a" : "b"`): every key named on the line counts.
+const tasks = sources.flatMap((s) =>
+  [...s.text.matchAll(/defineTask[\s\S]{0,200}?\bkey:([^\n]+)/g)].flatMap((m) => [...m[1]!.matchAll(/"([\w.-]+)"/g)].map((k) => ({ key: k[1]!, file: s }))),
+);
 
 void test("every AI task says which rules it reads, or why none", () => {
   assert.ok(tasks.length > 40, "không quét được các tác vụ AI");

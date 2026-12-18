@@ -36,6 +36,12 @@ export interface CodeStyle {
   /** Set when the style is filmed by its own engine instead of the painter: pop-up paper (skill `papercraft`); chibi pixel (drawn by hand in a 1 px scene, no film engine yet). */
   engine?: "papercraft" | "pixelchibi";
   /**
+   * Which copy of the paper skill draws it: 1 (absent) = `.claude/skills/papercraft` (0.7.0, house rules after it);
+   * 2 = `.claude/skills/papercraft-v2` (0.8.0 whole, the picture by the skill alone). The sound is Sunbee's in both: v2 was
+   * merged into "Giấy pop-up" as its update (the user, 18/12/2026: "gộp 2 cái làm 1, coi v2 là update vào v1").
+   */
+  paperEdition?: 2;
+  /**
    * The style's example as the picker shows it: `<preview>.webp` (the finished picture) and `<preview>.mp4` (it being
    * drawn), made by `scripts/setup-code-video.ts` in `data/code-video/style-previews/`.
    */
@@ -399,7 +405,9 @@ export const CODE_STYLES: readonly CodeStyle[] = [
     family: "craft",
     painter: "",
     engine: "papercraft",
-    preview: "papercraft",
+    paperEdition: 2,
+    // The skill's own gallery clip "The Library Below the Tide" (assets/gallery/motion/atlas), cut to 16:9 (18/12/2026).
+    preview: "papercraft2",
     enabled: true,
   },
   {
@@ -651,16 +659,23 @@ export function isCodeStyle(id: unknown): id is string {
   return typeof id === "string" && BY_ID.has(id);
 }
 
+/** Styles that were merged into another: a video saved with the old id is drawn in the new one. */
+const MERGED_STYLES: Record<string, string> = { papercraft2: "papercraft" };
+
 /** The style of that id; an unknown one (an old row, an import) is the default. */
 export function codeStyleOf(id: unknown): CodeStyle {
   return (
-    (isCodeStyle(id) ? BY_ID.get(id) : undefined) ??
+    (isCodeStyle(id) ? BY_ID.get(id) : typeof id === "string" && MERGED_STYLES[id] ? BY_ID.get(MERGED_STYLES[id]!) : undefined) ??
     BY_ID.get(DEFAULT_CODE_STYLE)!
   );
 }
 
 /** A code video drawn in this style is filmed in pop-up paper (step "Giấy pop-up"). */
 export const isPaperStyle = (id: unknown): boolean => codeStyleOf(id).engine === "papercraft";
+
+/** Which copy of the paper skill films a style (see `CodeStyle.paperEdition`). */
+export type PaperEdition = 1 | 2;
+export const paperEditionOf = (id: unknown): PaperEdition => codeStyleOf(id).paperEdition ?? 1;
 
 /** The preview files a style may be shown with (the only names the previews route serves). */
 export const CODE_STYLE_PREVIEW_FILES: ReadonlySet<string> = new Set(

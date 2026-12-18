@@ -14,6 +14,19 @@ Sản phẩm là LỜI GIẢI của nỗi đau, không phải chủ đề của 
 6. **Đổi cách nhìn (≈4 giây, 1 câu).** Một câu "không phải A mà là B" thu cả video lại: "Nên vấn đề không nằm ở việc sạc qua đêm, mà ở sợi cáp không biết dừng." Nó biến thói quen của người xem từ lỗi của họ thành lỗi của công cụ, nên họ không thấy bị chê.
 7. **Chốt đơn có điều kiện (≈3 giây, 1 câu).** "Bấm giỏ hàng nếu đêm nào bạn cũng ngủ cạnh điện thoại đang sạc nha." Mời bấm giỏ hàng/link chỉ cho người đúng với hook ("nếu…"), một lần, không nhắc lại. Không kêu gọi theo dõi kênh, không "nhanh tay kẻo hết".
 
+## Biến thể B: công cụ miễn phí trước (dùng khi hậu quả của thói quen không có thật hoặc không được dọa)
+
+Chọn biến thể nào: biến thể A (7 phần ở trên) khi có một thói quen gây hại thật, đo được. Biến thể B khi sản phẩm là thực phẩm bổ sung, sức khoẻ trẻ em, hay bất cứ thứ gì mà kể "hậu quả" sẽ thành doạ hoặc hứa chữa bệnh. Hai biến thể giữ chung: sản phẩm là lời giải đến SAU, một lần chỉ tên, chốt đơn có điều kiện, không khen suông. Mẫu đo: `references/mau-chieu-cao.md`.
+
+1. **Móc là câu hỏi (0–2 giây).** Điều người xem đang tò mò về chính họ hoặc con họ: "Con bạn sau này cao khoảng bao nhiêu?" Không chào, không nhắc sản phẩm.
+2. **Công cụ dùng ngay (≈ 15–18 giây, 4–5 câu).** Một cách tự ước tính/tự kiểm tra làm được tại chỗ bằng dữ liệu của người xem (công thức, quy tắc, bảng), kèm MỘT ví dụ số thật, rồi một lời rào ("tham khảo", "ước tính", "có thể lệch"). Không có sản phẩm, không có doạ.
+3. **Cầu nối (≈ 10 giây, 2–3 câu).** "Ngoài điều không đổi được còn có điều làm được": nêu các yếu tố người xem tác động được, thu hẹp về MỘT yếu tố mà sản phẩm đáp (ở mẫu: chế độ ăn → canxi, vitamin D giúp hấp thu).
+4. **Sản phẩm bằng câu điều kiện mềm (≈ 5 giây, 1 câu).** "Nếu … chưa đủ, có thể bổ sung thêm bằng X." Chỉ tên một lần.
+5. **Tính năng bằng "hỗ trợ" và cách dùng (≈ 15 giây, 4–5 câu).** Mỗi câu một thứ người xem làm được hoặc thấy được: dạng dùng, liều, thời điểm, độ tuổi, combo; thêm câu an toàn khi cần ("không dùng cùng lúc…"). Không nêu tác dụng chữa trị, không bịa số.
+6. **Chốt hai lời mời nhẹ (≈ 8 giây, 2 câu).** Giỏ hàng cho người muốn mua; rồi lời mời tương tác quay về công cụ ("Bình luận … để nhận kết quả ước tính").
+
+Tỉ lệ ở mẫu: công cụ 35% bài, cầu nối 20%, bán 36%, chốt 9%; sản phẩm vào ở khoảng giây 30 trên 56. Nhịp 16 ký tự/giây tính cả nghỉ, câu có nhiều con số đọc chậm hơn (≈ 10 ký tự/giây).
+
 ## Giọng và câu chữ
 
 - Nói thẳng, câu ngắn, từ đời thường ("nóng ran", "tụt không phanh", "sạc nhỏ giọt"). Hình ảnh bằng việc, không bằng tính từ khen ("tuyệt vời", "đỉnh cao", "siêu phẩm" là cấm).

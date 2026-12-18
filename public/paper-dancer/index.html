@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhân vật giấy pop-up nhảy múa (thử)</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #14110e; color: #f3e9d8; font: 14px/1.4 system-ui, sans-serif; }
+  .app { display: grid; grid-template-columns: 1fr 300px; height: 100%; }
+  .stage-wrap { display: flex; align-items: center; justify-content: center; padding: 16px; min-width: 0; }
+  .stage { position: relative; width: min(100%, calc((100vh - 32px) * 16 / 9)); aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #3b3b3b; }
+  .stage.checker { background: #fff; background-image: linear-gradient(45deg, #cfcfcf 25%, transparent 25%, transparent 75%, #cfcfcf 75%), linear-gradient(45deg, #cfcfcf 25%, transparent 25%, transparent 75%, #cfcfcf 75%); background-size: 24px 24px; background-position: 0 0, 12px 12px; }
+  .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; display: none; }
+  .actor { position: absolute; left: 50%; top: 4%; height: 92%; aspect-ratio: 3 / 4; transform: translateX(-50%); cursor: grab; touch-action: none; }
+  .actor canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
+  .panel { background: #1d1914; border-inline-start: 1px solid #332b22; padding: 16px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  h1 { font-size: 16px; margin: 0; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #c9bba3; }
+  label.row { flex-direction: row; align-items: center; gap: 8px; }
+  select, input[type=range], input[type=file], button { width: 100%; }
+  select, button, input[type=file] { background: #2a241c; color: #f3e9d8; border: 1px solid #4a3f31; border-radius: 6px; padding: 7px 8px; font: inherit; }
+  button { cursor: pointer; } button:hover { background: #38301f; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  small { color: #8d806c; }
+</style>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "papercraft/": "./lib/" } }</script>
+</head>
+<body>
+<div class="app">
+  <div class="stage-wrap">
+    <div class="stage checker" id="stage">
+      <video id="bg" playsinline loop></video>
+      <div class="actor" id="actor"><canvas id="dancer"></canvas></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h1>Ong Sunbee nhảy (giấy pop-up)</h1>
+    <small>Nhân vật không có nền: canvas trong suốt, đặt đè lên video. Kéo nhân vật trên khung để dời.</small>
+    <label>Nền xem thử
+      <select id="bgmode">
+        <option value="checker">Ô caro (thấy độ trong suốt)</option>
+        <option value="#2f7a4f">Xanh lá</option>
+        <option value="#f2f2f2">Trắng</option>
+        <option value="#1b1b1b">Đen</option>
+        <option value="video">Video của bạn</option>
+      </select>
+    </label>
+    <label>Video của bạn <input type="file" id="file" accept="video/*"></label>
+    <div class="btns"><button id="play">Dừng</button><button id="png">Chụp PNG</button></div>
+    <label>Nhịp (BPM): <b id="bpmv">120</b><input type="range" id="bpm" min="70" max="170" value="120"></label>
+    <label>Kích thước: <b id="sizev">92</b>%<input type="range" id="size" min="25" max="130" value="92"></label>
+    <label class="row"><input type="checkbox" id="flip"> Lật ngang</label>
+    <label class="row"><input type="checkbox" id="shadow"> Bóng đổ xuống sàn</label>
+    <small id="status">Đang tải…</small>
+    <hr style="width:100%;border:0;border-top:1px solid #332b22;margin:2px 0">
+    <h1>Nhân vật của bạn → giấy pop-up</h1>
+    <small>Tải ảnh nhân vật đứng thẳng, nhìn thẳng, tay chân tách rời. Ảnh nền đơn sắc hoặc PNG đã tách nền cho kết quả tốt nhất. Chạy trong trình duyệt, không dùng AI.</small>
+    <label class="row"><input type="checkbox" id="usepy" checked> Chỉnh ảnh bằng Python + mô hình local trước (SAM tách nền, LaMa tô phần thân bị tay che; mất ~20 giây)</label>
+    <small id="pystate"></small>
+    <label>Ảnh nhân vật <input type="file" id="charfile" accept="image/*"></label>
+    <canvas id="cutprev" width="260" height="300" style="width:100%;border-radius:6px;background:#2a241c;display:none"></canvas>
+    <label>Độ nhạy tách nền (khi không dùng Python): <b id="tolv">40</b><input type="range" id="tol" min="8" max="140" value="40"></label>
+    <label>Cổ (đầu / thân): <b id="neckv"></b><input type="range" id="neck" min="5" max="60" value="22"></label>
+    <label>Vai (chỗ xoay tay): <b id="shoulderv"></b><input type="range" id="shoulder" min="5" max="70" value="27"></label>
+    <label>Hông (thân / chân): <b id="hipv"></b><input type="range" id="hip" min="30" max="85" value="56"></label>
+    <label>Đầu gối: <b id="kneev"></b><input type="range" id="knee" min="55" max="95" value="78"></label>
+    <label>Thân rộng (tay nằm ngoài): <b id="twv"></b><input type="range" id="tw" min="5" max="48" value="20"></label>
+    <label class="row"><input type="checkbox" id="oneleg"> Chân một khối (váy, đuôi cá…)</label>
+    <label class="row"><input type="checkbox" id="facemove" checked> Mắt nháy, nhìn theo, miệng nói</label>
+    <button id="usebee">Dùng lại Ong Sunbee</button>
+  </div>
+</div>
+<script type="module">
+  import { apply, render, resize, setShadow, info, setCustom, setRig } from './dancer.js';
+  import { loadImage, cutOut, guessCuts, cutParts } from './convert.js';
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), actor = $('actor'), bg = $('bg'), canvas = $('dancer');
+  let playing = true, t = 0, last = performance.now(), bpm = 120, scale = 0.92, flip = false;
+  let pos = { x: 0.5, y: 0.04 };   // the actor's top-centre as a fraction of the stage
+
+  const layout = () => {
+    const h = scale * stage.clientHeight, w = h * 3 / 4;
+    actor.style.height = h + 'px'; actor.style.width = w + 'px';
+    actor.style.left = pos.x * stage.clientWidth + 'px'; actor.style.top = pos.y * stage.clientHeight + 'px';
+    actor.style.transform = `translateX(-50%) scaleX(${flip ? -1 : 1})`;
+    resize();
+  };
+  new ResizeObserver(layout).observe(stage);
+
+  $('bgmode').onchange = (e) => {
+    const v = e.target.value;
+    stage.classList.toggle('checker', v === 'checker');
+    bg.style.display = v === 'video' && bg.src ? 'block' : 'none';
+    stage.style.background = v === 'checker' || v === 'video' ? '' : v;
+  };
+  $('file').onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    bg.src = URL.createObjectURL(f); bg.muted = false; $('bgmode').value = 'video'; $('bgmode').onchange({ target: { value: 'video' } });
+    t = 0; if (playing) bg.play();
+  };
+  $('play').onclick = () => { playing = !playing; $('play').textContent = playing ? 'Dừng' : 'Chạy'; if (bg.src) playing ? bg.play() : bg.pause(); last = performance.now(); };
+  $('bpm').oninput = (e) => { bpm = +e.target.value; $('bpmv').textContent = bpm; };
+  $('size').oninput = (e) => { scale = e.target.value / 100; $('sizev').textContent = e.target.value; layout(); };
+  $('flip').onchange = (e) => { flip = e.target.checked; layout(); };
+  $('shadow').onchange = (e) => setShadow(e.target.checked);
+  $('png').onclick = () => { render(); canvas.toBlob((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'ong-sunbee.png'; a.click(); }); };
+
+  // drag the actor on the stage
+  let drag = null;
+  actor.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY, p: { ...pos } }; actor.setPointerCapture(e.pointerId); actor.style.cursor = 'grabbing'; };
+  actor.onpointermove = (e) => { if (!drag) return; pos = { x: drag.p.x + (e.clientX - drag.x) / stage.clientWidth, y: drag.p.y + (e.clientY - drag.y) / stage.clientHeight }; layout(); };
+  actor.onpointerup = () => { drag = null; actor.style.cursor = 'grab'; };
+
+  // ---- the user's own character: picture -> (Python + local models: background off, body behind the arms painted in) -> parts -> paper doll ----
+  const PY = 'http://127.0.0.1:4410';
+  let rigData = null, srcImg = null, srcFile = null, fig = null, under = null, armMask = null, pyTw = null, ext = 0, cuts = null, timer = 0, face = null;
+  const prev = $('cutprev'), sliders = ['neck', 'shoulder', 'hip', 'knee', 'tw'];
+  const say = (m) => { $('status').textContent = m; };
+  const pyAlive = async () => { try { const r = await fetch(PY + '/health', { signal: AbortSignal.timeout(1500) }); return r.ok; } catch { return false; } };
+  const refreshPy = async () => { const ok = await pyAlive(); $('pystate').textContent = ok ? 'Máy Python đang chạy (cổng 4410).' : 'Chưa bật máy Python: chạy  data/python/bin/python scripts/paper-dancer-prep.py  (không bật thì trang tự tách nền trong trình duyệt, kém hơn).'; return ok; };
+  refreshPy();
+  const dataImg = (u) => new Promise((res, rej) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d', { willReadFrequently: true }).drawImage(i, 0, 0); res(c); }; i.onerror = rej; i.src = u; });
+  const drawPrev = () => {
+    if (!fig) return;
+    const g = prev.getContext('2d'), k = Math.min(prev.width / fig.width, prev.height / fig.height), w = fig.width * k, h = fig.height * k, ox = (prev.width - w) / 2, oy = (prev.height - h) / 2;
+    g.clearRect(0, 0, prev.width, prev.height); g.drawImage(fig, ox, oy, w, h);
+    const line = (y, c) => { g.strokeStyle = c; g.lineWidth = 1.5; g.beginPath(); g.moveTo(ox, oy + y * h); g.lineTo(ox + w, oy + y * h); g.stroke(); };
+    line(cuts.neck, '#ffd24a'); line(cuts.shoulder, '#ff8a4a'); line(cuts.hip, '#5ad1ff'); line(cuts.knee, '#c58aff');
+    g.strokeStyle = '#7dff8a'; for (const sgn of [-1, 1]) { const x = ox + (cuts.cx + sgn * cuts.tw) * w; g.beginPath(); g.moveTo(x, oy); g.lineTo(x, oy + h); g.stroke(); }
+    if (face) { g.strokeStyle = '#ff5ad1'; for (const e of Object.values(face)) g.strokeRect(ox + e.x0 * k, oy + e.y0 * k, e.w * k, e.h * k); }
+  };
+  const drawRigPrev = () => {   // the figure with its skeleton and the cut pieces' outlines
+    const g = prev.getContext('2d'), k = Math.min(prev.width / fig.width, prev.height / fig.height), w = fig.width * k, h = fig.height * k, ox = (prev.width - w) / 2, oy = (prev.height - h) / 2;
+    g.clearRect(0, 0, prev.width, prev.height); g.drawImage(fig, ox, oy, w, h);
+    const S = rigData.skeleton, X = (q) => [ox + q[0] * k, oy + q[1] * k];
+    g.strokeStyle = '#7dff8a'; g.lineWidth = 2;
+    for (const [a, b] of [['neck', 'headc'], ['neck', 'pelvis'], ['shoL', 'shoR'], ['hipL', 'hipR'], ['shoL', 'elbL'], ['elbL', 'wriL'], ['shoR', 'elbR'], ['elbR', 'wriR'], ['hipL', 'kneL'], ['kneL', 'ankL'], ['hipR', 'kneR'], ['kneR', 'ankR']]) {
+      if (!S[a] || !S[b]) continue; const [x1, y1] = X(S[a]), [x2, y2] = X(S[b]); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+    }
+    g.fillStyle = '#ffd24a'; for (const p of rigData.parts) { const [x, y] = X(p.joint); g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); }
+    g.strokeStyle = '#ff5ad1'; for (const e of [...rigData.eyes, rigData.mouth].filter(Boolean)) g.strokeRect(ox + e.x0 * k, oy + e.y0 * k, e.w * k, e.h * k);
+  };
+  const syncUi = () => { for (const k of sliders) { $(k).value = Math.round(cuts[k] * 100); $(k + 'v').textContent = Math.round(cuts[k] * 100) + '%'; } $('oneleg').checked = !cuts.legsGap; };
+  const rebuild = () => {
+    if (!fig) return;
+    try {
+      const cut = cutParts(fig, cuts, { oneLeg: $('oneleg').checked, face: $('facemove').checked, underlay: under, ext, armMask });
+      face = cut.face; setCustom(cut); drawPrev();
+      const bits = [`${cut.arms.length} tay${cut.arms.some((a) => a.lo) ? ' (có khuỷu)' : ''}`, `${cut.legs.length} chân${cut.legs.some((l) => l.lo) ? ' (có đầu gối)' : ''}`, face && face.eyeL ? `mắt${face.mouth ? ' + miệng' : ''} cử động được` : 'không tìm thấy mắt/miệng để cử động'];
+      say('Đã chuyển sang giấy: ' + bits.join(', ') + '. Chỉnh các vạch nếu cắt chưa đúng (vàng cổ, cam vai, xanh dương hông, tím đầu gối, xanh lá mép thân, hồng mắt/miệng).');
+    } catch (e) { say('Lỗi: ' + e.message); console.error(e); }
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); };
+  const loadFigure = async () => {
+    under = null; ext = 0; armMask = null; pyTw = null; rigData = null;
+    if ($('usepy').checked && await refreshPy()) {
+      say('Python đang chỉnh ảnh: tách nền, tìm khung xương (DWPose), khoanh tay (SAM), tô phần bị che (LaMa)…');
+      const r = await (await fetch(PY + '/prep?holes=1&under=1', { method: 'POST', body: srcFile })).json();
+      if (!r.ok) throw new Error(r.error);
+      fig = await dataImg(r.figure);
+      if (r.rig) {   // cut along the bones by Python: load every piece, then the doll is built straight from them
+        const load = async (p) => p && { ...p, canvas: await dataImg(p.png) };
+        rigData = { ...r.rig, parts: await Promise.all(r.rig.parts.map(load)), eyes: await Promise.all((r.rig.eyes || []).map(load)), mouth: await load(r.rig.mouth) };
+        return;
+      }
+      if (r.underlay) { under = await dataImg(r.underlay); ext = r.ext; } if (r.armmask) armMask = await dataImg(r.armmask); pyTw = r.tw;
+      return;
+    }
+    fig = cutOut(srcImg, { tol: +$('tol').value, holes: true }).canvas;
+  };
+  $('charfile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      srcFile = f; srcImg = await loadImage(f); await loadFigure(); prev.style.display = 'block';
+      if (rigData) { cuts = null; face = null; setRig(rigData); drawRigPrev(); say(`Đã cắt theo xương (DWPose${rigData.parts.length ? ', ' + rigData.parts.length + ' mảnh' : ''}${rigData.eyes.length === 2 ? ', mắt' + (rigData.mouth ? ' + miệng' : '') + ' cử động' : ''}). Nhân vật nhảy từ đúng tư thế trong ảnh.`); return; }
+      cuts = guessCuts(fig); if (pyTw) cuts.tw = pyTw; syncUi(); rebuild();
+    } catch (err) { say('Lỗi: ' + err.message); console.error(err); }
+  };
+  $('tol').oninput = (e) => { $('tolv').textContent = e.target.value; if (!srcImg || under) return; clearTimeout(timer); timer = setTimeout(() => { try { fig = cutOut(srcImg, { tol: +e.target.value }).canvas; cuts = guessCuts(fig); syncUi(); rebuild(); } catch (err) { say('Lỗi: ' + err.message); } }, 200); };
+  for (const k of sliders) $(k).oninput = (e) => { if (!cuts) return; cuts[k] = e.target.value / 100; $(k + 'v').textContent = e.target.value + '%'; later(); };
+  $('oneleg').onchange = () => { if (cuts) later(); };
+  $('facemove').onchange = () => { if (cuts) later(); };
+  $('usebee').onclick = () => { setCustom(null); prev.style.display = 'none'; fig = srcImg = srcFile = under = armMask = cuts = face = rigData = null; say('Đang dùng Ong Sunbee.'); };
+  window.__ui = { loadFile: async (f) => { srcFile = f; srcImg = await loadImage(f); await loadFigure(); if (rigData) { setRig(rigData); drawRigPrev(); return 'rig'; } cuts = guessCuts(fig); if (pyTw) cuts.tw = pyTw; syncUi(); rebuild(); return cuts; } };
+
+  const loop = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    // with a video the dance follows the video's clock (scrub it and the dance follows); else a free clock
+    if (bg.src && bg.style.display === 'block') t = bg.currentTime; else if (playing) t += dt;
+    apply(t * bpm / 60);
+    render();
+    requestAnimationFrame(loop);
+  };
+  layout();
+  $('status').textContent = `Vòng nhảy ${info.loop} nhịp, 4 điệu: nhún + chỉ tay, bước ngang + vẫy, xoay + đá, nhảy chữ V.`;
+  requestAnimationFrame(loop);
+</script>
+</body>
+</html>

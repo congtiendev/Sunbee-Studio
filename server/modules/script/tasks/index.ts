@@ -13,6 +13,7 @@ import { planReuseTask } from "./plan-reuse.js";
 import { planShotsTask } from "./plan-shots.js";
 import { pickSettingDetailsTask } from "./pick-setting-details.js";
 import { planAmbienceTask } from "./plan-ambience.js";
+import { captionScriptTask } from "./caption.js";
 import { packageScriptTask } from "./package.js";
 
 /** Every AI task of the script step, in pipeline order (drives Settings → Prompts). */
@@ -33,10 +34,12 @@ export const scriptTasks = [
   planEditTask,
   extractNarrationTask,
   packageScriptTask,
+  captionScriptTask,
 ];
 
 export {
   analyzeScriptTask,
+  captionScriptTask,
   cleanCaptionsTask,
   describeFramesTask,
   extractCharactersTask,

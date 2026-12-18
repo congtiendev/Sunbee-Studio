@@ -18,9 +18,12 @@ import { contactSheet, framesAt, heroClips, shootAt, withScene } from "./runtime
  */
 
 /** What the check is sent with (JSON: it travels in the queue row). */
+/** The test card's marker: not 0, because a video may number its first scene 0. */
+export const TEST_CARD_SCENE = -1;
+
 export interface PreviewData {
   videoId: string;
-  /** The scene's number; 0 = the material test card. */
+  /** The scene's number (a video may number its scenes from 0); `TEST_CARD_SCENE` = the material test card. */
   scene: number;
   frame: { width: number; height: number };
 }
@@ -156,7 +159,7 @@ registerAnswerReview("codeVideo.paperScene", async (raw, value, rowId) => {
   const looks = (before?.looks ?? 0) + 1;
   if (looks > MAX_LOOKS) return { problems: [] };
 
-  const testCard = data.scene === 0;
+  const testCard = data.scene === TEST_CARD_SCENE;
   const dir = testCard ? testCardDir(data.videoId) : sceneDir(data.videoId, data.scene);
   if (!existsSync(dir)) return { problems: [] };
   let seen: Preview;

@@ -13,6 +13,14 @@ Bổ sung cho `transitions.md`, `sound.md`, `text.md`, `motion.md`; không ghi �
 - Câu "không phải A mà là B" (phần 6): hình A mờ đi / gạch bỏ, hình B ở lại.
 - Câu chốt (phần 7): quay lại cảnh của móc, giờ có sản phẩm, để người xem thấy mình trong hình.
 
+## Trình bày của biến thể B (đo từ `references/mau-chieu-cao.md`)
+
+- Mỗi vai một màu cố định cả video, có nhãn nhỏ dưới chân; con số của mỗi vai là khung nhỏ trên đầu; công thức là chip tô cùng màu các vai. Người xem đọc công thức bằng màu, không cần đọc chữ.
+- Một câu = một hình mới có nghĩa (câu "giấc ngủ" hiện mặt trăng, câu "canxi" hiện xương và hạt Ca); không hình trang trí.
+- Khi sản phẩm vào: phần cũ lùi mờ, sản phẩm một mình giữa khung trên đế sáng; mỗi câu tính năng thêm đúng một chip cạnh sản phẩm; combo thì hai sản phẩm cạnh nhau, vạch giữa nếu "không dùng cùng lúc".
+- Sản phẩm thực phẩm bổ sung: dòng "không phải là thuốc, không thay thế thuốc chữa bệnh" ở đáy suốt phần sản phẩm.
+- Câu chốt quay lại hình đầu với ô trống ("? cm") để người xem thấy chỗ mình điền.
+
 ## Nhịp
 
 - Nhịp đổi hình theo câu: 2–5 giây một cảnh; trong cảnh dài hơn 3 giây có một thay đổi nhỏ (số nhảy, đèn đổi màu) để hình không đứng.

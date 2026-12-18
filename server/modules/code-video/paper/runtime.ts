@@ -6,7 +6,8 @@ import { dirname, extname, join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
 import { chromium, type BrowserContext, type Page } from "playwright-core";
 import { isInsideDir } from "../../../env.js";
-import { chromePath, kitDir, paperDir } from "./kit.js";
+import { python } from "../../edit-plan/code-render/render.js";
+import { chromePath, kitDir, paperDir, paperEditionOfVideo, skillDir, type PaperEdition } from "./kit.js";
 
 // What the page holds, inside `page.evaluate` (the server is typed without the DOM).
 type Hook = {
@@ -17,6 +18,8 @@ type Hook = {
   clips?: () => { a: string; b: string; at: string }[];
   /** Standing cards whose origin is in the frame now (the skill's density check). */
   cards?: () => number;
+  /** Skill 0.8.0 (edition 2): the paper sounds the harness logged and the scene's score, as base64 16-bit WAVs. */
+  renderAudio?: (sec: number) => Promise<{ paperWavB64: string | null; musicWavB64: string | null; flapCount: number }>;
 };
 declare const window: { __papercraft?: Hook };
 declare const document: { querySelector: (selector: string) => { toDataURL: (type: string, quality: number) => string } | null };
@@ -55,10 +58,11 @@ const PAGE = `<!doctype html>
 </head><body><script type="module" src="./scene.js"></script></body></html>`;
 
 /** `dir` at `/`, the skill's kit at `/kit/`, on 127.0.0.1 only. */
-async function serve(dir: string) {
+async function serve(dir: string, edition: PaperEdition) {
+  const kit = kitDir(edition);
   const server = http.createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url ?? "/", "http://x").pathname);
-    const [root, rest] = path.startsWith("/kit/") ? [kitDir(), path.slice(5)] : [dir, path.slice(1)];
+    const [root, rest] = path.startsWith("/kit/") ? [kit, path.slice(5)] : [dir, path.slice(1)];
     const file = resolve(root, rest);
     if (!isInsideDir(file, root) || !existsSync(file) || !statSync(file).isFile()) return void res.writeHead(404).end();
     res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
@@ -85,7 +89,8 @@ export async function withScene<T>(videoId: string, dir: string, size: { width: 
     // The browser's profile stays with the video's work, not in the user's temp folder.
     await mkdir(paperDir(videoId), { recursive: true });
     const profile = await mkdtemp(join(paperDir(videoId), "chrome-"));
-    const server = await serve(dir);
+    // The kit of the skill copy the video's style is filmed by.
+    const server = await serve(dir, paperEditionOfVideo(videoId));
     let context: BrowserContext | null = null;
     try {
       context = await chromium.launchPersistentContext(profile, {
@@ -259,6 +264,58 @@ export async function filmScene(page: Page, durationMs: number, outFile: string,
   ff.stdin.end();
   await done;
   await rename(tmp, outFile);
+}
+
+/**
+ * Edition 2 (skill 0.8.0 whole, the user 18/12/2026): the scene filmed the way the skill's `capture.py --audio` films it.
+ * Lossless PNG frames on the fixed clock (its fallback path: this app drives Chrome from Node, not Playwright for
+ * Python), then the page's `renderAudio` (the paper sounds the harness logged as the pieces rose, and the scene's score
+ * if it set one), and the skill's own `encode_mp4` makes the MP4: its colour handling, its paper/music mix (music leads,
+ * paper 18 dB under it, -16 LUFS; paper alone at the kit's quiet level), nothing of Sunbee's. Returns what it printed.
+ */
+export async function filmSceneWithSkillSound(page: Page, durationMs: number, outFile: string, onProgress?: (share: number) => void): Promise<string> {
+  const frames = Math.round((durationMs / 1000) * PAPER_FPS);
+  const dir = dirname(outFile);
+  await mkdir(dir, { recursive: true });
+  const work = await mkdtemp(join(dir, "frames-"));
+  try {
+    await page.evaluate(() => window.__papercraft!.restart());
+    for (let i = 0; i < frames; i++) {
+      const url = await page.evaluate((fps) => {
+        window.__papercraft!.step(1 / 30, fps);
+        return document.querySelector("canvas")!.toDataURL("image/png", 1);
+      }, STEP_FPS);
+      await writeFile(join(work, `f_${String(i).padStart(5, "0")}.png`), Buffer.from(url.slice(url.indexOf(",") + 1), "base64"));
+      if (i % PAPER_FPS === 0) onProgress?.((i / frames) * 0.9);
+    }
+    // The run just filmed logged every flap: rendered once, for the whole clip.
+    const audio = await page.evaluate((sec) => window.__papercraft!.renderAudio?.(sec) ?? null, durationMs / 1000);
+    const paper = audio?.paperWavB64 ? join(work, "paper.wav") : "";
+    const music = audio?.musicWavB64 ? join(work, "music.wav") : "";
+    if (paper) await writeFile(paper, Buffer.from(audio!.paperWavB64!, "base64"));
+    if (music) await writeFile(music, Buffer.from(audio!.musicWavB64!, "base64"));
+    onProgress?.(0.92);
+    const printed = await run(python(), [
+      "-I",
+      "-c",
+      [
+        "import sys",
+        "sys.path.insert(0, sys.argv[1])",
+        "import capture",
+        "out = capture.encode_mp4(sys.argv[2], None, 30, int(sys.argv[3]), sys.argv[4], paper_wav=sys.argv[5] or None, music_wav=sys.argv[6] or None)",
+        "sys.exit(0 if out else 1)",
+      ].join("\n"),
+      join(skillDir(2), "scripts"),
+      work,
+      String(frames),
+      outFile,
+      paper,
+      music,
+    ]);
+    return [`${audio?.flapCount ?? 0} tiếng giấy${music ? " + nhạc của cảnh" : ""}`, ...printed.split("\n").map((l) => l.trim()).filter(Boolean)].join("; ");
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
 }
 
 /** The skill's 2 fps contact sheet of frames taken half a second apart: left to right, top to bottom. */
